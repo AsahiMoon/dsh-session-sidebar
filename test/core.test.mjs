@@ -82,7 +82,7 @@ test('manifest exposes one native settings section and the expected config field
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
     'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 34)
+  assert.equal(core.CONFIG_FIELDS.length, 38)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -95,6 +95,9 @@ test('manifest exposes one native settings section and the expected config field
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
   }
   for (const key of ['locateCurrentSession', 'locateSwitchWorkspace', 'locateExpandCollapsed']) {
+    assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
+  }
+  for (const key of ['timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsCollapsible', 'timeGroupsHideRowTime']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
   }
   for (const key of ['collapseWorkspaces', 'collapseIndividualWorkspaces', 'collapseFunctions', 'collapsePlugins', 'collapsePinned', 'collapseDock', 'rememberCollapsed']) {
@@ -765,4 +768,90 @@ test('movePinnedRecord converts scope and moves pin order across regions', () =>
     core.movePinnedRecord(['a', 'b', 'c'], scopes, 'b', { scope: 'workspace', targetId: 'c', after: false }),
     { pinnedOrder: ['a', 'b', 'c'], pinScopes: { a: 'global', b: 'workspace', c: 'global' } },
   )
+})
+
+test('time group boundaries use local calendar days, Monday week starts, and exclusive buckets', () => {
+  const local = (y, m, d, h = 12, mi = 0, s = 0) => new Date(y, m - 1, d, h, mi, s).getTime()
+  const now = local(2026, 6, 17, 12)
+  assert.deepEqual(core.localTimeGroupBounds(now), {
+    today: local(2026, 6, 17, 0),
+    yesterday: local(2026, 6, 16, 0),
+    week: local(2026, 6, 15, 0),
+    month: local(2026, 6, 1, 0),
+  }, 'the test date is Wednesday 2026-06-17; the local week begins Monday 2026-06-15')
+  const expected = [
+    [local(2026, 6, 17, 0, 0, 0), 'today'],
+    [local(2026, 6, 17, 23, 59, 59), 'today'],
+    [local(2026, 6, 16, 0, 0, 0), 'yesterday'],
+    [local(2026, 6, 16, 23, 59, 59), 'yesterday'],
+    [local(2026, 6, 15, 0, 0, 0), 'week'],
+    [local(2026, 6, 14, 23, 59, 59), 'month'],
+    [local(2026, 6, 1, 0, 0, 0), 'month'],
+    [local(2026, 5, 31, 23, 59, 59), 'earlier'],
+    [0, 'earlier'],
+  ]
+  for (const [timestamp, bucket] of expected) {
+    assert.equal(core.timeGroupForTimestamp(timestamp, now), bucket, `${new Date(timestamp).toString()} should be ${bucket}`)
+  }
+  assert.equal(core.timeGroupForTimestamp(Number.NaN, now), 'earlier')
+  const aprilNow = local(2026, 4, 1, 12)
+  assert.equal(core.timeGroupForTimestamp(local(2026, 3, 31, 12), aprilNow), 'yesterday')
+  assert.equal(core.timeGroupForTimestamp(local(2026, 3, 30, 12), aprilNow), 'week', 'a Monday in the previous month belongs to this week')
+  assert.equal(core.timeGroupForTimestamp(local(2026, 3, 29, 12), aprilNow), 'earlier', 'before this week and this month is earlier')
+  const partial = core.buildTimeGroups([
+    { id: 'a', createdAt: local(2026, 6, 17, 9), updatedAt: now, visitedAt: now },
+    { id: 'b', createdAt: local(2026, 6, 1, 9), updatedAt: now, visitedAt: now },
+  ], 'created', now)
+  assert.deepEqual(partial.map(group => group.bucket), ['today', 'month'], 'empty groups are omitted')
+  assert.deepEqual(partial.map(group => group.titleKey), ['timeGroup.today', 'timeGroup.month'])
+})
+
+test('updated, visited, and created sort bases drive both row order and time buckets', () => {
+  const local = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime()
+  const now = local(2026, 6, 17, 12)
+  const rows = [
+    { id: 'a', updatedAt: local(2026, 6, 17, 9), visitedAt: local(2026, 6, 10, 12), createdAt: local(2026, 5, 1, 12) },
+    { id: 'b', updatedAt: local(2026, 6, 16, 15), visitedAt: local(2026, 6, 17, 9), createdAt: local(2026, 6, 10, 12) },
+    { id: 'c', updatedAt: local(2026, 6, 15, 10), visitedAt: local(2026, 6, 15, 11), createdAt: local(2026, 6, 17, 8) },
+    { id: 'd', updatedAt: local(2026, 6, 10, 12), visitedAt: local(2026, 5, 20, 12), createdAt: local(2026, 6, 16, 9) },
+    { id: 'e', updatedAt: local(2026, 5, 20, 12), visitedAt: local(2026, 6, 16, 17), createdAt: local(2026, 6, 15, 9) },
+  ]
+  const groupsFor = sortBy => Object.fromEntries(
+    core.buildTimeGroups(core.sortRows(rows, sortBy, {}), sortBy, now)
+      .map(group => [group.bucket, group.rows.map(row => row.id)]),
+  )
+  assert.deepEqual(groupsFor('updated'), {
+    today: ['a'], yesterday: ['b'], week: ['c'], month: ['d'], earlier: ['e'],
+  })
+  assert.deepEqual(groupsFor('visited'), {
+    today: ['b'], yesterday: ['e'], week: ['c'], month: ['a'], earlier: ['d'],
+  })
+  assert.deepEqual(groupsFor('created'), {
+    today: ['c'], yesterday: ['d'], week: ['e'], month: ['b'], earlier: ['a'],
+  })
+  const ties = [
+    { id: 'z', visitedAt: 1000 },
+    { id: 'a', visitedAt: 1000 },
+    { id: 'm', visitedAt: 2000 },
+  ]
+  assert.deepEqual(core.sortRows(ties, 'visited', {}).map(row => row.id), ['m', 'a', 'z'], 'ties stay deterministic by id')
+  assert.deepEqual(core.TIME_GROUP_BUCKETS, ['today', 'yesterday', 'week', 'month', 'earlier'])
+})
+
+test('time grouping applies only to recent view and single workspace, controlled by config', () => {
+  const defaults = core.normalizeConfig({})
+  assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, defaults), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, defaults), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, defaults), false, 'all-workspaces project grouping is unchanged')
+  const disabled = core.normalizeConfig({ timeGroupsRecent: false, timeGroupsSingle: false, timeGroupsCollapsible: false, timeGroupsHideRowTime: false })
+  assert.equal(disabled.timeGroupsRecent, false)
+  assert.equal(disabled.timeGroupsSingle, false)
+  assert.equal(disabled.timeGroupsCollapsible, false)
+  assert.equal(disabled.timeGroupsHideRowTime, false)
+  assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, disabled), false)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, disabled), false)
+  assert.equal(core.timeGroupCollapseKey('today'), 'time-group:today')
+  assert.equal(core.sortLabelKey('visited'), 'more.visited')
+  assert.equal(core.sortByForView({ viewMode: 'grouped', workspaceId: 'w1', sortBy: 'updated', workspaceSortBy: { w1: 'visited' } }), 'visited')
+  assert.equal(core.sortByForView({ viewMode: 'flat', sortBy: 'created' }), 'created')
 })

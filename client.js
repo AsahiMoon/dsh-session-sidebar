@@ -43,6 +43,7 @@ window.__ModuleLoader__.load({
       folders: 'dsh-session-control:folders:v1',
       dock: 'dsh-session-control:dock:v1',
       firstSeen: 'dsh-session-control:first-seen:v1',
+      visited: 'dsh-session-control:visited:v1',
       unread: 'dsh-session-control:unread:v1',
     }
 
@@ -54,6 +55,10 @@ window.__ModuleLoader__.load({
       showCounts: true,
       showViewSwitch: true,
       showSortMenu: true,
+      timeGroupsRecent: true,
+      timeGroupsSingle: true,
+      timeGroupsCollapsible: true,
+      timeGroupsHideRowTime: true,
       locateCurrentSession: true,
       locateSwitchWorkspace: true,
       locateExpandCollapsed: true,
@@ -91,6 +96,15 @@ window.__ModuleLoader__.load({
       '180': '180px',
       '260': '260px',
     })
+    const SORT_MODES = Object.freeze(['updated', 'visited', 'created'])
+    const TIME_GROUP_BUCKETS = Object.freeze(['today', 'yesterday', 'week', 'month', 'earlier'])
+    const TIME_GROUP_TITLE_KEYS = Object.freeze({
+      today: 'timeGroup.today',
+      yesterday: 'timeGroup.yesterday',
+      week: 'timeGroup.week',
+      month: 'timeGroup.month',
+      earlier: 'timeGroup.earlier',
+    })
     const EMPTY_PINNED_IDS = Object.freeze([])
     const UNDO_TOAST_MS = 8000
 
@@ -112,6 +126,10 @@ window.__ModuleLoader__.load({
           { key: 'showCounts', labelKey: 'setting.showCounts', descKey: 'setting.showCountsDesc' },
           { key: 'showViewSwitch', labelKey: 'setting.showViewSwitch', descKey: 'setting.showViewSwitchDesc' },
           { key: 'showSortMenu', labelKey: 'setting.showSortMenu', descKey: 'setting.showSortMenuDesc' },
+          { key: 'timeGroupsRecent', labelKey: 'setting.timeGroupsRecent', descKey: 'setting.timeGroupsRecentDesc' },
+          { key: 'timeGroupsSingle', labelKey: 'setting.timeGroupsSingle', descKey: 'setting.timeGroupsSingleDesc' },
+          { key: 'timeGroupsCollapsible', labelKey: 'setting.timeGroupsCollapsible', descKey: 'setting.timeGroupsCollapsibleDesc' },
+          { key: 'timeGroupsHideRowTime', labelKey: 'setting.timeGroupsHideRowTime', descKey: 'setting.timeGroupsHideRowTimeDesc' },
           { key: 'showWorkspaceName', labelKey: 'setting.showWorkspaceName', descKey: 'setting.showWorkspaceNameDesc' },
           { key: 'showUpdatedAt', labelKey: 'setting.showUpdatedAt', descKey: 'setting.showUpdatedAtDesc' },
           { key: 'completionUnread', labelKey: 'setting.completionUnread', descKey: 'setting.completionUnreadDesc' },
@@ -230,6 +248,14 @@ window.__ModuleLoader__.load({
         'setting.showViewSwitchDesc': '在更多菜单中提供按工作区分组或全局平铺。',
         'setting.showSortMenu': '快捷排序菜单',
         'setting.showSortMenuDesc': '在更多菜单中提供最近活动或创建时间排序。',
+        'setting.timeGroupsRecent': '最近会话视图启用时间分组',
+        'setting.timeGroupsRecentDesc': '按当前排序时间将最近会话分为今天、昨天、本周、本月和更早。',
+        'setting.timeGroupsSingle': '单独工作区启用时间分组',
+        'setting.timeGroupsSingleDesc': '在单独工作区列表中按当前排序时间分组显示普通会话。',
+        'setting.timeGroupsCollapsible': '时间分组支持折叠',
+        'setting.timeGroupsCollapsibleDesc': '点击时间分组标题可独立折叠或展开该分组。',
+        'setting.timeGroupsHideRowTime': '隐藏会话行重复时间',
+        'setting.timeGroupsHideRowTimeDesc': '时间分组启用时隐藏行内重复的更新时间；悬停仍可查看具体时间。',
         'group.locate': '当前会话定位',
         'setting.locateCurrentSession': '启用当前会话定位按钮',
         'setting.locateCurrentSessionDesc': '在工作区工具栏显示定位按钮，用于查找当前聊天中打开的会话。',
@@ -320,6 +346,7 @@ window.__ModuleLoader__.load({
         'more.flat': '全局平铺',
         'more.sort': '排序',
         'more.updated': '最近活动时间',
+        'more.visited': '最近访问时间',
         'more.created': '创建时间',
         'more.newFolder': '新建文件夹',
         'more.archived': '已归档会话',
@@ -417,6 +444,11 @@ window.__ModuleLoader__.load({
         'toast.startSessionFailed': '无法在该工作区新建会话，请重试。',
         'action.undo': '撤销',
         'time.justNow': '刚刚',
+        'timeGroup.today': '今天',
+        'timeGroup.yesterday': '昨天',
+        'timeGroup.week': '本周',
+        'timeGroup.month': '本月',
+        'timeGroup.earlier': '更早',
         'time.minutes': '{n} 分钟前',
         'time.hours': '{n} 小时前',
         'time.days': '{n} 天前',
@@ -440,6 +472,7 @@ window.__ModuleLoader__.load({
         'row.pinWorkspace': '置顶到工作区',
         'row.pinUp': '置顶上移',
         'row.pinDown': '置顶下移',
+        'row.updatedHint': '更新时间：{time}',
         'pin.currentGlobal': '全局置顶',
         'pin.currentWorkspace': '工作区内置顶',
         'pin.scopeOptionGlobal': '全局置顶',
@@ -502,6 +535,14 @@ window.__ModuleLoader__.load({
         'setting.showViewSwitchDesc': 'Offer workspace grouping or a global flat list in More.',
         'setting.showSortMenu': 'Quick sort menu',
         'setting.showSortMenuDesc': 'Offer last-updated or created-time sorting in More.',
+        'setting.timeGroupsRecent': 'Group Recent view by time',
+        'setting.timeGroupsRecentDesc': 'Group recent sessions into Today, Yesterday, This week, This month, and Earlier using the active sort time.',
+        'setting.timeGroupsSingle': 'Group single-workspace list by time',
+        'setting.timeGroupsSingleDesc': 'Group ordinary sessions in single-workspace mode using the active sort time.',
+        'setting.timeGroupsCollapsible': 'Collapsible time groups',
+        'setting.timeGroupsCollapsibleDesc': 'Allow each time group heading to collapse or expand independently.',
+        'setting.timeGroupsHideRowTime': 'Hide repeated row times',
+        'setting.timeGroupsHideRowTimeDesc': 'Hide repeated updated times on rows inside time groups; hover still shows the exact update time.',
         'group.locate': 'Current session locator',
         'setting.locateCurrentSession': 'Enable locate-current button',
         'setting.locateCurrentSessionDesc': 'Show a locate button in the workspace toolbar for finding the session open in the current chat.',
@@ -592,6 +633,7 @@ window.__ModuleLoader__.load({
         'more.flat': 'Flat global list',
         'more.sort': 'Sort',
         'more.updated': 'Last updated',
+        'more.visited': 'Last visited',
         'more.created': 'Created time',
         'more.newFolder': 'New folder',
         'more.archived': 'Archived sessions',
@@ -689,6 +731,11 @@ window.__ModuleLoader__.load({
         'toast.startSessionFailed': 'Could not start a new session in that workspace. Try again.',
         'action.undo': 'Undo',
         'time.justNow': 'just now',
+        'timeGroup.today': 'Today',
+        'timeGroup.yesterday': 'Yesterday',
+        'timeGroup.week': 'This week',
+        'timeGroup.month': 'This month',
+        'timeGroup.earlier': 'Earlier',
         'time.minutes': '{n}m ago',
         'time.hours': '{n}h ago',
         'time.days': '{n}d ago',
@@ -712,6 +759,7 @@ window.__ModuleLoader__.load({
         'row.pinWorkspace': 'Pin to workspace',
         'row.pinUp': 'Move pin up',
         'row.pinDown': 'Move pin down',
+        'row.updatedHint': 'Updated: {time}',
         'pin.currentGlobal': 'Global pin',
         'pin.currentWorkspace': 'Workspace pin',
         'pin.scopeOptionGlobal': 'Global pin',
@@ -905,9 +953,80 @@ window.__ModuleLoader__.load({
       const workspaceId = singleWorkspaceIdFor(view)
       if (workspaceId && view.workspaceSortBy && Object.prototype.hasOwnProperty.call(view.workspaceSortBy, workspaceId)) {
         const stored = view.workspaceSortBy[workspaceId]
-        if (stored === 'created' || stored === 'updated') return stored
+        if (SORT_MODES.includes(stored)) return stored
       }
-      return view?.sortBy === 'created' ? 'created' : 'updated'
+      return SORT_MODES.includes(view?.sortBy) ? view.sortBy : 'updated'
+    }
+
+    function sortLabelKey(sortBy) {
+      if (sortBy === 'created') return 'more.created'
+      if (sortBy === 'visited') return 'more.visited'
+      return 'more.updated'
+    }
+
+    function rowSortTime(row, sortBy) {
+      if (sortBy === 'created') return Number(row?.createdAt) || 0
+      if (sortBy === 'visited') return Number(row?.visitedAt) || 0
+      return Number(row?.updatedAt) || 0
+    }
+
+    function timeGroupCollapseKey(bucket) {
+      return `time-group:${bucket}`
+    }
+
+    function timeGroupingForView(view, config) {
+      if (!view || !config) return false
+      if (view.viewMode === 'flat') return config.timeGroupsRecent !== false
+      if (view.viewMode === 'grouped' && view.workspaceId) return config.timeGroupsSingle !== false
+      return false
+    }
+
+    function localTimeGroupBounds(now) {
+      const date = new Date(Number(now) || Date.now())
+      const year = date.getFullYear()
+      const month = date.getMonth()
+      const day = date.getDate()
+      const weekday = new Date(year, month, day).getDay()
+      return {
+        today: new Date(year, month, day).getTime(),
+        yesterday: new Date(year, month, day - 1).getTime(),
+        week: new Date(year, month, day - ((weekday + 6) % 7)).getTime(),
+        month: new Date(year, month, 1).getTime(),
+      }
+    }
+
+    function timeGroupForTimestamp(timestamp, now) {
+      const value = Number(timestamp)
+      if (!Number.isFinite(value)) return 'earlier'
+      const bounds = localTimeGroupBounds(now)
+      if (value >= bounds.today) return 'today'
+      if (value >= bounds.yesterday) return 'yesterday'
+      if (value >= bounds.week) return 'week'
+      if (value >= bounds.month) return 'month'
+      return 'earlier'
+    }
+
+    function buildTimeGroups(rows, sortBy, now) {
+      const buckets = new Map(TIME_GROUP_BUCKETS.map(bucket => [bucket, []]))
+      for (const row of rows || []) {
+        const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now)
+        buckets.get(bucket).push(row)
+      }
+      return TIME_GROUP_BUCKETS
+        .map(bucket => ({
+          bucket,
+          key: timeGroupCollapseKey(bucket),
+          titleKey: TIME_GROUP_TITLE_KEYS[bucket],
+          rows: buckets.get(bucket),
+        }))
+        .filter(group => group.rows.length > 0)
+    }
+
+    function formatExactTime(timestamp) {
+      const date = new Date(Number(timestamp))
+      if (!Number.isFinite(date.getTime())) return ''
+      const pad = value => String(value).padStart(2, '0')
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
     }
 
     function workspaceScrollKey(view) {
@@ -946,8 +1065,8 @@ window.__ModuleLoader__.load({
     function sortRows(rows, sortBy, config) {
       const copy = [...rows]
       copy.sort((left, right) => {
-        const leftValue = sortBy === 'created' ? left.createdAt : left.updatedAt
-        const rightValue = sortBy === 'created' ? right.createdAt : right.updatedAt
+        const leftValue = rowSortTime(left, sortBy)
+        const rightValue = rowSortTime(right, sortBy)
         if (rightValue !== leftValue) return rightValue - leftValue
         return String(left.id).localeCompare(String(right.id))
       })
@@ -1097,6 +1216,10 @@ window.__ModuleLoader__.load({
         if (group.rows.length > 0) return group.rows.reduce((minimum, row) => Math.min(minimum, row.createdAt || 0), Infinity)
         return group.createdAt || 0
       }
+      if (sortBy === 'visited') {
+        if (group.rows.length > 0) return group.rows.reduce((maximum, row) => Math.max(maximum, row.visitedAt || 0), 0)
+        return group.type === 'folder' ? Number(group.createdAt) || 0 : 0
+      }
       if (group.rows.length > 0) return group.rows.reduce((maximum, row) => Math.max(maximum, row.updatedAt || 0), 0)
       return 0
     }
@@ -1108,7 +1231,7 @@ window.__ModuleLoader__.load({
       return String(left.title).localeCompare(String(right.title))
     }
 
-    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, t }) {
+    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t }) {
       const maps = buildWorkspaceMaps(workspaces)
       const archived = new Set(workspaces?.archivedSessionIds || [])
       const nativePinned = Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
@@ -1131,6 +1254,7 @@ window.__ModuleLoader__.load({
           workspaceName: workspace ? workspaceTitle(workspace, t) : '',
           updatedAt: Number(summary.updatedAt) || 0,
           createdAt: Number(firstSeen?.seen?.[id]) || Number(summary.updatedAt) || 0,
+          visitedAt: Number(visited?.seen?.[id]) || Number(summary.updatedAt) || 0,
           state,
           pinnedSession: pinnedSessions.has(id),
           pinRank: nativePinned.indexOf(id),
@@ -1520,6 +1644,11 @@ window.__ModuleLoader__.load({
     const FALLBACK_SETTINGS_STORE = Object.freeze({
       subscribe: () => () => {},
       getSnapshot: () => FALLBACK_SETTINGS_VIEW,
+    })
+    const FALLBACK_VISITED_VIEW = Object.freeze({ seen: Object.freeze({}) })
+    const FALLBACK_VISITED_STORE = Object.freeze({
+      subscribe: () => () => {},
+      getSnapshot: () => FALLBACK_VISITED_VIEW,
     })
 
     function useTranslator(locale) {
@@ -2143,7 +2272,7 @@ window.__ModuleLoader__.load({
       const {
         row, config, t, current, selection, onToggleSelect, onOpen, onPin,
         onArchive, onMove, useContextMenu, showWorkspace, folders, now,
-        pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false,
+        pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, hideTime = false,
       } = props
       const [menuOpen, setMenuOpen] = useState(false)
       const contextMenu = typeof useContextMenu === 'function' ? useContextMenu() : null
@@ -2240,7 +2369,9 @@ window.__ModuleLoader__.load({
       }
       const metaParts = []
       if (showWorkspace && row.workspaceName) metaParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
-      if (config.showUpdatedAt && row.updatedAt) metaParts.push(h('span', { key: 'time' }, formatRelativeTime(row.updatedAt, now, t)))
+      const hideRowTime = Boolean(hideTime && config.showUpdatedAt && row.updatedAt)
+      const updatedHint = hideRowTime ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : ''
+      if (config.showUpdatedAt && row.updatedAt && !hideRowTime) metaParts.push(h('span', { key: 'time' }, formatRelativeTime(row.updatedAt, now, t)))
       if (row.folderName) metaParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder', title: row.folderName }, row.folderName))
       const meta = []
       for (const part of metaParts) {
@@ -2266,6 +2397,8 @@ window.__ModuleLoader__.load({
           + (located ? ' is-located' : '') + (row.state.tone !== 'idle' ? ` is-${row.state.tone}` : ''),
         role: 'group',
         'data-session-id': row.id,
+        title: updatedHint || undefined,
+        'data-dsh-sc-time-hidden': hideRowTime ? '' : undefined,
         ...triggerProps,
       },
         selection.active ? h('input', {
@@ -2290,9 +2423,9 @@ window.__ModuleLoader__.load({
         },
           h('span', { className: `dsh-sc-dot dsh-sc-dot--${row.state.tone}`, 'aria-hidden': true }),
           h('span', { className: 'dsh-sc-row-main' },
-            h('span', { className: 'dsh-sc-row-title', title: row.title }, row.title),
+            h('span', { className: 'dsh-sc-row-title', title: updatedHint ? `${row.title}\n${updatedHint}` : row.title }, row.title),
             meta.length > 0 || stateNode ? h('span', { className: 'dsh-sc-row-sub' },
-              meta.length > 0 ? h('span', { className: 'dsh-sc-row-meta' }, meta) : h('span', { className: 'dsh-sc-row-meta' }),
+              h('span', { className: 'dsh-sc-row-meta', title: updatedHint || undefined }, meta),
               stateNode,
             ) : null,
           ),
@@ -2925,6 +3058,11 @@ window.__ModuleLoader__.load({
         (derived.rows || []).filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace'),
         view.pinnedOrder,
       )
+      const timeGroupingEnabled = timeGroupingForView(view, config)
+      const timeGroupsCollapsibleEnabled = config.timeGroupsCollapsible !== false
+      const hideTimeInTimeGroups = config.timeGroupsHideRowTime !== false
+      const ordinaryListedRows = listedRows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
+      const timeGroups = timeGroupingEnabled ? buildTimeGroups(ordinaryListedRows, activeSortBy, now) : []
       const pinNavFor = (row) => {
         if (row.pinnedSession !== true) return null
         const scope = pinScopeOf(row)
@@ -2949,7 +3087,7 @@ window.__ModuleLoader__.load({
       ]
       const moreItems = []
       const viewLabel = t(view.viewMode === 'flat' ? 'more.flat' : 'more.grouped')
-      const sortLabel = t(activeSortBy === 'created' ? 'more.created' : 'more.updated')
+      const sortLabel = t(sortLabelKey(activeSortBy))
       const menuOption = (label, active) => h('span', { className: 'dsh-sc-menu-option' },
         h('span', null, label),
         active ? h(IconCheckOutlineRegular, { size: 12, 'aria-hidden': true }) : null,
@@ -2970,6 +3108,7 @@ window.__ModuleLoader__.load({
           label: `${t('more.sort')} · ${sortLabel}`,
           submenu: [
             { id: 'sort:updated', label: menuOption(t('more.updated'), activeSortBy === 'updated') },
+            { id: 'sort:visited', label: menuOption(t('more.visited'), activeSortBy === 'visited') },
             { id: 'sort:created', label: menuOption(t('more.created'), activeSortBy === 'created') },
           ],
         })
@@ -2991,6 +3130,7 @@ window.__ModuleLoader__.load({
         if (id === 'view:grouped') actions.setViewMode('grouped')
         else if (id === 'view:flat') actions.setViewMode('flat')
         else if (id === 'sort:updated') actions.setSortBy('updated')
+        else if (id === 'sort:visited') actions.setSortBy('visited')
         else if (id === 'sort:created') actions.setSortBy('created')
         else if (id === 'new-folder') actions.openFolderDialog()
         else if (id === 'archived') actions.openArchivedDialog()
@@ -3049,7 +3189,7 @@ window.__ModuleLoader__.load({
         ...(folders.folders || []).map(folder => ({ id: `folder:${folder.id}`, label: folder.name })),
         { id: 'folder:none', label: t('folder.none') },
       ]
-      const renderRow = (row, showWorkspace, suppressCurrent = false) => h(SessionRow, {
+      const renderRow = (row, showWorkspace, suppressCurrent = false, hideTime = false) => h(SessionRow, {
         key: row.id,
         row,
         config,
@@ -3071,6 +3211,7 @@ window.__ModuleLoader__.load({
         onMovePin: actions.movePinned,
         allowPin: typeof pinAllowed === 'function' ? Boolean(pinAllowed(row.id, row.pinnedSession === true)) : true,
         located: locateHighlightId === row.id,
+        hideTime,
       })
       const startPinDrag = (event, row) => {
         if (!pinDragEnabled || selection.active || row.pinnedSession !== true) return
@@ -3174,6 +3315,49 @@ window.__ModuleLoader__.load({
           + (pinnedDrop && pinnedDrop.type === 'row' && pinnedDrop.id === row.id ? ' is-drop-target' : '')
         return h('div', { key: row.id, className, ...dragProps }, renderRow(row, showWorkspace))
       }
+      const renderWorkspacePinnedTop = (showWorkspace) => workspacePinnedRows.length > 0
+        ? h('div', {
+          className: 'dsh-sc-rows dsh-sc-time-pinned-rows',
+          'data-dsh-sc-time-pinned': 'workspace',
+        }, workspacePinnedRows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
+        : null
+      const renderTimeGroups = (showWorkspace) => timeGroups.length > 0
+        ? h('div', { className: 'dsh-sc-time-groups', 'data-dsh-sc-time-groups': '' },
+          timeGroups.map(group => {
+            const title = t(group.titleKey)
+            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[group.key])
+            const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
+            return h('section', {
+              key: group.key,
+              className: 'dsh-sc-time-group',
+              'data-dsh-sc-time-group': group.bucket,
+              'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
+            },
+              timeGroupsCollapsibleEnabled
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-sc-time-head',
+                  'aria-expanded': !collapsed,
+                  'aria-label': actionLabel,
+                  title: actionLabel,
+                  onClick: () => actions.toggleTimeGroup?.(group.key),
+                },
+                  renderChevron(collapsed, 11),
+                  h('span', { className: 'dsh-sc-time-title' }, title),
+                )
+                : h('div', { className: 'dsh-sc-time-head is-static' },
+                  h('span', { className: 'dsh-sc-time-chevron-spacer', 'aria-hidden': true }),
+                  h('span', { className: 'dsh-sc-time-title' }, title),
+                ),
+              h(CollapseWrap, { collapsed },
+                h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
+                  renderRow(row, showWorkspace, row.pinnedSession === true && pinScopeOf(row) === 'global', hideTimeInTimeGroups)
+                ))),
+              ),
+            )
+          }),
+        )
+        : null
       return h('div', {
         ref: scrollRef,
         onScroll,
@@ -3383,13 +3567,18 @@ window.__ModuleLoader__.load({
           )
           : listedRows.length > 0 ? (singleWorkspace
             ? h('div', {
-              className: 'dsh-sc-rows dsh-sc-single-workspace-rows',
+              className: 'dsh-sc-single-workspace-list',
               'data-dsh-sc-single-workspace': currentWorkspace?.workspaceId || view.workspaceId,
-            }, listedRows.map(row => (
-              row.pinnedSession === true && pinScopeOf(row) === 'workspace'
-                ? renderPinnedRow(row, 'workspace', false)
-                : renderRow(row, false, row.pinnedSession === true && pinScopeOf(row) === 'global')
-            )))
+            },
+              renderWorkspacePinnedTop(false),
+              timeGroupingEnabled
+                ? renderTimeGroups(false)
+                : ordinaryListedRows.length > 0
+                  ? h('div', { className: 'dsh-sc-rows dsh-sc-single-workspace-rows' }, ordinaryListedRows.map(row => (
+                    renderRow(row, false, row.pinnedSession === true && pinScopeOf(row) === 'global')
+                  )))
+                  : null,
+            )
             : h(CollapseWrap, { collapsed: workspacesCollapsed },
             view.viewMode === 'grouped'
               ? groups.map(group => {
@@ -3449,9 +3638,14 @@ window.__ModuleLoader__.load({
                   ),
                 )
               })
-              : h('div', { className: 'dsh-sc-rows' }, listedRows.map(row => (
-                renderRow(row, true, row.pinnedSession === true && pinScopeOf(row) === 'global')
-              ))),
+              : timeGroupingEnabled
+                ? h('div', { className: 'dsh-sc-recent-time-list', 'data-dsh-sc-recent-time-list': '' },
+                  renderWorkspacePinnedTop(true),
+                  renderTimeGroups(true),
+                )
+                : h('div', { className: 'dsh-sc-rows' }, listedRows.map(row => (
+                  renderRow(row, true, row.pinnedSession === true && pinScopeOf(row) === 'global')
+                ))),
           )) : null) : null,
         !singleContentHidden && selection.active ? h('div', { className: 'dsh-sc-selection-bar' },
           h('div', { className: 'dsh-sc-selection-info' },
@@ -3499,6 +3693,7 @@ window.__ModuleLoader__.load({
       const selection = useStore(stores.selection)
       const dock = useStore(stores.dock)
       const firstSeen = useStore(stores.firstSeen)
+      const visited = useStore(stores.visited || FALLBACK_VISITED_STORE)
       const unread = useStore(stores.unread)
       const confirm = useStore(stores.confirm)
       const dialog = useStore(stores.dialog)
@@ -3635,6 +3830,28 @@ window.__ModuleLoader__.load({
       }, [list, stores.firstSeen])
 
       useEffect(() => {
+        if (!stores.visited || !list || !Array.isArray(list.ids)) return
+        const seen = stores.visited.getSnapshot().seen || {}
+        let changed = false
+        const next = { ...seen }
+        for (const id of list.ids) {
+          if (next[id] !== undefined) continue
+          const summary = list.byId?.[id]
+          next[id] = Number(summary?.updatedAt) || Date.now()
+          changed = true
+        }
+        if (list.phase === 'ready') {
+          for (const id of Object.keys(next)) {
+            if (!list.byId?.[id]) {
+              delete next[id]
+              changed = true
+            }
+          }
+        }
+        if (changed) stores.visited.set({ seen: next })
+      }, [list, stores.visited])
+
+      useEffect(() => {
         if (!config.completionUnread || !list || !Array.isArray(list.ids)) return
         const current = new Set(stores.unread.getSnapshot().ids || [])
         let changed = false
@@ -3686,8 +3903,8 @@ window.__ModuleLoader__.load({
 
       const rememberedUnread = useMemo(() => new Set(unread.ids || []), [unread.ids])
       const allRows = useMemo(() => buildAllRows({
-        list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, t,
-      }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, t])
+        list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t,
+      }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t])
       const searchedRows = useMemo(() => filterRowsBySearch(allRows, searchQuery), [allRows, searchQuery])
       const selectionView = useMemo(() => ({
         viewMode: view.viewMode,
@@ -3745,6 +3962,11 @@ window.__ModuleLoader__.load({
         }
         return null
       }, [list])
+      useEffect(() => {
+        if (!stores.visited || !currentSessionId) return
+        const seen = stores.visited.getSnapshot().seen || {}
+        stores.visited.set({ seen: { ...seen, [currentSessionId]: Date.now() } })
+      }, [currentSessionId, stores.visited])
       const locateTargetRow = useMemo(
         () => (currentSessionId ? allRows.find(row => row.id === currentSessionId) || null : null),
         [allRows, currentSessionId],
@@ -4038,6 +4260,14 @@ window.__ModuleLoader__.load({
         else collapsed[key] = true
         stores.view.set({ ...current, collapsed })
       }
+      const toggleTimeGroup = (key) => {
+        if (config.timeGroupsCollapsible === false || !key) return
+        const current = stores.view.getSnapshot()
+        const collapsed = { ...(current.collapsed || {}) }
+        if (collapsed[key]) delete collapsed[key]
+        else collapsed[key] = true
+        stores.view.set({ ...current, collapsed })
+      }
       const toggleFunctions = () => {
         if (config.collapseFunctions === false) return
         const current = stores.view.getSnapshot()
@@ -4323,11 +4553,13 @@ window.__ModuleLoader__.load({
           ? resolvePinScope(current.pinScopes?.[targetRow.id], defaultScope)
           : null
         const globalPin = targetScope === 'global'
+        const targetIsWorkspacePin = targetRow.pinnedSession === true && targetScope === 'workspace'
         const clearFilter = !globalPin && config.showFilters !== false && current.filter && current.filter !== 'all'
           && !rowMatchesStatusFilter(targetRow, current.filter, config)
         let expandPinned = false
         let expandAll = false
         const collapsedKeys = []
+        let timeGroupKey = null
         let switchWorkspace = false
         let switchWorkspaceTo
         let delay = 0
@@ -4359,6 +4591,10 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(key)
                   delay = Math.max(delay, collapseDelay)
                 }
+                if (config.timeGroupsSingle !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+                  const targetSort = sortByForView({ ...current, viewMode: 'grouped', workspaceId: targetWorkspaceId })
+                  timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
+                }
               }
               else {
                 const restore = current.allViewMode === 'flat' ? 'flat' : 'grouped'
@@ -4372,6 +4608,10 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(targetGroupKey)
                   delay = Math.max(delay, collapseDelay)
                 }
+                if (restore === 'flat' && config.timeGroupsRecent !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+                  const targetSort = sortByForView({ ...current, viewMode: 'flat', workspaceId: null })
+                  timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
+                }
               }
             }
             else {
@@ -4380,6 +4620,9 @@ window.__ModuleLoader__.load({
                 if (!autoExpand) return blocked('toast.locateBlockedCollapsed')
                 collapsedKeys.push(key)
                 delay = Math.max(delay, collapseDelay)
+              }
+              if (config.timeGroupsSingle !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+                timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
               }
             }
           }
@@ -4394,7 +4637,15 @@ window.__ModuleLoader__.load({
               collapsedKeys.push(targetGroupKey)
               delay = Math.max(delay, collapseDelay)
             }
+            if (current.viewMode === 'flat' && config.timeGroupsRecent !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+              timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
+            }
           }
+        }
+        if (timeGroupKey && current.collapsed?.[timeGroupKey]) {
+          if (!autoExpand) return blocked('toast.locateBlockedCollapsed')
+          collapsedKeys.push(timeGroupKey)
+          delay = Math.max(delay, collapseDelay)
         }
         if (clearSearch) setSearchQuery('')
         if (clearFilter) setFilter('all')
@@ -4444,6 +4695,7 @@ window.__ModuleLoader__.load({
         toggleGroup,
         toggleWorkspaces,
         toggleSingleWorkspaceCollapse,
+        toggleTimeGroup,
         toggleFunctions,
         togglePlugins,
         toggleWorkspacePin,
@@ -4687,7 +4939,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-icon-btn.is-active { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-icon-btn:disabled { opacity: 0.36; color: var(--dsh-sc-secondary); cursor: default; }
 .dsh-sc-icon-btn:disabled:hover { background: transparent; color: var(--dsh-sc-secondary); }
-.dsh-sc-icon-btn:focus-visible, .dsh-sc-workspace-btn:focus-visible, .dsh-sc-row-open:focus-visible, .dsh-sc-group-toggle:focus-visible, .dsh-sc-section-head:focus-visible, .dsh-sc-link:focus-visible, .dsh-sc-dock-row:focus-visible, .dsh-sc-dock-toggle:focus-visible, .dsh-sc-native-region-toggle:focus-visible, .dsh-sc-empty-clear:focus-visible {
+.dsh-sc-icon-btn:focus-visible, .dsh-sc-workspace-btn:focus-visible, .dsh-sc-row-open:focus-visible, .dsh-sc-group-toggle:focus-visible, .dsh-sc-time-head:focus-visible, .dsh-sc-section-head:focus-visible, .dsh-sc-link:focus-visible, .dsh-sc-dock-row:focus-visible, .dsh-sc-dock-toggle:focus-visible, .dsh-sc-native-region-toggle:focus-visible, .dsh-sc-empty-clear:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px;
 }
 .dsh-sc-view-switch-row { display: flex; min-width: 0; padding: 0; margin-bottom: 3px; }
@@ -4772,6 +5024,20 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-group-new { width: 20px; height: 20px; }
 .dsh-sc-plus { display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; font-weight: 500; }
 .dsh-sc-rows { display: flex; flex-direction: column; gap: 1px; }
+.dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-sc-time-groups { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dsh-sc-time-group { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-sc-time-head {
+  display: flex; align-items: center; gap: 3px; width: 100%; min-height: 22px; margin: 0; padding: 0 7px;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--dsh-sc-tertiary); font: inherit; font-size: 10.5px; font-weight: 500; line-height: 16px; letter-spacing: .12px;
+  text-align: left; cursor: pointer;
+}
+.dsh-sc-time-head.is-static { cursor: default; }
+.dsh-sc-time-head .dsh-sc-chevron { flex: none; opacity: .82; }
+.dsh-sc-time-chevron-spacer { display: inline-block; flex: none; width: 11px; height: 11px; }
+.dsh-sc-time-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.dsh-sc-time-head:hover { color: var(--dsh-sc-secondary); }
 .dsh-sc-pinned-section { min-width: 0; }
 .dsh-sc-pinned-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; }
 .dsh-sc-pinned-item { display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }
@@ -5073,6 +5339,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         selection: createStore(null, { active: false, ids: [] }),
         dock: createStore(STORAGE.dock, { collapsed: false }, { serialize: dockSerialize }),
         firstSeen: createStore(STORAGE.firstSeen, { seen: {} }),
+        visited: createStore(STORAGE.visited, { seen: {} }),
         unread: createStore(STORAGE.unread, { ids: [] }),
         confirm: createStore(null, { request: null }),
         dialog: createStore(null, { folder: false, archived: false, settings: false }),
@@ -5410,6 +5677,9 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
       apply,
       __test: {
         DEFAULTS,
+        STORAGE,
+        SORT_MODES,
+        TIME_GROUP_BUCKETS,
         SETTINGS_GROUPS,
         CONFIG_FIELDS,
         normalizeConfig,
@@ -5424,6 +5694,14 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         effectiveWorkspaceId,
         singleWorkspaceIdFor,
         sortByForView,
+        sortLabelKey,
+        rowSortTime,
+        timeGroupCollapseKey,
+        timeGroupingForView,
+        localTimeGroupBounds,
+        timeGroupForTimestamp,
+        buildTimeGroups,
+        formatExactTime,
         workspaceScrollKey,
         singleWorkspaceCollapseKey,
         rowMatchesStatusFilter,

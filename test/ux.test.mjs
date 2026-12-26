@@ -29,6 +29,7 @@ let definition
 vm.runInNewContext(source, {
   window: { __ModuleLoader__: { load(value) { definition = value } } },
   console,
+  Date,
   setInterval,
   clearInterval,
   setTimeout,
@@ -186,7 +187,7 @@ function createHarness(options = {}) {
     },
     projectionsBySession: {},
   }
-  const statuses = options.statuses || new Map([
+  let statuses = options.statuses || new Map([
     ['a', { running: true, completionUnread: false, pendingInteraction: undefined }],
     ['b', { running: false, completionUnread: true, pendingInteraction: undefined }],
     ['c', { running: false, completionUnread: false, pendingInteraction: { kind: 'approval' } }],
@@ -218,12 +219,12 @@ function createHarness(options = {}) {
   const stores = {
     view: core.createStore(null, {
       viewMode: options.viewMode || 'grouped',
-      sortBy: 'updated',
+      sortBy: options.sortBy || 'updated',
       filter: options.filter || 'all',
       workspaceId: options.workspaceId || null,
       sidebarMode: 'enhanced',
-      allViewMode: 'grouped',
-      workspaceSortBy: {},
+      allViewMode: options.allViewMode || 'grouped',
+      workspaceSortBy: options.workspaceSortBy || {},
       collapsed: {},
       pinnedOrder: [],
       pinScopes: {},
@@ -238,6 +239,7 @@ function createHarness(options = {}) {
     selection: core.createStore(null, { active: false, ids: [] }),
     dock: core.createStore(null, { collapsed: false }),
     firstSeen: core.createStore(null, { seen: options.firstSeen || { a: NOW - 10, b: NOW - 20, c: NOW - 30, d: NOW - 40 } }),
+    visited: core.createStore(null, { seen: options.visited || {} }),
     unread: core.createStore(null, { ids: [] }),
     confirm: core.createStore(null, { request: null }),
     dialog: core.createStore(null, { folder: false, archived: false, settings: false }),
@@ -264,6 +266,8 @@ function createHarness(options = {}) {
     config, form, stores, services, calls, element, workspaces, contextTargets,
     setList(next) { list = next },
     getList() { return list },
+    setStatuses(next) { statuses = next },
+    getStatuses() { return statuses },
   }
 }
 
@@ -358,6 +362,10 @@ test('CSS keeps touch actions visible, hidden actions inert, and compact numbers
   assert.ok(visualCSS.includes('.dsh-sc-num.has-compact > .dsh-sc-num-full { display: none; }'))
   assert.ok(visualCSS.includes('.dsh-sc-row-state.has-short > .dsh-sc-row-state-full { display: none; }'))
   assert.ok(visualCSS.includes('.dsh-sc-dock {') && visualCSS.includes('container-type: inline-size;'))
+  const timeHead = visualCSS.match(/\.dsh-sc-time-head\s*\{([^}]*)\}/)
+  assert.ok(timeHead, 'time group headings have their own compact style')
+  assert.ok(timeHead[1].includes('padding: 0 7px;') && timeHead[1].includes('gap: 3px;'), 'time titles align with the row title column')
+  assert.ok(timeHead[1].includes('background: transparent;') && timeHead[1].includes('border: 0;'), 'time headings add no heavy panel or border')
 })
 
 test('session row markup places title alone, state on the right of the meta line, and actions outside the open control', () => {
@@ -1872,6 +1880,530 @@ test('workspace new-session buttons require native session/create permission bef
     allowed = false
     await act(async () => { click(create) })
     assert.deepEqual(c.calls.start, ['w1'], 'a stale button cannot start a session after permission is revoked')
+  } finally {
+    await unmount(root)
+  }
+})
+
+const TIME_NOW = new Date(2026, 5, 17, 12, 0, 0).getTime()
+const localTime = (month, day, hour = 12, minute = 0) => new Date(2026, month - 1, day, hour, minute, 0).getTime()
+
+function timeGroupFixture() {
+  const updatedAt = {
+    wt: localTime(6, 17, 9),
+    wy: localTime(6, 16, 15),
+    ww: localTime(6, 15, 10),
+    wm: localTime(6, 10, 12),
+    we: localTime(5, 20, 12),
+    wp: localTime(5, 1, 12),
+    gt: localTime(6, 17, 10),
+    gy: localTime(6, 16, 12),
+    g2: localTime(5, 21, 12),
+  }
+  const visited = {
+    wt: localTime(6, 10, 12),
+    wy: localTime(6, 17, 9),
+    ww: localTime(6, 15, 11),
+    wm: localTime(5, 20, 12),
+    we: localTime(6, 16, 17),
+    wp: localTime(5, 1, 12),
+    gt: localTime(6, 17, 10),
+    gy: localTime(6, 16, 18),
+    g2: localTime(6, 5, 12),
+  }
+  const firstSeen = {
+    wt: localTime(5, 1, 12),
+    wy: localTime(6, 10, 12),
+    ww: localTime(6, 17, 8),
+    wm: localTime(6, 16, 9),
+    we: localTime(6, 15, 9),
+    wp: localTime(5, 1, 12),
+    gt: localTime(6, 17, 10),
+    gy: localTime(6, 16, 8),
+    g2: localTime(5, 10, 12),
+  }
+  const titles = {
+    wt: 'Today task',
+    wy: 'Yesterday task',
+    ww: 'Week task',
+    wm: 'Month task',
+    we: 'Earlier task',
+    wp: 'Pinned project task',
+    gt: 'Global pinned task',
+    gy: 'Second workspace yesterday',
+    g2: 'Second workspace earlier',
+  }
+  const ids = ['wt', 'wy', 'ww', 'wm', 'we', 'wp', 'gt', 'gy', 'g2']
+  const workspaces = {
+    items: [
+      { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['wt', 'wy', 'ww', 'wm', 'we', 'wp'] },
+      { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['gt', 'gy', 'g2'] },
+    ],
+    archivedSessionIds: [],
+    pinnedSessionIds: ['wp', 'gt'],
+  }
+  const list = {
+    phase: 'ready',
+    ids,
+    byId: Object.fromEntries(ids.map(id => [id, {
+      id,
+      displayTitle: titles[id],
+      updatedAt: updatedAt[id],
+      running: false,
+      blank: false,
+      retainedBy: {},
+    }])),
+    projectionsBySession: {},
+  }
+  const statuses = new Map([
+    ['wt', { running: true, completionUnread: false, pendingInteraction: undefined }],
+    ['wy', { running: false, completionUnread: true, pendingInteraction: undefined }],
+    ['ww', { running: false, completionUnread: false, pendingInteraction: { kind: 'approval' } }],
+    ['wm', { running: false, completionUnread: false, pendingInteraction: undefined }],
+    ['we', { running: true, completionUnread: false, pendingInteraction: undefined }],
+    ['wp', { running: false, completionUnread: false, pendingInteraction: undefined }],
+    ['gt', { running: false, completionUnread: false, pendingInteraction: undefined }],
+    ['gy', { running: false, completionUnread: true, pendingInteraction: undefined }],
+    ['g2', { running: false, completionUnread: false, pendingInteraction: undefined }],
+  ])
+  return {
+    workspaces,
+    list,
+    statuses,
+    firstSeen,
+    visited,
+    view: {
+      viewMode: 'grouped',
+      workspaceId: 'w1',
+      sortBy: 'updated',
+      pinnedOrder: ['wp', 'gt'],
+      pinScopes: { wp: 'workspace', gt: 'global' },
+    },
+  }
+}
+
+async function mountAtFixedNow(element, container, now = TIME_NOW) {
+  const original = Date.now
+  Date.now = () => now
+  try {
+    return await mount(element, container)
+  } finally {
+    Date.now = original
+  }
+}
+
+function timeGroupHarness(options = {}) {
+  const fixture = options.fixture || timeGroupFixture()
+  const { fixture: _fixture, view, ...rest } = options
+  return createHarness({ ...fixture, ...rest, view: { ...fixture.view, ...(view || {}) } })
+}
+
+const timeGroupIds = () => Array.from(document.querySelectorAll('.dsh-sc-time-group')).map(group => [
+  group.getAttribute('data-dsh-sc-time-group'),
+  Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')),
+])
+
+test('time groups render for Recent and single workspace, hide empty buckets, and keep pins outside', async () => {
+  setupDom({ header: false })
+  let c = timeGroupHarness()
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wt']],
+      ['yesterday', ['wy']],
+      ['week', ['ww']],
+      ['month', ['wm']],
+      ['earlier', ['we']],
+    ])
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-time-title')).map(node => node.textContent),
+      ['今天', '昨天', '本周', '本月', '更早'])
+    const topPinned = document.querySelector('[data-dsh-sc-time-pinned="workspace"]')
+    assert.ok(topPinned, 'workspace pins sit above time groups')
+    assert.ok(topPinned.querySelector('.dsh-sc-row[data-session-id="wp"]'))
+    assert.equal(document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wp"]'), null)
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
+    assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="gt"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-single-workspace] .dsh-sc-view-switch-row'), null)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ view: { viewMode: 'flat', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wt']],
+      ['yesterday', ['wy', 'gy']],
+      ['week', ['ww']],
+      ['month', ['wm']],
+      ['earlier', ['g2', 'we']],
+    ], 'Recent uses the global updated-time order')
+    const topPinned = document.querySelector('[data-dsh-sc-time-pinned="workspace"]')
+    assert.ok(topPinned && topPinned.querySelector('.dsh-sc-row[data-session-id="wp"]'))
+    assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="wp"]'), null)
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
+    assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="gt"]'), null, 'hidden global pin duplicates stay out of time groups')
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ view: { viewMode: 'grouped', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('[data-dsh-sc-time-groups]'), null)
+    assert.equal(document.querySelector('.dsh-sc-time-group'), null)
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 2, 'All workspaces keeps project groups only')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('time group config disables grouping, collapsing, and repeated-time hiding independently', async () => {
+  setupDom({ header: false })
+  let c = timeGroupHarness({ config: { timeGroupsSingle: false } })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('[data-dsh-sc-time-groups]'), null)
+    assert.ok(document.querySelector('[data-dsh-sc-time-pinned="workspace"] .dsh-sc-row[data-session-id="wp"]'))
+    assert.deepEqual(
+      Array.from(document.querySelectorAll('.dsh-sc-single-workspace-rows .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      ['wt', 'wy', 'ww', 'wm', 'we'],
+    )
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="wt"] .dsh-sc-row-meta').textContent.includes('3 小时前'))
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ view: { viewMode: 'flat', workspaceId: null }, config: { timeGroupsRecent: false } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('[data-dsh-sc-time-groups]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null)
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="wp"]'), 'legacy flat order is kept when grouping is disabled')
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 0)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({
+    config: { timeGroupsCollapsible: false },
+    view: { collapsed: { 'time-group:today': true } },
+  })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const today = document.querySelector('[data-dsh-sc-time-group="today"]')
+    assert.ok(today)
+    assert.equal(today.getAttribute('data-dsh-sc-time-group-collapsed'), 'false')
+    assert.equal(today.querySelector('button.dsh-sc-time-head'), null)
+    assert.ok(today.querySelector('.dsh-sc-time-head.is-static'))
+    assert.equal(today.querySelector('.dsh-sc-collapse.is-collapsed'), null)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { timeGroupsHideRowTime: false } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const row = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.equal(row.hasAttribute('data-dsh-sc-time-hidden'), false)
+    assert.ok(row.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'))
+    assert.equal(row.getAttribute('title'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('grouped rows hide repeated updated time while hover keeps exact time; pins and dock keep their times', async () => {
+  setupDom({ header: false })
+  const c = timeGroupHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    const row = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.ok(row)
+    assert.equal(row.hasAttribute('data-dsh-sc-time-hidden'), true)
+    assert.equal(row.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'), false)
+    const hint = '更新时间：2026-06-17 09:00:00'
+    assert.equal(row.getAttribute('title'), hint)
+    assert.equal(row.querySelector('.dsh-sc-row-meta').getAttribute('title'), hint)
+    assert.ok(row.querySelector('.dsh-sc-row-title').getAttribute('title').includes(hint), 'hovering the title also exposes the time')
+    assert.ok(row.querySelector('.dsh-sc-dot'), 'status dot stays on the compact row')
+
+    const topPinned = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
+    assert.equal(topPinned.hasAttribute('data-dsh-sc-time-hidden'), false)
+    assert.ok(topPinned.querySelector('.dsh-sc-row-meta').textContent.length > 0)
+    const globalPin = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
+    assert.equal(globalPin.hasAttribute('data-dsh-sc-time-hidden'), false)
+    assert.ok(globalPin.querySelector('.dsh-sc-row-meta').textContent.includes('2 小时前'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('time group sort follows updated, created, and visited bases while workspace pins keep their order', async () => {
+  setupDom({ header: false })
+  const c = timeGroupHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    const itemIds = Array.from(document.querySelectorAll('[data-menu-item]')).map(node => node.getAttribute('data-menu-item'))
+    assert.ok(itemIds.includes('sort:visited'), 'visited sorting is offered in More')
+    await act(async () => { click(document.querySelector('[data-menu-item="sort:created"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceSortBy.w1, 'created')
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['ww']],
+      ['yesterday', ['wm']],
+      ['week', ['we']],
+      ['month', ['wy']],
+      ['earlier', ['wt']],
+    ])
+    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'))
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
+
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="sort:visited"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceSortBy.w1, 'visited')
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wy']],
+      ['yesterday', ['we']],
+      ['week', ['ww']],
+      ['month', ['wt']],
+      ['earlier', ['wm']],
+    ])
+    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'))
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('status filters and search recompute visible time groups and omit emptied buckets', async () => {
+  setupDom({ header: false })
+  const c = timeGroupHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-filter-tab--running')) })
+    assert.equal(c.stores.view.getSnapshot().filter, 'running')
+    assert.deepEqual(timeGroupIds(), [['today', ['wt']], ['earlier', ['we']]])
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'), 'global pins stay independent of status filters')
+    await act(async () => { click(document.querySelector('.dsh-sc-filter-tab--all')) })
+    assert.equal(timeGroupIds().length, 5)
+
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(20)
+    await act(async () => { input(document.querySelector('.dsh-sc-search-input'), 'Week') })
+    assert.deepEqual(timeGroupIds(), [['week', ['ww']]])
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    assert.equal(timeGroupIds().length, 5)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('time groups collapse independently, persist in view state, and restore on remount', async () => {
+  setupDom({ header: false })
+  const c = timeGroupHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    let today = document.querySelector('[data-dsh-sc-time-group="today"]')
+    const todayButton = today.querySelector('button.dsh-sc-time-head')
+    assert.ok(todayButton)
+    assert.equal(todayButton.getAttribute('aria-expanded'), 'true')
+    await act(async () => { click(todayButton) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:today'], true)
+    today = document.querySelector('[data-dsh-sc-time-group="today"]')
+    assert.equal(today.getAttribute('data-dsh-sc-time-group-collapsed'), 'true')
+    assert.equal(today.querySelector('button.dsh-sc-time-head').getAttribute('aria-expanded'), 'false')
+    assert.ok(today.querySelector('.dsh-sc-collapse').classList.contains('is-collapsed'))
+    assert.equal(document.querySelector('[data-dsh-sc-time-group="yesterday"]').getAttribute('data-dsh-sc-time-group-collapsed'), 'false')
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday'], undefined)
+    assert.equal(c.stores.view.getSnapshot().collapsed['single-workspace:w1'], undefined, 'time folding never changes workspace folding')
+
+    await act(async () => { click(document.querySelector('[data-dsh-sc-time-group="yesterday"] button.dsh-sc-time-head')) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday'], true)
+    await act(async () => { click(document.querySelector('[data-dsh-sc-time-group="today"] button.dsh-sc-time-head')) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:today'], undefined)
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday'], true)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  const restored = timeGroupHarness({ view: { collapsed: { 'time-group:today': true } } })
+  const restoredHost = document.getElementById('native-parent').nextElementSibling
+  const restoredRoot = await mountAtFixedNow(restored.element, restoredHost)
+  try {
+    assert.equal(document.querySelector('[data-dsh-sc-time-group="today"]').getAttribute('data-dsh-sc-time-group-collapsed'), 'true')
+    assert.equal(document.querySelector('[data-dsh-sc-time-group="today"] .dsh-sc-time-head').getAttribute('aria-expanded'), 'false')
+  } finally {
+    await unmount(restoredRoot)
+  }
+})
+
+test('Locate expands only collapsed time groups in single-workspace and Recent views', async () => {
+  setupDom({ header: false })
+  let fixture = withCurrentSession(timeGroupFixture(), 'wm')
+  let c = timeGroupHarness({
+    fixture,
+    config: { animations: false },
+    view: {
+      filter: 'running',
+      collapsed: { 'time-group:month': true, 'time-group:earlier': true },
+    },
+  })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mountAtFixedNow(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(10)
+    await act(async () => { input(document.querySelector('.dsh-sc-search-input'), 'no-such-match') })
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const view = c.stores.view.getSnapshot()
+    assert.equal(view.filter, 'all')
+    assert.equal(view.sortBy, 'updated')
+    assert.equal(view.collapsed['time-group:month'], undefined, 'target time group expands')
+    assert.equal(view.collapsed['time-group:earlier'], true, 'unrelated collapsed group stays folded')
+    assert.equal(view.collapsed['single-workspace:w1'], undefined)
+    const target = document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="month"] .dsh-sc-row[data-session-id="wm"]')
+    assert.ok(target)
+    assert.ok(target.classList.contains('is-current'))
+    assert.ok(target.classList.contains('is-located'))
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  fixture = withCurrentSession(timeGroupFixture(), 'gy')
+  c = timeGroupHarness({
+    fixture,
+    config: { animations: false },
+    view: {
+      viewMode: 'flat',
+      workspaceId: null,
+      allViewMode: 'flat',
+      collapsed: { 'time-group:yesterday': true, 'time-group:week': true },
+    },
+  })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday'], true)
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const view = c.stores.view.getSnapshot()
+    assert.equal(view.viewMode, 'flat')
+    assert.equal(view.workspaceId, null)
+    assert.equal(view.collapsed['time-group:yesterday'], undefined)
+    assert.equal(view.collapsed['time-group:week'], true)
+    const target = document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="yesterday"] .dsh-sc-row[data-session-id="gy"]')
+    assert.ok(target && target.classList.contains('is-located'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('Locate reports a blocked collapsed time group when auto-expand is disabled', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(timeGroupFixture(), 'wm')
+  const c = timeGroupHarness({
+    fixture,
+    config: { animations: false, locateExpandCollapsed: false },
+    view: { collapsed: { 'time-group:month': true } },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:month'], true)
+    const target = document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="month"] .dsh-sc-row[data-session-id="wm"]')
+    assert.equal(target.classList.contains('is-located'), false)
+    const toast = document.querySelector('[data-toast]')
+    assert.ok(toast && toast.textContent.includes('目标会话位于折叠区域；已关闭定位时自动展开。'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('visiting a session updates sort-visited time and moves it to the matching time group', async () => {
+  setupDom({ header: false })
+  const fixture = timeGroupFixture()
+  const c = timeGroupHarness({ fixture, view: { sortBy: 'visited' } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wy']],
+      ['yesterday', ['we']],
+      ['week', ['ww']],
+      ['month', ['wt']],
+      ['earlier', ['wm']],
+    ])
+    const before = c.stores.visited.getSnapshot().seen.wm
+    c.setList(withCurrentSession(fixture, 'wm').list)
+    const visitNow = TIME_NOW + 60_000
+    const original = Date.now
+    Date.now = () => visitNow
+    try {
+      await act(async () => { c.stores.toast.set({ message: '', tone: 'info', seq: 1 }) })
+    } finally {
+      Date.now = original
+    }
+    await flush(10)
+    assert.ok(c.stores.visited.getSnapshot().seen.wm > before)
+    assert.equal(c.stores.visited.getSnapshot().seen.wm, visitNow)
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wm', 'wy']],
+      ['yesterday', ['we']],
+      ['week', ['ww']],
+      ['month', ['wt']],
+    ], 'the previously earlier row is regrouped as Today and empty Earlier is removed')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('status-only background updates keep time group membership and row order stable', async () => {
+  setupDom({ header: false })
+  const fixture = timeGroupFixture()
+  const c = timeGroupHarness({ fixture })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    const snapshot = () => ({
+      groups: timeGroupIds(),
+      pinned: Array.from(document.querySelectorAll('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      global: Array.from(document.querySelectorAll('.dsh-sc-pinned-section .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+    })
+    const before = snapshot()
+    const statuses = new Map(c.getStatuses())
+    statuses.set('wm', { running: true, completionUnread: false, pendingInteraction: undefined })
+    statuses.set('ww', { running: false, completionUnread: true, pendingInteraction: undefined })
+    c.setStatuses(statuses)
+    const list = c.getList()
+    c.setList({
+      ...list,
+      byId: Object.fromEntries(Object.entries(list.byId).map(([id, summary]) => [id, { ...summary }])),
+    })
+    await act(async () => { root.render(c.element) })
+    await flush(10)
+    assert.deepEqual(snapshot(), before, 'background status changes do not reorder rows or time buckets')
   } finally {
     await unmount(root)
   }

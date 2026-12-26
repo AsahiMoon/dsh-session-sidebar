@@ -227,7 +227,7 @@ test('collapse preference sync resets only collapse state when remembering is di
   stores.view.set({
     ...stores.view.getSnapshot(),
     filter: 'running',
-    collapsed: { 'workspace:w1': true },
+    collapsed: { 'workspace:w1': true, 'time-group:today': true },
     pinnedOrder: ['s2', 's1'],
     pinnedAreaCollapsed: true,
     workspacesCollapsed: true,
@@ -235,6 +235,8 @@ test('collapse preference sync resets only collapse state when remembering is di
     pluginsCollapsed: true,
   })
   stores.dock.set({ collapsed: true })
+  stores.syncCollapsePrefs({ ...core.DEFAULTS, rememberCollapsed: true, dockPersistCollapsed: true })
+  assert.equal(stores.view.getSnapshot().collapsed['time-group:today'], true, 'time-group collapse persists with other collapse state')
 
   stores.syncCollapsePrefs({ ...core.DEFAULTS, rememberCollapsed: false, dockPersistCollapsed: false })
   const view = stores.view.getSnapshot()

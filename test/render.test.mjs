@@ -131,11 +131,11 @@ test('settings page renders every required group and the reset action', () => {
     stores: { view: core.createStore(null, { sidebarMode }) },
   }))
   const html = renderSettings('enhanced')
-  for (const text of ['Session Control', '基础设置', '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '会话列表', '当前会话定位', '启用当前会话定位按钮', '定位时自动切换工作区', '定位时自动展开折叠区域', '置顶管理', '区域折叠', '进行中会话坞', '会话停止操作', '配置管理', '恢复默认设置', '插件总开关', '完成未读提醒', '启用停止会话', '停止前二次确认', '隐藏不可用的停止操作', '启用会话置顶', '置顶范围', '全局置顶', '工作区内置顶', '自动推荐', '显示所属工作区名称', '启用拖拽排序', '记住置顶区域折叠状态', '隐藏普通列表中的重复置顶会话', '全局置顶区域最大高度', '自动限制', '120 px', '180 px', '260 px', '启用工作区区域折叠', '启用独立工作区折叠', '启用功能区域折叠', '启用插件区域折叠', '启用置顶区域折叠', '启用进行中会话坞折叠', '记住折叠状态']) {
+  for (const text of ['Session Control', '基础设置', '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '会话列表', '最近会话视图启用时间分组', '单独工作区启用时间分组', '时间分组支持折叠', '隐藏会话行重复时间', '当前会话定位', '启用当前会话定位按钮', '定位时自动切换工作区', '定位时自动展开折叠区域', '置顶管理', '区域折叠', '进行中会话坞', '会话停止操作', '配置管理', '恢复默认设置', '插件总开关', '完成未读提醒', '启用停止会话', '停止前二次确认', '隐藏不可用的停止操作', '启用会话置顶', '置顶范围', '全局置顶', '工作区内置顶', '自动推荐', '显示所属工作区名称', '启用拖拽排序', '记住置顶区域折叠状态', '隐藏普通列表中的重复置顶会话', '全局置顶区域最大高度', '自动限制', '120 px', '180 px', '260 px', '启用工作区区域折叠', '启用独立工作区折叠', '启用功能区域折叠', '启用插件区域折叠', '启用置顶区域折叠', '启用进行中会话坞折叠', '记住折叠状态']) {
     assert.ok(html.includes(text), `missing ${text}`)
   }
   assert.ok(html.includes('data-dsh-sc-sidebar-mode="enhanced"'))
-  assert.equal((html.match(/role="switch"/g) || []).length, 32)
+  assert.equal((html.match(/role="switch"/g) || []).length, 36)
   assert.equal((html.match(/data-segmented=/g) || []).length, 2)
   const nativeHtml = renderSettings('native')
   assert.ok(nativeHtml.includes('data-dsh-sc-sidebar-mode="native"'))

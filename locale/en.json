@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Control",
-    "description": "A compact daily sidebar for sessions, with one-click native-sidebar fallback, quick local search, current-session locator, unified status filters and counts, independent single-workspace folding, global and workspace-scoped pins with safe undo, folders, an in-progress dock, native plugin settings, and a right-click stop-session action.",
+    "description": "A compact daily sidebar for sessions, with one-click native-sidebar fallback, quick local search, current-session locator, local time grouping for updated, visited, and created sorting, unified status filters and counts, independent single-workspace folding, global and workspace-scoped pins with safe undo, folders, an in-progress dock, native plugin settings, and a right-click stop-session action.",
     "detail": "docs/DETAIL.md"
   }
 }
