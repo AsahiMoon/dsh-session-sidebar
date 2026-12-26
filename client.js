@@ -1179,11 +1179,16 @@ window.__ModuleLoader__.load({
 
     function timeGroupingForView(view, config) {
       if (!view || !config) return false
+      if (sessionTimeGroupingForView(view, config)) return true
+      return view.viewMode === 'grouped' && !view.workspaceId && resolvedTimeGroupsMode(config) === 'all'
+    }
+
+    function sessionTimeGroupingForView(view, config) {
+      if (!view || !config) return false
       const mode = resolvedTimeGroupsMode(config)
       if (mode === 'off') return false
-      if (mode === 'all') return true
-      if (view.viewMode === 'flat') return mode === 'recent' || mode === 'recent-single'
-      if (view.viewMode === 'grouped' && view.workspaceId) return mode === 'recent-single' || mode === 'single'
+      if (view.viewMode === 'flat') return mode === 'recent' || mode === 'recent-single' || mode === 'all'
+      if (view.viewMode === 'grouped' && view.workspaceId) return mode === 'recent-single' || mode === 'single' || mode === 'all'
       return false
     }
 
@@ -1442,6 +1447,10 @@ window.__ModuleLoader__.load({
       }
       if (group.rows.length > 0) return group.rows.reduce((maximum, row) => Math.max(maximum, row.updatedAt || 0), 0)
       return 0
+    }
+
+    function timeGroupForGroup(group, sortBy, now) {
+      return timeGroupForTimestamp(groupSortValue(group, sortBy), now)
     }
 
     function compareGroupOrder(left, right, sortBy) {
@@ -3410,6 +3419,8 @@ window.__ModuleLoader__.load({
         view.pinnedOrder,
       )
       const timeGroupingEnabled = timeGroupingForView(view, config)
+      const sessionTimeGroupingEnabled = sessionTimeGroupingForView(view, config)
+      const folderTimeGroupingEnabled = view.viewMode === 'grouped' && !view.workspaceId && timeGroupingEnabled
       const timeGroupsCollapsibleEnabled = config.timeGroupsCollapsible === true
       const ordinaryListedRows = listedRows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
       const pinNavFor = (row) => {
@@ -3985,30 +3996,19 @@ window.__ModuleLoader__.load({
                     }, h(IconTrashOutlineRegular, { size: 13 })) : null,
                   ),
                   h(CollapseWrap, { collapsed },
-                    timeGroupingEnabled
-                      ? h('div', { className: 'dsh-sc-workspace-group-body', 'data-dsh-sc-workspace-time-groups': '' },
-                        (() => {
-                          const pinnedInGroup = group.rows.filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace')
-                          const ordinaryInGroup = group.rows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
-                          return [
-                            pinnedInGroup.length > 0
-                              ? h('div', {
-                                key: 'pinned',
-                                className: 'dsh-sc-rows dsh-sc-time-pinned-rows',
-                                'data-dsh-sc-time-pinned': 'workspace',
-                              }, pinnedInGroup.map(row => renderPinnedRow(row, 'workspace', group.type !== 'workspace')))
-                              : null,
-                            h(Fragment, { key: 'time-groups' },
-                              renderTimeGroupsFor(ordinaryInGroup, false, true),
-                            ),
-                          ]
-                        })(),
-                      )
-                      : h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
-                        row.pinnedSession === true && pinScopeOf(row) === 'workspace'
-                          ? renderPinnedRow(row, 'workspace', group.type !== 'workspace')
-                          : renderRow(row, group.type !== 'workspace', row.pinnedSession === true && pinScopeOf(row) === 'global')
-                      ))),
+                    h('div', {
+                      className: 'dsh-sc-rows' + (folderTimeGroupingEnabled ? ' is-folder-time-grouped' : ''),
+                      'data-dsh-sc-folder-time-grouped': folderTimeGroupingEnabled ? '' : undefined,
+                    }, group.rows.map(row => (
+                      row.pinnedSession === true && pinScopeOf(row) === 'workspace'
+                        ? renderPinnedRow(row, 'workspace', group.type !== 'workspace')
+                        : renderRow(
+                          row,
+                          folderTimeGroupingEnabled ? false : group.type !== 'workspace',
+                          row.pinnedSession === true && pinScopeOf(row) === 'global',
+                          folderTimeGroupingEnabled,
+                        )
+                    ))),
                   ),
                 )
               })
@@ -4319,7 +4319,7 @@ window.__ModuleLoader__.load({
       }), [view.viewMode, view.workspaceId, view.filter, activeSortBy])
       const naturalDerived = useMemo(() => {
         const selected = selectRows(searchedRows, selectionView, config, view.pinnedOrder)
-        if (!timeGroupingForView(selectionView, config)) return selected
+        if (!sessionTimeGroupingForView(selectionView, config)) return selected
         const rows = selected.rows.filter(row => row.pinnedSession === true
           || rowTimeDimensionEnabled(row, selectionView.sortBy, now, config))
         return { ...selected, rows, rest: rows.filter(row => row.pinnedSession !== true) }
@@ -4353,10 +4353,12 @@ window.__ModuleLoader__.load({
         sortBy: activeSortBy,
         pinnedWorkspaces: view.pinnedWorkspaces,
       }), [activeSortBy, view.pinnedWorkspaces])
-      const groups = useMemo(
-        () => (singleWorkspaceId ? [] : groupRows(listRows, workspaces, groupView, config, folders, t)),
-        [singleWorkspaceId, listRows, workspaces, groupView, config, folders, t],
-      )
+      const groups = useMemo(() => {
+        if (singleWorkspaceId) return []
+        const raw = groupRows(listRows, workspaces, groupView, config, folders, t)
+        if (view.viewMode !== 'grouped' || view.workspaceId || !timeGroupingForView(view, config)) return raw
+        return raw.filter(group => isTimeDimensionEnabled(timeGroupForGroup(group, activeSortBy, now), config))
+      }, [singleWorkspaceId, listRows, workspaces, groupView, config, folders, t, view.viewMode, view.workspaceId, activeSortBy, now])
       const dockRows = useMemo(() => selectRows(
         allRows,
         { ...view, filter: 'all', workspaceId: null },
@@ -4984,7 +4986,7 @@ window.__ModuleLoader__.load({
           showToast(t(key))
           return false
         }
-        if (!globalPin && !targetIsWorkspacePin) {
+        if (!globalPin) {
           const singleId = singleWorkspaceIdFor(current)
           let targetView = current
           let targetSort = activeSortBy
@@ -5000,7 +5002,28 @@ window.__ModuleLoader__.load({
               targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
             }
           }
-          if (timeGroupingForView(targetView, config)
+          const folderLevelTimeViews = timeGroupingForView(targetView, config)
+            && targetView.viewMode === 'grouped' && !targetView.workspaceId
+          if (folderLevelTimeViews) {
+            const targetGroupKey = rowGroupKey(targetRow)
+            const baseSelected = selectRows(allRows, {
+              viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
+            }, config, current.pinnedOrder)
+            const basePinView = buildPinView(allRows, baseSelected, {
+              ...current, viewMode: 'grouped', workspaceId: null, filter: 'all',
+            }, config)
+            const fullGroups = groupRows(basePinView.listRows, workspaces, {
+              sortBy: targetSort,
+              pinnedWorkspaces: current.pinnedWorkspaces,
+            }, config, folders, t)
+            const fullTargetGroup = fullGroups.find(group => group.key === targetGroupKey)
+            if (!fullTargetGroup
+              || !isTimeDimensionEnabled(timeGroupForGroup(fullTargetGroup, targetSort, now), config)) {
+              return blocked('toast.locateBlockedTimeDimension')
+            }
+          }
+          else if (!targetIsWorkspacePin
+            && sessionTimeGroupingForView(targetView, config)
             && !rowTimeDimensionEnabled(targetRow, targetSort, now, config)) {
             return blocked('toast.locateBlockedTimeDimension')
           }
@@ -5029,7 +5052,7 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(key)
                   delay = Math.max(delay, collapseDelay)
                 }
-                if (timeGroupingForView({ viewMode: 'grouped', workspaceId: targetWorkspaceId }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
+                if (sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: targetWorkspaceId }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
                   const targetSort = sortByForView({ ...current, viewMode: 'grouped', workspaceId: targetWorkspaceId })
                   timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                 }
@@ -5046,7 +5069,7 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(targetGroupKey)
                   delay = Math.max(delay, collapseDelay)
                 }
-                if (timeGroupingForView({ viewMode: restore, workspaceId: null }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
+                if (sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
                   const targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
                   timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                 }
@@ -5059,7 +5082,7 @@ window.__ModuleLoader__.load({
                 collapsedKeys.push(key)
                 delay = Math.max(delay, collapseDelay)
               }
-              if (timeGroupingForView({ viewMode: 'grouped', workspaceId: singleId }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
+              if (sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: singleId }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
                 timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
               }
             }
@@ -5075,7 +5098,7 @@ window.__ModuleLoader__.load({
               collapsedKeys.push(targetGroupKey)
               delay = Math.max(delay, collapseDelay)
             }
-            if (timeGroupingForView(current, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
+            if (sessionTimeGroupingForView(current, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
               timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
             }
           }
@@ -6248,6 +6271,8 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         rowSortTime,
         timeGroupCollapseKey,
         timeGroupingForView,
+        sessionTimeGroupingForView,
+        timeGroupForGroup,
         localTimeGroupBounds,
         timeGroupForTimestamp,
         buildTimeGroups,
