@@ -1,6 +1,6 @@
 # Session Control
 
-Version 0.11.0 keeps the daily sidebar focused on the operations used most while preserving the complete native workspace browser, with a current-session locator and independent single-workspace folding. Lower-frequency list actions live in **More**; detailed preferences live in the native **Settings → Session Control** page and are also reachable from **More → Session sidebar settings**.
+Version 0.11.1 keeps the daily sidebar focused on the operations used most while preserving the complete native workspace browser, with a current-session locator and independent single-workspace folding. Lower-frequency list actions live in **More**; detailed preferences live in the native **Settings → Session Control** page and are also reachable from **More → Session sidebar settings**.
 
 ## Native compatibility and fallback
 
