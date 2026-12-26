@@ -1,0 +1,768 @@
+import assert from 'node:assert'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
+
+let definition
+const sandbox = {
+  window: {
+    __ModuleLoader__: {
+      load(value) { definition = value },
+    },
+  },
+  console,
+}
+vm.runInNewContext(source, sandbox, { filename: 'client.js' })
+
+const noop = () => null
+const react = new Proxy({}, { get: () => noop })
+const primitives = new Proxy({}, { get: () => noop })
+const plugin = definition.factory((id) => {
+  if (id === 'react') return react
+  if (id === 'react-dom') return { createPortal: noop }
+  return primitives
+})
+const core = plugin.__test
+
+const t = (key, vars) => core.translate(key, vars)
+const config = core.normalizeConfig({})
+const baseView = {
+  viewMode: 'grouped',
+  sortBy: 'updated',
+  filter: 'all',
+  workspaceId: null,
+  collapsed: {},
+  pinnedWorkspaces: [],
+  pinnedAreaCollapsed: false,
+}
+
+function sample() {
+  const list = {
+    phase: 'ready',
+    ids: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+    byId: {
+      a: { id: 'a', displayTitle: 'Alpha', updatedAt: 500, running: true, blank: false, retainedBy: {} },
+      b: { id: 'b', displayTitle: 'Beta', updatedAt: 400, running: false, blank: false, retainedBy: {} },
+      c: { id: 'c', displayTitle: 'Gamma', updatedAt: 300, running: false, blank: false, retainedBy: {} },
+      d: { id: 'd', displayTitle: 'Delta', updatedAt: 200, running: false, blank: false, retainedBy: {} },
+      e: { id: 'e', displayTitle: 'Empty', updatedAt: 100, running: false, blank: true, retainedBy: {} },
+      f: { id: 'f', displayTitle: 'Child', updatedAt: 90, running: true, blank: false, origin: 'subagent', retainedBy: {} },
+      g: { id: 'g', displayTitle: 'Archived', updatedAt: 80, running: false, blank: false, retainedBy: {} },
+    },
+    projectionsBySession: {
+      c: { values: { subagentCatalog: [{ id: 'f' }] } },
+    },
+  }
+  const statuses = new Map([
+    ['a', { running: true, completionUnread: false, pendingInteraction: undefined }],
+    ['b', { running: false, completionUnread: true, pendingInteraction: undefined }],
+    ['c', { running: false, completionUnread: false, pendingInteraction: undefined }],
+    ['d', { running: false, completionUnread: false, pendingInteraction: { kind: 'approval' } }],
+    ['f', { running: true, completionUnread: false, pendingInteraction: undefined }],
+  ])
+  const workspaces = {
+    items: [
+      { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b', 'g'] },
+      { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
+    ],
+    archivedSessionIds: ['g'],
+    pinnedSessionIds: ['b'],
+  }
+  return { list, statuses, workspaces }
+}
+
+test('manifest exposes one native settings section and the expected config fields', () => {
+  assert.equal(definition.id, 'dsh-session-sidebar')
+  assert.deepEqual(plugin.inject, [
+    'slots', 'locale', 'configForms', 'contextMenus', 'remote',
+    'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
+  ])
+  assert.equal(core.CONFIG_FIELDS.length, 34)
+  assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
+  assert.equal(core.DEFAULTS.enabled, true)
+  assert.equal(core.DEFAULTS.stopSession, true)
+  assert.equal(core.DEFAULTS.confirmStop, true)
+  assert.equal(core.DEFAULTS.hideUnavailableStop, true)
+  assert.equal(core.DEFAULTS.dockPersistCollapsed, true)
+  assert.equal(core.DEFAULTS.pinMode, 'global')
+  assert.equal(core.DEFAULTS.pinMaxHeight, 'auto')
+  for (const key of ['pinShowWorkspace', 'pinDragSort', 'pinPersistCollapsed', 'pinHideDuplicates']) {
+    assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
+  }
+  for (const key of ['locateCurrentSession', 'locateSwitchWorkspace', 'locateExpandCollapsed']) {
+    assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
+  }
+  for (const key of ['collapseWorkspaces', 'collapseIndividualWorkspaces', 'collapseFunctions', 'collapsePlugins', 'collapsePinned', 'collapseDock', 'rememberCollapsed']) {
+    assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
+  }
+})
+
+test('normalizeConfig keeps defaults and only accepts booleans', () => {
+  const value = core.normalizeConfig({ enabled: false, compact: 'yes', showFilters: false })
+  assert.equal(value.enabled, false)
+  assert.equal(value.compact, false)
+  assert.equal(value.showFilters, false)
+  assert.equal(value.dockEnabled, true)
+  assert.equal(value.pinMode, 'global')
+  assert.equal(value.pinMaxHeight, 'auto')
+  const pins = core.normalizeConfig({ pinMode: 'workspace', pinMaxHeight: '180', pinHideDuplicates: false })
+  assert.equal(pins.pinMode, 'workspace')
+  assert.equal(pins.pinMaxHeight, '180')
+  assert.equal(pins.pinHideDuplicates, false)
+  assert.equal(core.normalizeConfig({ pinMode: 'auto' }).pinMode, 'auto')
+  const invalid = core.normalizeConfig({ pinMode: 'everything', pinMaxHeight: '9999' })
+  assert.equal(invalid.pinMode, 'global')
+  assert.equal(invalid.pinMaxHeight, 'auto')
+})
+
+test('pending kinds map to the native labels', () => {
+  assert.equal(core.pendingKind('plan-review'), 'plan')
+  assert.equal(core.pendingKind('approval'), 'approval')
+  assert.equal(core.pendingKind('permission'), 'approval')
+  assert.equal(core.pendingKind('question'), 'answer')
+  assert.equal(core.pendingKind(undefined), 'answer')
+})
+
+test('running child ids follow the subagent catalog and live status table', () => {
+  const { list, statuses } = sample()
+  assert.deepEqual(core.runningChildIds(list, 'c', statuses), ['f'])
+  assert.deepEqual(core.runningChildIds(list, 'a', statuses), [])
+  assert.deepEqual(core.runningChildIds(list, 'missing', statuses), [])
+})
+
+test('session state priority is pending, running, child running, unread, idle', () => {
+  const { list, statuses } = sample()
+  const pending = core.sessionState('d', list.byId.d, list, statuses, new Set(), config)
+  assert.equal(pending.labelKey, 'state.approval')
+  assert.equal(pending.tone, 'pending')
+  assert.equal(pending.live, true)
+
+  const running = core.sessionState('a', list.byId.a, list, statuses, new Set(), config)
+  assert.equal(running.labelKey, 'state.running')
+  assert.equal(running.tone, 'running')
+
+  const child = core.sessionState('c', list.byId.c, list, statuses, new Set(), config)
+  assert.equal(child.labelKey, 'state.subagent')
+  assert.equal(child.childRunning, true)
+  assert.equal(child.live, true)
+
+  const unread = core.sessionState('b', list.byId.b, list, statuses, new Set(), config)
+  assert.equal(unread.labelKey, 'state.done')
+  assert.equal(unread.tone, 'unread')
+
+  const remembered = core.sessionState('b', list.byId.b, list, statuses, new Set(['b']), config)
+  assert.equal(remembered.unread, true)
+  const disabled = core.sessionState('b', list.byId.b, list, statuses, new Set(['b']), { ...config, completionUnread: false })
+  assert.equal(disabled.unread, false)
+})
+
+test('deriveRows hides blank, subagent, and archived rows and computes counts', () => {
+  const { list, statuses, workspaces } = sample()
+  const derived = core.deriveRows({
+    list, statuses, workspaces, rememberedUnread: new Set(), config, view: baseView,
+    folders: { folders: [] }, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
+  })
+  assert.deepEqual(derived.rows.map(row => row.id), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(derived.pinnedRows.map(row => row.id), ['b'])
+  assert.deepEqual(derived.rest.map(row => row.id), ['a', 'c', 'd'])
+  assert.deepEqual(derived.counts, { all: 4, running: 2, pending: 1, unread: 1 })
+})
+
+test('buildAllRows plus selectRows is equivalent to deriveRows', () => {
+  const { list, statuses, workspaces } = sample()
+  const args = {
+    list, statuses, workspaces, rememberedUnread: new Set(), config,
+    folders: { folders: [] }, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
+  }
+  const view = { ...baseView, filter: 'running', workspaceId: 'w2', sortBy: 'created' }
+  assert.deepEqual(
+    core.selectRows(core.buildAllRows(args), view, config),
+    core.deriveRows({ ...args, view }),
+  )
+})
+
+test('status filters, workspace scope, and created-time sorting work', () => {
+  const { list, statuses, workspaces } = sample()
+  const args = {
+    list, statuses, workspaces, rememberedUnread: new Set(), config,
+    folders: { folders: [] }, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
+  }
+  const running = core.deriveRows({ ...args, view: { ...baseView, filter: 'running' } })
+  assert.deepEqual(running.rows.map(row => row.id), ['a', 'c'])
+  const pending = core.deriveRows({ ...args, view: { ...baseView, filter: 'pending' } })
+  assert.deepEqual(pending.rows.map(row => row.id), ['d'])
+  const unread = core.deriveRows({ ...args, view: { ...baseView, filter: 'unread' } })
+  assert.deepEqual(unread.rows.map(row => row.id), ['b'])
+  const scoped = core.deriveRows({ ...args, view: { ...baseView, workspaceId: 'w2' } })
+  assert.deepEqual(scoped.rows.map(row => row.id), ['c', 'd'])
+  assert.deepEqual(scoped.counts, { all: 2, running: 1, pending: 1, unread: 0 })
+  const created = core.deriveRows({ ...args, view: { ...baseView, sortBy: 'created' } })
+  assert.deepEqual(created.rows.map(row => row.id), ['d', 'c', 'b', 'a'])
+})
+
+test('groupRows leads with folders and pinned workspaces, then ordinary workspaces', () => {
+  const { list, statuses, workspaces } = sample()
+  const derived = core.deriveRows({
+    list, statuses, workspaces, rememberedUnread: new Set(), config,
+    view: { ...baseView, pinnedWorkspaces: ['w2'] },
+    folders: { folders: [{ id: 'f1', name: 'Focus', sessionIds: ['d'] }] },
+    firstSeen: { seen: {} }, t,
+  })
+  const groups = core.groupRows(derived.rest, workspaces, { ...baseView, pinnedWorkspaces: ['w2'] }, config, {
+    folders: [{ id: 'f1', name: 'Focus', sessionIds: ['d'] }],
+  }, t)
+  assert.deepEqual(groups.map(group => group.key), ['folder:f1', 'workspace:w2', 'workspace:w1'])
+  assert.deepEqual(groups[0].rows.map(row => row.id), ['d'])
+  assert.deepEqual(groups[1].rows.map(row => row.id), ['c'])
+  assert.deepEqual(groups[2].rows.map(row => row.id), ['a'])
+  assert.equal(groups[1].pinned, true)
+})
+
+test('folder groups and their sessions follow the active sort mode', () => {
+  const { list, statuses, workspaces } = sample()
+  const folders = {
+    folders: [
+      { id: 'f1', name: 'Older folder', createdAt: 100, sessionIds: ['a', 'd'] },
+      { id: 'f2', name: 'Newer folder', createdAt: 200, sessionIds: ['c'] },
+      { id: 'f3', name: 'Empty folder', createdAt: 1_000, sessionIds: [] },
+    ],
+  }
+  const args = {
+    list, statuses, workspaces, rememberedUnread: new Set(), config,
+    folders, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
+  }
+  const updated = core.deriveRows({ ...args, view: { ...baseView, sortBy: 'updated' } })
+  const updatedGroups = core.groupRows(updated.rest, workspaces, { ...baseView, sortBy: 'updated' }, config, folders, t)
+  assert.deepEqual(updatedGroups.filter(group => group.type === 'folder').map(group => group.key), ['folder:f1', 'folder:f2', 'folder:f3'])
+  assert.deepEqual(updatedGroups[0].rows.map(row => row.id), ['a', 'd'])
+
+  const created = core.deriveRows({ ...args, view: { ...baseView, sortBy: 'created' } })
+  const createdGroups = core.groupRows(created.rest, workspaces, { ...baseView, sortBy: 'created' }, config, folders, t)
+  assert.deepEqual(createdGroups.filter(group => group.type === 'folder').map(group => group.key), ['folder:f3', 'folder:f2', 'folder:f1'])
+  assert.deepEqual(createdGroups.find(group => group.key === 'folder:f1').rows.map(row => row.id), ['d', 'a'])
+})
+
+test('unpinned workspace groups follow sort mode while pinned workspaces stay first', () => {
+  const { list, statuses, workspaces } = sample()
+  const args = {
+    list, statuses, workspaces, rememberedUnread: new Set(), config,
+    folders: { folders: [] }, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
+  }
+  const updated = core.deriveRows({ ...args, view: { ...baseView, sortBy: 'updated' } })
+  const updatedGroups = core.groupRows(updated.rest, workspaces, { ...baseView, sortBy: 'updated' }, config, { folders: [] }, t)
+  assert.deepEqual(updatedGroups.filter(group => group.type === 'workspace').map(group => group.key), ['workspace:w1', 'workspace:w2'])
+
+  const created = core.deriveRows({ ...args, view: { ...baseView, sortBy: 'created' } })
+  const createdGroups = core.groupRows(created.rest, workspaces, { ...baseView, sortBy: 'created' }, config, { folders: [] }, t)
+  assert.deepEqual(createdGroups.filter(group => group.type === 'workspace').map(group => group.key), ['workspace:w2', 'workspace:w1'])
+
+  const pinnedView = { ...baseView, sortBy: 'created', pinnedWorkspaces: ['w1'] }
+  const pinned = core.deriveRows({ ...args, view: pinnedView })
+  const pinnedGroups = core.groupRows(pinned.rest, workspaces, pinnedView, config, { folders: [] }, t)
+  assert.deepEqual(pinnedGroups.filter(group => group.type === 'workspace').map(group => group.key), ['workspace:w1', 'workspace:w2'])
+})
+
+test('relative time and translation fall back cleanly', () => {
+  assert.equal(core.formatRelativeTime(1_000, 1_000, t), '刚刚')
+  assert.equal(core.formatRelativeTime(1_000, 61_000, t), '1 分钟前')
+  assert.equal(core.formatRelativeTime(1_000, 3_601_000, t), '1 小时前')
+  assert.equal(core.translate('missing.key', null), 'missing.key')
+  assert.equal(core.translate('confirm.stoppedSession', { n: 3 }, key => core.DICTS.en[key]), 'Requested stopping the session and its 3 subagents.')
+  assert.equal(core.translate('stop.stopping', null, key => core.DICTS.en[key]), 'Stopping…')
+  assert.equal(core.translate('toast.stopping', null, key => core.DICTS.en[key]), 'Stopping the session and its running tasks…')
+})
+
+test('interruptChildren counts rejected and failed stop requests', async () => {
+  const calls = []
+  const remote = {
+    subagents: {
+      async interruptByUser(id) {
+        calls.push(id)
+        if (id === 'throws') throw new Error('transport')
+        if (id === 'refused') return { ok: false }
+        return { ok: true }
+      },
+    },
+  }
+  assert.equal(await core.interruptChildren(remote, ['ok', 'refused', 'throws']), 2)
+  assert.deepEqual(calls, ['ok', 'refused', 'throws'])
+  assert.equal(await core.interruptChildren({}, ['a', 'b']), 2)
+})
+
+function fakeStopRemote(options = {}) {
+  const calls = { cancel: [], state: [], updateQueue: [], interrupt: [] }
+  const remote = {
+    calls,
+    session: {
+      async cancel(request) {
+        calls.cancel.push(request.sessionId)
+        return typeof options.cancel === 'function' ? options.cancel(request) : (options.cancel ?? { ok: true })
+      },
+      async state(request, signal) {
+        calls.state.push(request.sessionId)
+        return typeof options.state === 'function' ? options.state(request, signal) : { ok: true, value: options.state ?? { queue: [] } }
+      },
+      async updateQueue(request) {
+        calls.updateQueue.push(request)
+        return typeof options.updateQueue === 'function' ? options.updateQueue(request) : (options.updateQueue ?? { ok: true })
+      },
+    },
+    subagents: {
+      async interruptByUser(id) {
+        calls.interrupt.push(id)
+        const value = options.subagents?.[id]
+        return typeof value === 'function' ? value(id) : (value ?? { ok: true })
+      },
+    },
+  }
+  return remote
+}
+
+test('stop session availability follows live main and subagent state', () => {
+  const mainOnly = { mainRunning: true, childIds: [] }
+  const childOnly = { mainRunning: false, childIds: ['c1'] }
+  const idle = { mainRunning: false, childIds: [] }
+  assert.equal(core.stopSessionAvailable(mainOnly, config), true)
+  assert.equal(core.stopSessionAvailable(childOnly, config), true)
+  assert.equal(core.stopSessionAvailable(idle, config), false)
+  assert.equal(core.stopSessionAvailable(mainOnly, { ...config, stopSession: false }), false)
+})
+
+test('stop menu action hides or disables unavailable session stop', () => {
+  const childOnly = { mainRunning: false, childIds: ['c1'] }
+  const available = core.buildStopMenuAction(childOnly, config, t)
+  assert.equal(available.available, true)
+  assert.equal(available.label, '停止会话')
+
+  const idle = { mainRunning: false, childIds: [] }
+  assert.equal(core.buildStopMenuAction(idle, config, t), null)
+  const disabled = core.buildStopMenuAction(idle, { ...config, hideUnavailableStop: false }, t)
+  assert.equal(disabled.available, false)
+  assert.ok(disabled.label.includes('没有可停止的任务'))
+  assert.equal(core.buildStopMenuAction({ mainRunning: true, childIds: [] }, { ...config, stopSession: false }, t), null)
+})
+
+test('stop session clears queued work, cancels main, and stops children', async () => {
+  const remote = fakeStopRemote({
+    state: {
+      queue: [
+        { id: 'q1', placement: 'queued' },
+        { id: 'q2', placement: 'steering' },
+        { id: 'ctx', placement: 'context' },
+      ],
+    },
+  })
+  const result = await core.executeStop('s1', { mainRunning: true, childIds: ['c1', 'c2'] }, remote)
+  assert.deepEqual(remote.calls.state, ['s1'])
+  assert.deepEqual(remote.calls.updateQueue.map(call => call.itemId), ['q1', 'q2'])
+  assert.ok(remote.calls.updateQueue.every(call => call.action.kind === 'remove'))
+  assert.deepEqual(remote.calls.cancel, ['s1'])
+  assert.deepEqual(remote.calls.interrupt, ['c1', 'c2'])
+  assert.equal(result.queue.attempted, 2)
+  assert.equal(result.queue.removed, 2)
+  assert.equal(result.main.ok, true)
+  assert.equal(result.subagents.succeeded, 2)
+  assert.equal(core.formatStopResult(result, t).message, '已请求停止会话及其 2 个子智能体。')
+  assert.ok(!remote.calls.cancel.includes('s2'))
+  assert.ok(!remote.calls.state.includes('s2'))
+  assert.ok(!remote.calls.interrupt.includes('s2'))
+})
+
+test('stop session still stops children when the main session already stopped', async () => {
+  const remote = fakeStopRemote()
+  const result = await core.executeStop('s1', { mainRunning: false, childIds: ['c1'] }, remote)
+  assert.deepEqual(remote.calls.cancel, [])
+  assert.deepEqual(remote.calls.state, [])
+  assert.deepEqual(remote.calls.interrupt, ['c1'])
+  assert.equal(result.main.attempted, false)
+  assert.equal(result.subagents.succeeded, 1)
+  assert.equal(core.formatStopResult(result, t).message, '已请求停止该会话的 1 个子智能体。')
+})
+
+test('stop session with main only clears queue and cancels main', async () => {
+  const remote = fakeStopRemote()
+  const result = await core.executeStop('s1', { mainRunning: true, childIds: [] }, remote)
+  assert.deepEqual(remote.calls.state, ['s1'])
+  assert.deepEqual(remote.calls.cancel, ['s1'])
+  assert.deepEqual(remote.calls.interrupt, [])
+  assert.equal(core.formatStopResult(result, t).message, '已请求停止会话并清除待处理队列。')
+})
+
+test('stop results report partial failures and real reasons', async () => {
+  const remote = fakeStopRemote({
+    subagents: {
+      c1: { ok: true },
+      c2: { ok: false, error: { message: 'busy' } },
+    },
+  })
+  const result = await core.executeStop('s1', { mainRunning: false, childIds: ['c1', 'c2'] }, remote)
+  assert.equal(result.subagents.succeeded, 1)
+  assert.equal(result.subagents.failed, 1)
+  const formatted = core.formatStopResult(result, t)
+  assert.equal(formatted.ok, false)
+  assert.ok(formatted.message.includes('部分失败'))
+  assert.ok(formatted.message.includes('busy'))
+
+  const cancelFailure = fakeStopRemote({ cancel: { ok: false, error: { message: 'not running' } } })
+  const failed = await core.executeStop('s1', { mainRunning: true, childIds: [] }, cancelFailure)
+  const failedText = core.formatStopResult(failed, t)
+  assert.equal(failedText.ok, false)
+  assert.ok(failedText.message.includes('停止失败'))
+  assert.ok(failedText.message.includes('not running'))
+
+  const queueFailure = fakeStopRemote({
+    state: { queue: [{ id: 'q1', placement: 'queued' }] },
+    updateQueue: { ok: false, error: { message: 'queue locked' } },
+  })
+  const partial = await core.executeStop('s1', { mainRunning: true, childIds: ['c1'] }, queueFailure)
+  const partialText = core.formatStopResult(partial, t)
+  assert.equal(partialText.ok, false)
+  assert.ok(partialText.message.includes('排队消息'))
+  assert.ok(partialText.message.includes('queue locked'))
+})
+
+test('stop guard prevents duplicate pending and running submissions', () => {
+  const guard = core.createStopGuard()
+  assert.equal(guard.reserve('s1'), true)
+  assert.equal(guard.reserve('s1'), false)
+  assert.equal(guard.start('s1'), true)
+  assert.equal(guard.reserve('s1'), false)
+  guard.finish('s1')
+  assert.equal(guard.reserve('s1'), true)
+  guard.cancel('s1')
+  assert.equal(guard.reserve('s1'), true)
+})
+
+test('collapse status counters use one primary state per row', () => {
+  const counts = core.countRowStates([
+    { state: { running: true } },
+    { state: { childRunning: true, pending: true } },
+    { state: { unread: true } },
+    { state: { pending: true, unread: true, running: true, childRunning: true } },
+  ])
+  // pending wins over running and unread; running includes subagents; each row
+  // contributes to exactly one primary bucket.
+  assert.deepEqual(counts, { running: 1, pending: 2, unread: 1 })
+})
+
+test('session state keeps raw running flags while primary state follows the unified priority', () => {
+  const statuses = new Map([
+    ['both', { running: true, completionUnread: true, pendingInteraction: { kind: 'approval' } }],
+    ['running', { running: true, completionUnread: true, pendingInteraction: undefined }],
+    ['unread', { running: false, completionUnread: true, pendingInteraction: undefined }],
+  ])
+  const list = {
+    ids: ['both', 'running', 'unread'],
+    byId: {
+      both: { id: 'both', updatedAt: 1, running: true },
+      running: { id: 'running', updatedAt: 2, running: true },
+      unread: { id: 'unread', updatedAt: 3, running: false },
+    },
+    projectionsBySession: {
+      running: { values: { subagentCatalog: [{ id: 'child' }] } },
+    },
+  }
+  statuses.set('child', { running: true, completionUnread: false, pendingInteraction: undefined })
+
+  const pending = core.sessionState('both', list.byId.both, list, statuses, new Set(), config)
+  assert.equal(pending.primary, 'pending')
+  assert.equal(pending.running, true, 'raw main-running flag stays available for stop controls')
+  assert.equal(pending.unread, false)
+  assert.equal(pending.labelKey, 'state.approval')
+
+  const running = core.sessionState('running', list.byId.running, list, statuses, new Set(), config)
+  assert.equal(running.primary, 'running')
+  assert.equal(running.childRunning, true)
+  assert.equal(running.unreadCandidate, true)
+  assert.equal(running.unread, false)
+  assert.equal(running.labelKey, 'state.running')
+
+  const unread = core.sessionState('unread', list.byId.unread, list, statuses, new Set(), config)
+  assert.equal(unread.primary, 'unread')
+  assert.equal(unread.labelKey, 'state.done')
+  assert.equal(core.primaryState({ pending: {}, running: true, unread: true }), 'pending')
+  assert.equal(core.primaryState({ running: true, childRunning: true, unread: true }), 'running')
+})
+
+test('status counts, filters, and dock rows share the same primary classification', () => {
+  const rows = [
+    { id: 'p', title: 'Pending wins', workspaceId: 'w1', state: { primary: 'pending', running: true, pending: {}, unread: false } },
+    { id: 'r', title: 'Running', workspaceId: 'w1', state: { primary: 'running', running: true, pending: undefined, unread: false } },
+    { id: 'c', title: 'Child running', workspaceId: 'w2', state: { primary: 'running', running: false, childRunning: true, pending: undefined, unread: false } },
+    { id: 'u', title: 'Unread', workspaceId: 'w2', state: { primary: 'unread', running: false, pending: undefined, unread: true } },
+  ].map(row => ({ ...row, updatedAt: 10, createdAt: 10 }))
+  const counts = core.selectRows(rows, { ...baseView, filter: 'all' }, config).counts
+  assert.deepEqual(counts, { all: 4, running: 2, pending: 1, unread: 1 })
+  assert.deepEqual(core.selectRows(rows, { ...baseView, filter: 'pending' }, config).rows.map(row => row.id), ['p'])
+  assert.deepEqual(core.selectRows(rows, { ...baseView, filter: 'running' }, config).rows.map(row => row.id), ['c', 'r'])
+  assert.deepEqual(core.selectRows(rows, { ...baseView, filter: 'unread' }, config).rows.map(row => row.id), ['u'])
+})
+
+test('recent sessions are truly global while grouped view restores the stored workspace scope', () => {
+  const { list, statuses, workspaces } = sample()
+  const args = {
+    list, statuses, workspaces, rememberedUnread: new Set(), config,
+    folders: { folders: [] }, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
+  }
+  const recent = core.deriveRows({ ...args, view: { ...baseView, viewMode: 'flat', workspaceId: 'w1' } })
+  assert.deepEqual(recent.rows.map(row => row.id), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(recent.counts, { all: 4, running: 2, pending: 1, unread: 1 })
+  assert.equal(core.effectiveWorkspaceId({ viewMode: 'flat', workspaceId: 'w1' }), null)
+
+  const grouped = core.deriveRows({ ...args, view: { ...baseView, viewMode: 'grouped', workspaceId: 'w1' } })
+  assert.deepEqual(grouped.rows.map(row => row.id), ['a', 'b'])
+  assert.deepEqual(grouped.counts, { all: 2, running: 1, pending: 0, unread: 1 })
+})
+
+test('single workspace helpers isolate per-workspace sort and scroll keys while all workspaces keep the global sort', () => {
+  const single = {
+    ...baseView,
+    workspaceId: 'w1',
+    sortBy: 'updated',
+    workspaceSortBy: { w1: 'created', w2: 'updated' },
+  }
+  assert.equal(core.singleWorkspaceIdFor(single), 'w1')
+  assert.equal(core.singleWorkspaceIdFor({ ...single, viewMode: 'flat' }), null)
+  assert.equal(core.singleWorkspaceIdFor({ ...baseView, workspaceId: null }), null)
+  assert.equal(core.sortByForView(single), 'created')
+  assert.equal(core.sortByForView({ ...single, workspaceId: 'w2' }), 'updated')
+  assert.equal(core.sortByForView({ ...single, workspaceId: 'w3' }), 'updated')
+  assert.equal(core.sortByForView({ ...single, viewMode: 'flat' }), 'updated')
+  assert.equal(core.sortByForView({ ...baseView, workspaceId: 'w1', sortBy: 'created' }), 'created')
+  assert.equal(core.workspaceScrollKey(single), 'workspace:w1')
+  assert.equal(core.workspaceScrollKey({ ...single, viewMode: 'flat' }), 'all:flat')
+  assert.equal(core.workspaceScrollKey(baseView), 'all:grouped')
+  assert.equal(core.singleWorkspaceCollapseKey('w1'), 'single-workspace:w1')
+  assert.equal(core.singleWorkspaceCollapseKey(''), null)
+  assert.equal(core.singleWorkspaceCollapseKey(null), null)
+  assert.equal(core.rowMatchesStatusFilter({ state: { primary: 'running' } }, 'running', config), true)
+  assert.equal(core.rowMatchesStatusFilter({ state: { primary: 'running' } }, 'pending', config), false)
+  assert.equal(core.rowMatchesStatusFilter({ state: { primary: 'pending' } }, 'running', { ...config, showFilters: false }), true)
+  assert.equal(core.rowMatchesStatusFilter({ state: { primary: 'unread' } }, 'all', config), true)
+
+  const rows = [
+    { id: 'a', workspaceId: 'w1', updatedAt: 20, createdAt: 10, state: { primary: 'idle' } },
+    { id: 'b', workspaceId: 'w1', updatedAt: 10, createdAt: 30, state: { primary: 'idle' } },
+    { id: 'c', workspaceId: 'w2', updatedAt: 40, createdAt: 40, state: { primary: 'idle' } },
+  ]
+  const updated = core.selectRows(rows, { ...baseView, workspaceId: 'w1', workspaceSortBy: { w1: 'updated' } }, config, [])
+  assert.deepEqual(updated.rows.map(row => row.id), ['a', 'b'])
+  const created = core.selectRows(rows, { ...baseView, workspaceId: 'w1', workspaceSortBy: { w1: 'created' } }, config, [])
+  assert.deepEqual(created.rows.map(row => row.id), ['b', 'a'])
+  assert.deepEqual(created.counts, { all: 2, running: 0, pending: 0, unread: 0 })
+})
+
+test('local quick search matches titles and workspace names and combines with filters', () => {
+  const rows = [
+    { id: 'a', title: 'Alpha Plan', workspaceName: 'One' },
+    { id: 'b', title: 'Beta Report', workspaceName: 'Two' },
+    { id: 'c', title: 'Gamma', workspaceName: 'Two' },
+  ]
+  assert.deepEqual(core.filterRowsBySearch(rows, '  '), rows)
+  assert.deepEqual(core.filterRowsBySearch(rows, 'ALPHA').map(row => row.id), ['a'])
+  assert.deepEqual(core.filterRowsBySearch(rows, 'two').map(row => row.id), ['b', 'c'])
+  assert.deepEqual(core.filterRowsBySearch(rows, 'gamma two').map(row => row.id), ['c'])
+  assert.deepEqual(core.filterRowsBySearch(rows, 'alpha two'), [])
+  assert.equal(core.matchesSearch(rows[1], 'beta report'), true)
+})
+
+test('large counts compact only for narrow display while retaining exact values', () => {
+  assert.equal(core.formatCompactCount(0), '0')
+  assert.equal(core.formatCompactCount(999), '999')
+  assert.equal(core.formatCompactCount(1000), '1k')
+  assert.equal(core.formatCompactCount(1234), '1.2k')
+  assert.equal(core.formatCompactCount(999999), '999k')
+  assert.equal(core.formatCompactCount(1000000), '1M')
+  assert.equal(core.formatCompactCount(12500000), '12.5M')
+})
+
+test('collapse store serialization can exclude collapse keys while keeping other view state', () => {
+  const memory = new Map()
+  sandbox.localStorage = {
+    getItem: key => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => memory.set(key, String(value)),
+    removeItem: key => memory.delete(key),
+  }
+  try {
+    let remember = true
+    const serialize = (state) => {
+      if (remember) return state
+      const { collapsed, pinnedAreaCollapsed, workspacesCollapsed, functionsCollapsed, pluginsCollapsed, ...rest } = state
+      return rest
+    }
+    const initial = {
+      viewMode: 'grouped', sortBy: 'updated', filter: 'all', workspaceId: null,
+      pinnedWorkspaces: [], collapsed: {}, pinnedAreaCollapsed: false,
+      workspacesCollapsed: false, functionsCollapsed: false, pluginsCollapsed: false,
+    }
+    const store = core.createStore('test:view', initial, { serialize })
+    store.set({
+      ...store.getSnapshot(),
+      collapsed: { 'workspace:w1': true },
+      pinnedAreaCollapsed: true,
+      workspacesCollapsed: true,
+      functionsCollapsed: true,
+      pluginsCollapsed: true,
+    })
+    assert.equal(JSON.parse(memory.get('test:view')).workspacesCollapsed, true)
+
+    remember = false
+    store.set({ ...store.getSnapshot(), sortBy: 'created' })
+    const saved = JSON.parse(memory.get('test:view'))
+    assert.equal(saved.sortBy, 'created')
+    for (const key of ['collapsed', 'pinnedAreaCollapsed', 'workspacesCollapsed', 'functionsCollapsed', 'pluginsCollapsed']) {
+      assert.equal(saved[key], undefined, `${key} should not be persisted when remembering is off`)
+    }
+    const reloaded = core.createStore('test:view', initial, { serialize })
+    assert.equal(reloaded.getSnapshot().sortBy, 'created')
+    assert.equal(reloaded.getSnapshot().workspacesCollapsed, false)
+    assert.deepEqual(reloaded.getSnapshot().collapsed, {})
+  } finally {
+    delete sandbox.localStorage
+  }
+})
+
+test('pinned order helpers prepend new pins, keep manual order, and move rows', () => {
+  assert.deepEqual(core.reconcilePinnedOrder(['b', 'a'], ['c', 'a', 'b']), ['c', 'b', 'a'])
+  assert.deepEqual(core.reconcilePinnedOrder(['x', 'b', 'a'], ['a', 'b']), ['b', 'a'])
+  assert.deepEqual(core.reconcilePinnedOrder([], ['c', 'a']), ['c', 'a'])
+
+  const order = ['a', 'b', 'c', 'd']
+  assert.deepEqual(core.reorderPinnedOrder(order, 'd', 'b', false), ['a', 'd', 'b', 'c'])
+  assert.deepEqual(core.reorderPinnedOrder(order, 'a', 'c', true), ['b', 'c', 'a', 'd'])
+  assert.deepEqual(core.reorderPinnedOrder(order, 'missing', 'b', false), order)
+  assert.deepEqual(core.reorderPinnedOrder(order, 'a', 'missing', true), order)
+})
+
+test('orderPinnedRows follows manual pin order independently of row order', () => {
+  const { list, statuses, workspaces } = sample()
+  const pinnedWorkspaces = { ...workspaces, pinnedSessionIds: ['b', 'a', 'd'] }
+  const rows = core.buildAllRows({
+    list, statuses, workspaces: pinnedWorkspaces, rememberedUnread: new Set(), config,
+    folders: { folders: [] }, firstSeen: { seen: {} }, t,
+  })
+  assert.deepEqual(core.orderPinnedRows(rows, ['d', 'b', 'a']).map(row => row.id), ['d', 'b', 'a'])
+  assert.deepEqual(core.orderPinnedRows(rows, ['b', 'd']).map(row => row.id), ['b', 'd', 'a'])
+  assert.deepEqual(core.orderPinnedRows(rows, []).map(row => row.id), ['b', 'a', 'd'])
+})
+
+test('global-scoped pins stay independent of workspace, filter, and ordinary sort', () => {
+  const { list, statuses, workspaces } = sample()
+  const pinnedWorkspaces = { ...workspaces, pinnedSessionIds: ['b', 'a'] }
+  const args = {
+    list, statuses, workspaces: pinnedWorkspaces, rememberedUnread: new Set(), config,
+    folders: { folders: [] }, firstSeen: { seen: {} }, t,
+  }
+  const allRows = core.buildAllRows(args)
+  const globalConfig = { ...config }
+  const scopedView = {
+    ...baseView, workspaceId: 'w2', filter: 'pending', sortBy: 'created',
+    pinnedOrder: ['b', 'a'], pinScopes: { a: 'global', b: 'global' },
+  }
+  const scopedDerived = core.selectRows(allRows, scopedView, globalConfig, scopedView.pinnedOrder)
+  const scoped = core.buildPinView(allRows, scopedDerived, scopedView, globalConfig)
+  assert.equal(scoped.active, true)
+  assert.deepEqual(scoped.globalPinnedRows.map(row => row.id), ['b', 'a'])
+  assert.equal(scoped.globalPinnedRows[0].workspaceName, 'One')
+  assert.equal(scoped.globalPinnedRows[0].state.unread, true)
+
+  const allView = { ...baseView, pinnedOrder: ['b', 'a'], pinScopes: { a: 'global', b: 'global' } }
+  const allDerived = core.selectRows(allRows, allView, globalConfig, allView.pinnedOrder)
+  const kept = core.buildPinView(allRows, allDerived, allView, { ...globalConfig, pinHideDuplicates: false })
+  assert.deepEqual(kept.globalPinnedRows.map(row => row.id), ['b', 'a'])
+  assert.ok(kept.listRows.some(row => row.id === 'b'), 'turning duplicate hiding off keeps pinned rows in the ordinary list')
+  const keptGroups = core.groupRows(kept.listRows, pinnedWorkspaces, allView, globalConfig, { folders: [] }, t)
+  const originalWorkspace = keptGroups.find(group => group.key === 'workspace:w1')
+  assert.ok(originalWorkspace.rows.some(row => row.id === 'b'), 'the pinned session stays in its original workspace group')
+
+  const duplicatesHidden = core.buildPinView(allRows, allDerived, allView, globalConfig)
+  assert.ok(!duplicatesHidden.listRows.some(row => row.id === 'b'), 'global pins are hidden from ordinary lists by default')
+
+  const hidden = core.buildPinView(allRows, allDerived, allView, { ...globalConfig, pinSessions: false })
+  assert.equal(hidden.active, false)
+  assert.deepEqual(hidden.globalPinnedRows, [])
+  assert.ok(hidden.listRows.some(row => row.id === 'b'))
+})
+
+test('global and workspace scopes coexist on the same session set and sort in their own regions', () => {
+  const { list, statuses, workspaces } = sample()
+  const pinnedWorkspaces = { ...workspaces, pinnedSessionIds: ['a', 'b', 'd'] }
+  const args = {
+    list, statuses, workspaces: pinnedWorkspaces, rememberedUnread: new Set(), config,
+    folders: { folders: [] }, firstSeen: { seen: {} }, t,
+  }
+  const allRows = core.buildAllRows(args)
+  const pinConfig = { ...config, pinHideDuplicates: false }
+  const order = ['d', 'b', 'a']
+  const pinScopes = { a: 'global', b: 'workspace', d: 'workspace' }
+  const view = { ...baseView, pinnedOrder: order, pinScopes }
+  const derived = core.selectRows(allRows, view, pinConfig, order)
+  const pinView = core.buildPinView(allRows, derived, view, pinConfig)
+  assert.deepEqual(pinView.globalPinnedRows.map(row => row.id), ['a'])
+  assert.deepEqual(pinView.workspacePinnedRows.map(row => row.id), ['d', 'b'])
+  const groups = core.groupRows(pinView.listRows, pinnedWorkspaces, view, pinConfig, { folders: [] }, t)
+  const w1 = groups.find(group => group.key === 'workspace:w1')
+  const w2 = groups.find(group => group.key === 'workspace:w2')
+  assert.deepEqual(w1.rows.map(row => row.id), ['b', 'a'])
+  assert.deepEqual(w2.rows.map(row => row.id), ['d', 'c'])
+
+  const withoutGlobalDuplicate = core.buildPinView(allRows, derived, view, { ...pinConfig, pinHideDuplicates: true })
+  assert.deepEqual(withoutGlobalDuplicate.globalPinnedRows.map(row => row.id), ['a'])
+  const groupsWithoutGlobal = core.groupRows(withoutGlobalDuplicate.listRows, pinnedWorkspaces, view, pinConfig, { folders: [] }, t)
+  assert.deepEqual(groupsWithoutGlobal.find(group => group.key === 'workspace:w1').rows.map(row => row.id), ['b'])
+
+  const flatView = { ...view, viewMode: 'flat' }
+  const flatDerived = core.selectRows(allRows, flatView, pinConfig, order)
+  const flatPinView = core.buildPinView(allRows, flatDerived, flatView, pinConfig)
+  assert.deepEqual(flatPinView.globalPinnedRows.map(row => row.id), ['a'])
+  assert.deepEqual(flatPinView.listRows.map(row => row.id), ['a', 'b', 'c', 'd'])
+
+  const scopedView = { ...view, workspaceId: 'w2' }
+  const scopedDerived = core.selectRows(allRows, scopedView, pinConfig, order)
+  const scopedPinView = core.buildPinView(allRows, scopedDerived, scopedView, pinConfig)
+  assert.deepEqual(scopedPinView.globalPinnedRows.map(row => row.id), ['a'], 'global scope ignores the selected workspace')
+  assert.deepEqual(scopedPinView.workspacePinnedRows.map(row => row.id), ['d'])
+})
+
+test('default pin scope resolves settings and auto recommendations', () => {
+  assert.equal(core.defaultPinScopeFor({ pinMode: 'global' }, { viewMode: 'grouped', workspaceId: 'w1' }), 'global')
+  assert.equal(core.defaultPinScopeFor({ pinMode: 'workspace' }, { viewMode: 'flat', workspaceId: null }), 'workspace')
+  assert.equal(core.defaultPinScopeFor({ pinMode: 'auto' }, { viewMode: 'flat', workspaceId: null }), 'global')
+  assert.equal(core.defaultPinScopeFor({ pinMode: 'auto' }, { viewMode: 'flat', workspaceId: 'w1' }), 'workspace')
+  assert.equal(core.defaultPinScopeFor({ pinMode: 'auto' }, { viewMode: 'grouped', workspaceId: null }), 'workspace')
+  assert.equal(core.resolvePinScope('global', 'workspace'), 'global')
+  assert.equal(core.resolvePinScope(undefined, 'workspace'), 'workspace')
+})
+
+test('pin scope reconciliation preserves existing scopes and prunes invalid ids', () => {
+  assert.deepEqual(
+    core.reconcilePinScopes({ a: 'global', x: 'workspace' }, ['a', 'b'], 'workspace'),
+    { a: 'global', b: 'workspace' },
+  )
+  assert.deepEqual(core.reconcilePinScopes({}, ['a'], 'global'), { a: 'global' })
+})
+
+test('movePinnedRecord converts scope and moves pin order across regions', () => {
+  const scopes = { a: 'global', b: 'workspace', c: 'global' }
+  assert.deepEqual(
+    core.movePinnedRecord(['a', 'b', 'c'], scopes, 'b', { scope: 'global', targetId: 'c', after: true }),
+    { pinnedOrder: ['a', 'c', 'b'], pinScopes: { a: 'global', b: 'global', c: 'global' } },
+  )
+  assert.deepEqual(
+    core.movePinnedRecord(['a', 'b', 'c'], scopes, 'c', { scope: 'workspace', targetId: 'b', after: false }),
+    { pinnedOrder: ['a', 'c', 'b'], pinScopes: { a: 'global', b: 'workspace', c: 'workspace' } },
+  )
+  assert.deepEqual(
+    core.movePinnedRecord(['a', 'b', 'c'], scopes, 'a', { scope: 'workspace', targetId: null }),
+    { pinnedOrder: ['a', 'b', 'c'], pinScopes: { a: 'workspace', b: 'workspace', c: 'global' } },
+  )
+  assert.deepEqual(
+    core.movePinnedRecord(['a', 'b', 'c'], scopes, 'b', { scope: 'workspace', targetId: 'c', after: false }),
+    { pinnedOrder: ['a', 'b', 'c'], pinScopes: { a: 'global', b: 'workspace', c: 'global' } },
+  )
+})

@@ -1,0 +1,1878 @@
+import assert from 'node:assert'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+import { JSDOM } from 'jsdom'
+import React, { act } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
+globalThis.window = dom.window
+globalThis.document = dom.window.document
+Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true })
+globalThis.HTMLElement = dom.window.HTMLElement
+globalThis.Node = dom.window.Node
+globalThis.MutationObserver = dom.window.MutationObserver
+globalThis.requestAnimationFrame = callback => setTimeout(() => callback(Date.now()), 0)
+globalThis.cancelAnimationFrame = id => clearTimeout(id)
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+// Load react-dom only after the DOM globals exist, as in a real browser page.
+const { createPortal } = await import('react-dom')
+const { createRoot } = await import('react-dom/client')
+
+const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
+let definition
+vm.runInNewContext(source, {
+  window: { __ModuleLoader__: { load(value) { definition = value } } },
+  console,
+  setInterval,
+  clearInterval,
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: globalThis.requestAnimationFrame,
+  cancelAnimationFrame: globalThis.cancelAnimationFrame,
+  MutationObserver: globalThis.MutationObserver,
+  document: globalThis.document,
+  localStorage: dom.window.localStorage,
+}, { filename: 'client.js' })
+
+const icon = name => function Icon() { return React.createElement('span', { 'data-icon': name }) }
+const primitives = {
+  Button: ({ children, ...props }) => React.createElement('button', { type: 'button', ...props }, children),
+  Switch: ({ checked, label, onChange, disabled }) => React.createElement('button', {
+    type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label, disabled,
+    onClick: () => onChange(!checked),
+  }),
+  SegmentedControl: ({ options, value, onChange, label }) => React.createElement('div', { 'data-segmented': label },
+    options.map(option => React.createElement('button', {
+      key: option.value, type: 'button', 'data-active': option.value === value,
+      onClick: () => onChange(option.value),
+    }, option.label)),
+  ),
+  Menu: ({ open, anchor, items, onSelect, selectedId }) => React.createElement('div', { className: 'test-menu', 'data-selected-id': selectedId || undefined },
+    anchor,
+    open ? React.createElement('div', { role: 'menu' },
+      items.map(item => {
+        if (item.type === 'separator') return null
+        if (item.submenu) {
+          return React.createElement('div', { key: item.id, role: 'group' },
+            item.submenu.map(child => React.createElement('button', {
+              key: child.id, type: 'button', 'data-menu-item': child.id, disabled: Boolean(child.disabled),
+              onClick: () => onSelect?.(child.id),
+            }, child.label)),
+          )
+        }
+        return React.createElement('button', {
+          key: item.id, type: 'button', 'data-menu-item': item.id, disabled: Boolean(item.disabled),
+          onClick: () => onSelect?.(item.id),
+        }, item.label)
+      }),
+    ) : null,
+  ),
+  Modal: ({ open, title, description, children, footer }) => open
+    ? React.createElement('div', { 'data-modal': title },
+      React.createElement('h2', null, title),
+      description,
+      children,
+      footer,
+    )
+    : null,
+  Toast: ({ text, tone }) => React.createElement('div', { 'data-toast': text, 'data-tone': tone || 'info' }, text),
+  IconArchiveOutlineRegular: icon('archive'),
+  IconCheckOutlineRegular: icon('check'),
+  IconChevronDownOutlineRegular: icon('chevron-down'),
+  IconChevronRightOutlineRegular: icon('chevron-right'),
+  IconClockOutlineRegular: icon('clock'),
+  IconEllipsisOutlineRegular: icon('ellipsis'),
+  IconFolderCloseRegular: icon('folder-close'),
+  IconFolderOpenRegular: icon('folder-open'),
+  IconPinFillRegular: icon('pin-fill'),
+  IconPinOutlineRegular: icon('pin'),
+  IconStopFillRegular: icon('stop'),
+  IconTrashOutlineRegular: icon('trash'),
+}
+
+const plugin = definition.factory((id) => {
+  if (id === 'react') return React
+  if (id === 'react-dom') return { createPortal }
+  return primitives
+})
+const core = plugin.__test
+const t = (key, vars) => core.translate(key, vars)
+const noop = () => {}
+const NOW = 1_800_000_000_000
+
+function fakeForm(value = core.DEFAULTS) {
+  const snapshot = { status: 'ready', value, writable: true, revision: 1, base: {}, user: {} }
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    set: async () => true,
+    unset: async () => true,
+    mutate: async () => true,
+  }
+}
+
+function click(element, init = {}) {
+  element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+}
+
+function keydown(element, key, init = {}) {
+  element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+}
+
+function input(element, value) {
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+  setter.call(element, value)
+  element.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  element.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+}
+
+async function flush(ms = 0) {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
+}
+
+function setupDom({ header = true } = {}) {
+  document.body.innerHTML = ''
+  const native = document.createElement('div')
+  native.id = 'native-parent'
+  const slot = document.createElement('div')
+  slot.setAttribute('data-slot', 'sidebar.workspaces')
+  slot.innerHTML = '<div class="native-workspace-browser">Native browser</div>'
+  native.appendChild(slot)
+  let headerNode = null
+  if (header) {
+    headerNode = document.createElement('header')
+    headerNode.setAttribute('data-sidebar-workspace-header', '')
+    headerNode.innerHTML = '<button type="button" aria-label="Search" aria-expanded="false">search</button><input type="text" tabindex="-1" aria-label="Native search">'
+    slot.appendChild(headerNode)
+  }
+  const nav = document.createElement('nav')
+  nav.className = 'dsh-panelList'
+  nav.innerHTML = '<div class="native-function">Native functions</div>'
+  native.appendChild(nav)
+  const actions = document.createElement('div')
+  actions.className = 'dsh-footerActions'
+  actions.innerHTML = '<button type="button">Native plugin action</button>'
+  native.appendChild(actions)
+  document.body.appendChild(native)
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  return { native, slot, header: headerNode, container }
+}
+
+function createHarness(options = {}) {
+  const config = core.normalizeConfig(options.config || {})
+  const workspaces = options.workspaces || {
+    items: [
+      { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b'] },
+      { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
+    ],
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+  }
+  let list = options.list || {
+    phase: 'ready',
+    ids: ['a', 'b', 'c', 'd'],
+    byId: {
+      a: { id: 'a', displayTitle: 'Alpha', updatedAt: NOW - 60_000, running: true, blank: false, retainedBy: {} },
+      b: { id: 'b', displayTitle: 'Beta', updatedAt: NOW - 120_000, running: false, blank: false, retainedBy: {} },
+      c: { id: 'c', displayTitle: 'Gamma', updatedAt: NOW - 180_000, running: false, blank: false, retainedBy: {} },
+      d: { id: 'd', displayTitle: 'Delta', updatedAt: NOW - 240_000, running: false, blank: false, retainedBy: {} },
+    },
+    projectionsBySession: {},
+  }
+  const statuses = options.statuses || new Map([
+    ['a', { running: true, completionUnread: false, pendingInteraction: undefined }],
+    ['b', { running: false, completionUnread: true, pendingInteraction: undefined }],
+    ['c', { running: false, completionUnread: false, pendingInteraction: { kind: 'approval' } }],
+    ['d', { running: false, completionUnread: false, pendingInteraction: undefined }],
+  ])
+  const calls = { open: [], pin: [], unpin: [], archive: [], unarchive: [], start: [], cancel: [], interrupt: [], contextMenu: [] }
+  const services = {
+    uiWorkspace: {
+      openSession: id => calls.open.push(id),
+      pinSession: options.pinSession || (async (id) => { calls.pin.push(id); if (!workspaces.pinnedSessionIds.includes(id)) workspaces.pinnedSessionIds.unshift(id) }),
+      unpinSession: options.unpinSession || (async (id) => { calls.unpin.push(id); workspaces.pinnedSessionIds = workspaces.pinnedSessionIds.filter(item => item !== id) }),
+      archiveSession: async id => calls.archive.push(id),
+      unarchiveSession: async id => calls.unarchive.push(id),
+      pickDirectory: async () => null,
+      openWorkspace: async () => {},
+      startSession: id => calls.start.push(id),
+    },
+    workspaces: {
+      create: async () => ({ workspaceId: 'w3' }),
+      list: { getSnapshot: () => workspaces, subscribe: () => () => {} },
+    },
+    sessions: { list: { getSnapshot: () => list } },
+  }
+  if (options.pinAllowed) services.pinAllowed = options.pinAllowed
+  if (options.sessionCreateAllowed) services.sessionCreateAllowed = options.sessionCreateAllowed
+  services.contextMenus = {
+    open: (target, point, openOptions) => calls.contextMenu.push({ target, point, options: openOptions }),
+  }
+  const stores = {
+    view: core.createStore(null, {
+      viewMode: options.viewMode || 'grouped',
+      sortBy: 'updated',
+      filter: options.filter || 'all',
+      workspaceId: options.workspaceId || null,
+      sidebarMode: 'enhanced',
+      allViewMode: 'grouped',
+      workspaceSortBy: {},
+      collapsed: {},
+      pinnedOrder: [],
+      pinScopes: {},
+      pinnedWorkspaces: [],
+      pinnedAreaCollapsed: false,
+      workspacesCollapsed: false,
+      functionsCollapsed: false,
+      pluginsCollapsed: false,
+      ...(options.view || {}),
+    }),
+    folders: core.createStore(null, { folders: [] }),
+    selection: core.createStore(null, { active: false, ids: [] }),
+    dock: core.createStore(null, { collapsed: false }),
+    firstSeen: core.createStore(null, { seen: options.firstSeen || { a: NOW - 10, b: NOW - 20, c: NOW - 30, d: NOW - 40 } }),
+    unread: core.createStore(null, { ids: [] }),
+    confirm: core.createStore(null, { request: null }),
+    dialog: core.createStore(null, { folder: false, archived: false, settings: false }),
+    toast: core.createStore(null, { message: null, tone: 'info', seq: 0 }),
+    runtime: core.createStore(null, { fallbackNative: false }),
+  }
+  const contextTargets = []
+  const useContextMenu = options.useContextMenu || (() => ({
+    getTriggerProps: (target, handlers = {}) => {
+      contextTargets.push(target)
+      return handlers
+    },
+  }))
+  const form = options.form || fakeForm(config)
+  const stopController = { request: noop, confirm: async () => {}, cancel: noop }
+  const element = React.createElement(core.EnabledRuntime, {
+    config, form, locale: null, services, stores, stopController, wide: options.wide !== false,
+    useSessions: selector => selector(list),
+    useSessionStatus: selector => selector(statuses),
+    useWorkspaces: selector => selector(workspaces),
+    useContextMenu,
+  })
+  return {
+    config, form, stores, services, calls, element, workspaces, contextTargets,
+    setList(next) { list = next },
+    getList() { return list },
+  }
+}
+
+async function mount(element, container) {
+  const root = createRoot(container)
+  await act(async () => { root.render(element) })
+  await flush(10)
+  return root
+}
+
+async function unmount(root) {
+  await act(async () => { root.unmount() })
+}
+
+async function switchSidebarModeFromDialog() {
+  await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+  await act(async () => { click(document.querySelector('[data-menu-item="settings"]')) })
+  const modal = document.querySelector('[data-modal="会话侧栏设置"]')
+  assert.ok(modal, 'the sidebar settings dialog is open')
+  const row = modal.querySelector('[data-dsh-sc-sidebar-mode]')
+  assert.ok(row, 'the settings dialog exposes the sidebar mode control')
+  await act(async () => { click(row.querySelector('button')) })
+}
+
+function singleWorkspaceFixture() {
+  const workspaces = {
+    items: [
+      { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b', 'e'] },
+      { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
+    ],
+    archivedSessionIds: [],
+    pinnedSessionIds: ['b', 'c'],
+  }
+  const list = {
+    phase: 'ready',
+    ids: ['a', 'b', 'e', 'c', 'd'],
+    byId: {
+      a: { id: 'a', displayTitle: 'Alpha', updatedAt: NOW - 40_000, running: true, blank: false, retainedBy: { mainView: 1 } },
+      b: { id: 'b', displayTitle: 'Beta', updatedAt: NOW - 60_000, running: false, blank: false, retainedBy: {} },
+      e: { id: 'e', displayTitle: 'Epsilon', updatedAt: NOW - 100_000, running: false, blank: false, retainedBy: {} },
+      c: { id: 'c', displayTitle: 'Gamma', updatedAt: NOW - 20_000, running: false, blank: false, retainedBy: {} },
+      d: { id: 'd', displayTitle: 'Delta', updatedAt: NOW - 80_000, running: false, blank: false, retainedBy: {} },
+    },
+    projectionsBySession: {},
+  }
+  const statuses = new Map([
+    ['a', { running: true, completionUnread: false, pendingInteraction: undefined }],
+    ['b', { running: false, completionUnread: true, pendingInteraction: undefined }],
+    ['e', { running: false, completionUnread: false, pendingInteraction: undefined }],
+    ['c', { running: false, completionUnread: false, pendingInteraction: { kind: 'approval' } }],
+    ['d', { running: false, completionUnread: false, pendingInteraction: undefined }],
+  ])
+  const firstSeen = {
+    a: NOW - 50_000,
+    b: NOW - 60_000,
+    e: NOW - 10_000,
+    c: NOW - 40_000,
+    d: NOW - 70_000,
+  }
+  return { workspaces, list, statuses, firstSeen }
+}
+
+function withCurrentSession(fixture, currentId) {
+  return {
+    ...fixture,
+    list: {
+      ...fixture.list,
+      byId: Object.fromEntries(Object.entries(fixture.list.byId).map(([id, summary]) => [
+        id,
+        { ...summary, retainedBy: id === currentId ? { mainView: 1 } : {} },
+      ])),
+    },
+  }
+}
+
+const visualCSS = source.slice(source.indexOf('const CSS_TEXT ='), source.indexOf('\n`', source.indexOf('const CSS_TEXT =')))
+
+test('CSS keeps touch actions visible, hidden actions inert, and compact numbers/statuses scoped to narrow containers', () => {
+  assert.ok(visualCSS.includes('@media (hover: none), (pointer: coarse), (any-pointer: coarse)'))
+  assert.ok(visualCSS.includes('.dsh-sc-row-action { opacity: 0; pointer-events: none;'))
+  assert.ok(!visualCSS.includes('has-active-pin'), 'hover/touch controls must never be forced over a pinned title')
+  const actionRule = visualCSS.match(/\.dsh-sc-row-actions\s*\{([^}]*)\}/)
+  assert.ok(actionRule)
+  assert.ok(actionRule[1].includes('position: absolute;'))
+  assert.ok(actionRule[1].includes('bottom: 1px;'))
+  assert.ok(!/\btop:/.test(actionRule[1]), 'desktop actions sit on the metadata line, not the title line')
+  assert.ok(/\.dsh-sc-row-action\s*\{[^}]*width:\s*24px;\s*height:\s*24px;/.test(visualCSS), 'row actions keep a 24px hit target')
+  assert.ok(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[^}]*\.dsh-sc-row-state[^}]*opacity:\s*0;/.test(visualCSS))
+  const touchCSS = visualCSS.slice(visualCSS.indexOf('@media (hover: none)'))
+  assert.ok(/\.dsh-sc-row-actions\s*\{[^}]*position:\s*static;[^}]*opacity:\s*1;/.test(touchCSS), 'touch actions reserve layout space instead of overlaying text')
+  assert.ok(/\.dsh-sc-row-actions\s*\{[^}]*background:\s*transparent;/.test(touchCSS))
+  assert.ok(visualCSS.includes('.dsh-sc-num.has-compact > .dsh-sc-num-full { display: none; }'))
+  assert.ok(visualCSS.includes('.dsh-sc-row-state.has-short > .dsh-sc-row-state-full { display: none; }'))
+  assert.ok(visualCSS.includes('.dsh-sc-dock {') && visualCSS.includes('container-type: inline-size;'))
+})
+
+test('session row markup places title alone, state on the right of the meta line, and actions outside the open control', () => {
+  const row = {
+    id: 'a', title: 'A very long session title that can ellipsize', workspaceName: 'A long workspace name', updatedAt: NOW - 60_000,
+    state: { primary: 'pending', running: true, childRunning: false, childIds: [], pending: { kind: 'plan' }, unread: false, live: true, labelKey: 'state.plan', tone: 'pending' },
+    pinnedSession: false, folderId: null, folderName: '',
+  }
+  const html = renderToStaticMarkup(React.createElement(core.SessionRow, {
+    row, config: core.normalizeConfig({}), t, current: false, selection: { active: false, ids: [] },
+    onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
+    useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
+    showWorkspace: true, folders: [], now: NOW,
+  }))
+  const openStart = html.indexOf('dsh-sc-row-open')
+  const titleAt = html.indexOf('dsh-sc-row-title')
+  const subAt = html.indexOf('dsh-sc-row-sub')
+  const metaAt = html.indexOf('dsh-sc-row-meta')
+  const stateAt = html.indexOf('dsh-sc-row-state')
+  const actionsAt = html.indexOf('dsh-sc-row-actions')
+  assert.ok(openStart >= 0 && titleAt > openStart && subAt > titleAt && stateAt > subAt && actionsAt > stateAt)
+  assert.ok(html.includes('title="计划待审"'), 'full state is kept as the tooltip')
+  assert.ok(html.includes('dsh-sc-row-state-full'))
+  assert.ok(html.includes('dsh-sc-row-state-short'))
+  assert.ok(html.includes('title="A long workspace name"'), 'truncated workspace names stay readable on hover')
+  assert.ok(html.includes('data-icon="pin"'))
+  assert.ok(html.includes('dsh-sc-row-pin'))
+  assert.ok(html.includes('aria-pressed="false"'))
+  assert.ok(!/class="dsh-sc-row[^"]*"[^>]*tabindex="0"/.test(html), 'the outer row is no longer the keyboard target')
+  assert.ok(html.includes('class="dsh-sc-row-open"'))
+  const pinnedHtml = renderToStaticMarkup(React.createElement(core.SessionRow, {
+    row: { ...row, pinnedSession: true }, config: core.normalizeConfig({}), t, current: false, selection: { active: false, ids: [] },
+    onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
+    useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
+    showWorkspace: true, folders: [], now: NOW,
+  }))
+  assert.ok(pinnedHtml.includes('class="dsh-sc-row-actions"'), 'a pinned row keeps actions hidden until hover or focus')
+  assert.ok(!pinnedHtml.includes('has-active-pin'))
+})
+
+test('row pin tooltip reflects the default scope and pinned row menus expose explicit scope and ordering actions', async () => {
+  const c = createHarness()
+  const { slot, container } = setupDom()
+  const root = await mount(c.element, container)
+  const pinA = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')
+  assert.ok(pinA)
+  assert.equal(pinA.getAttribute('title'), '置顶到全局（默认范围）')
+
+  await act(async () => { click(pinA) })
+  await flush()
+  assert.deepEqual(c.calls.pin, ['a'])
+  assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'global')
+  assert.equal(c.stores.toast.getSnapshot().message, '已置顶到全局置顶区域。')
+  assert.ok(c.stores.toast.getSnapshot().undo)
+  const undoNotice = slot.parentElement.querySelector('[data-dsh-sc-undo-toast]')
+  assert.ok(undoNotice, 'pin feedback is rendered in the enhanced portal root')
+  assert.ok(undoNotice.textContent.includes('全局置顶'))
+  const undoButton = undoNotice.querySelector('.dsh-sc-undo-action')
+  assert.equal(undoButton.textContent, '撤销')
+  await act(async () => { click(undoButton) })
+  await flush()
+  assert.deepEqual(c.calls.unpin, ['a'])
+  assert.ok(!c.stores.view.getSnapshot().pinnedOrder.includes('a'))
+  assert.equal(c.stores.toast.getSnapshot().message, '已撤销置顶。')
+  await unmount(root)
+
+  // Workspace default scope tooltip and explicit action from an unpinned workspace.
+  const workspaceDefault = createHarness({ config: { pinMode: 'workspace' } })
+  const dom2 = setupDom()
+  const root2 = await mount(workspaceDefault.element, dom2.container)
+  const pin = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')
+  assert.equal(pin.getAttribute('title'), '置顶到工作区（默认范围）')
+  const more = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-more')
+  await act(async () => { click(more) })
+  const items = Array.from(document.querySelectorAll('.dsh-sc-row [data-menu-item]'))
+  const ids = items.map(item => item.getAttribute('data-menu-item'))
+  assert.ok(ids.includes('pin'))
+  assert.ok(ids.includes('pin:global'))
+  assert.ok(ids.includes('pin:workspace'))
+  assert.equal(items.find(item => item.getAttribute('data-menu-item') === 'pin').textContent, '置顶会话（默认：工作区）')
+  await act(async () => { click(items.find(item => item.getAttribute('data-menu-item') === 'pin:global')) })
+  await flush()
+  assert.deepEqual(workspaceDefault.calls.pin, ['a'])
+  assert.equal(workspaceDefault.stores.view.getSnapshot().pinScopes.a, 'global')
+  await unmount(root2)
+
+  // Pinned row: current scope is checked and up/down order actions are explicit.
+  const pinned = createHarness({
+    view: {
+      pinnedOrder: ['z', 'a', 'b'],
+      pinScopes: { z: 'global', a: 'global', b: 'global' },
+      pinnedAreaCollapsed: false,
+    },
+    workspaces: {
+      items: [
+        { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b'] },
+        { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
+      ],
+      archivedSessionIds: [],
+      pinnedSessionIds: ['b', 'a', 'z'],
+    },
+    list: {
+      phase: 'ready',
+      ids: ['z', 'a', 'b', 'c', 'd'],
+      byId: {
+        z: { id: 'z', displayTitle: 'Zeta', updatedAt: NOW - 10_000, running: false, blank: false, retainedBy: {} },
+        a: { id: 'a', displayTitle: 'Alpha', updatedAt: NOW - 60_000, running: true, blank: false, retainedBy: {} },
+        b: { id: 'b', displayTitle: 'Beta', updatedAt: NOW - 120_000, running: false, blank: false, retainedBy: {} },
+        c: { id: 'c', displayTitle: 'Gamma', updatedAt: NOW - 180_000, running: false, blank: false, retainedBy: {} },
+        d: { id: 'd', displayTitle: 'Delta', updatedAt: NOW - 240_000, running: false, blank: false, retainedBy: {} },
+      },
+      projectionsBySession: {},
+    },
+  })
+  const dom3 = setupDom()
+  const root3 = await mount(pinned.element, dom3.container)
+  const pinnedRow = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="a"]')
+  assert.ok(pinnedRow)
+  const pinnedPin = pinnedRow.querySelector('.dsh-sc-row-pin')
+  assert.ok(pinnedPin.classList.contains('is-active'))
+  assert.equal(pinnedPin.getAttribute('title'), '取消置顶（当前：全局置顶）')
+  await act(async () => { click(pinnedRow.querySelector('.dsh-sc-row-more')) })
+  const pinnedItems = Array.from(document.querySelectorAll('.dsh-sc-pinned-section [data-menu-item]'))
+  const byId = id => pinnedItems.find(item => item.getAttribute('data-menu-item') === id)
+  assert.ok(byId('unpin'))
+  assert.ok(byId('scope:global'))
+  assert.ok(byId('scope:workspace'))
+  assert.ok(byId('scope:global').textContent.includes('全局置顶'))
+  assert.ok(byId('scope:global').querySelector('[data-icon="check"]'), 'current scope is checked')
+  assert.ok(!byId('scope:workspace').querySelector('[data-icon="check"]'))
+  assert.equal(byId('pin:up').disabled, false)
+  assert.equal(byId('pin:down').disabled, false)
+  await act(async () => { click(byId('pin:up')) })
+  assert.deepEqual(pinned.stores.view.getSnapshot().pinnedOrder.slice(0, 3), ['a', 'z', 'b'])
+  const pinnedRowAgain = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="a"]')
+  await act(async () => { click(pinnedRowAgain.querySelector('.dsh-sc-row-more')) })
+  const scopeItems = Array.from(document.querySelectorAll('.dsh-sc-pinned-section [data-menu-item]'))
+  const workspaceScope = scopeItems.find(item => item.getAttribute('data-menu-item') === 'scope:workspace')
+  assert.ok(workspaceScope)
+  await act(async () => { click(workspaceScope) })
+  assert.equal(pinned.stores.view.getSnapshot().pinScopes.a, 'workspace')
+  assert.equal(pinned.stores.toast.getSnapshot().message, '已切换为工作区内置顶。')
+  await unmount(root3)
+})
+
+test('session open, pin, overflow, and checkbox are independent keyboard and pointer targets', async () => {
+  const row = {
+    id: 'a', title: 'Alpha', workspaceName: 'One', updatedAt: NOW - 60_000,
+    state: { primary: 'idle', running: false, childRunning: false, childIds: [], pending: undefined, unread: false, live: false, labelKey: null, tone: 'idle' },
+    pinnedSession: false, folderId: null, folderName: '',
+  }
+  const calls = { open: [], toggle: [], pin: [] }
+  const c = createHarness()
+  function Harness() {
+    const [selection, setSelection] = React.useState({ active: false, ids: [] })
+    return React.createElement(core.SessionRow, {
+      row, config: core.normalizeConfig({}), t, current: false, selection,
+      onToggleSelect: id => { calls.toggle.push(id); setSelection(current => ({ ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id] })) },
+      onOpen: id => calls.open.push(id),
+      onPin: (id, pinned) => calls.pin.push([id, pinned]),
+      onArchive: noop, onMove: noop, folders: [], now: NOW,
+      useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
+      showWorkspace: true,
+    })
+  }
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  await act(async () => { root.render(React.createElement(Harness)) })
+  const open = container.querySelector('.dsh-sc-row-open')
+  const pin = container.querySelector('.dsh-sc-row-pin')
+  const more = container.querySelector('.dsh-sc-row-more')
+  assert.ok(open && pin && more)
+  await act(async () => { click(open) })
+  assert.deepEqual(calls.open, ['a'])
+  await act(async () => { keydown(open, 'Enter') })
+  await act(async () => { keydown(open, ' ') })
+  assert.deepEqual(calls.open, ['a', 'a', 'a'])
+  assert.deepEqual(calls.pin, [])
+  assert.deepEqual(calls.toggle, [])
+
+  await act(async () => { click(pin) })
+  assert.deepEqual(calls.pin, [['a', false]])
+  assert.deepEqual(calls.open, ['a', 'a', 'a'], 'pin click must not open the session')
+  await act(async () => { keydown(pin, 'Enter') })
+  await act(async () => { keydown(pin, ' ') })
+  assert.deepEqual(calls.open, ['a', 'a', 'a'], 'pin keyboard events must not bubble into the parent row')
+
+  await act(async () => { click(more) })
+  const menuOpen = container.querySelector('[role="menu"]')
+  assert.ok(menuOpen)
+  await act(async () => { keydown(more, 'Enter') })
+  assert.deepEqual(calls.open, ['a', 'a', 'a'])
+  await act(async () => { click(more) })
+  assert.equal(container.querySelector('[role="menu"]'), null)
+  await unmount(root)
+  container.remove()
+
+  // Selection mode uses an independent checkbox.
+  function SelectHarness() {
+    const [selection, setSelection] = React.useState({ active: true, ids: [] })
+    return React.createElement(core.SessionRow, {
+      row, config: core.normalizeConfig({}), t, current: false, selection,
+      onToggleSelect: id => { calls.toggle.push(id); setSelection(current => ({ ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id] })) },
+      onOpen: id => calls.open.push(id), onPin: noop, onArchive: noop, onMove: noop,
+      folders: [], now: NOW, useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }), showWorkspace: true,
+    })
+  }
+  calls.toggle.length = 0
+  calls.open.length = 0
+  const container2 = document.createElement('div')
+  document.body.appendChild(container2)
+  const root2 = createRoot(container2)
+  await act(async () => { root2.render(React.createElement(SelectHarness)) })
+  const selectOpen = container2.querySelector('.dsh-sc-row-open')
+  const checkbox = container2.querySelector('input[type="checkbox"]')
+  assert.equal(checkbox.getAttribute('aria-label'), '选择会话')
+  await act(async () => { click(checkbox) })
+  assert.deepEqual(calls.toggle, ['a'])
+  assert.deepEqual(calls.open, [], 'checkbox click must not open the session')
+  assert.equal(checkbox.checked, true)
+  await act(async () => { keydown(checkbox, ' ') })
+  assert.deepEqual(calls.open, [])
+  await act(async () => { click(selectOpen) })
+  assert.deepEqual(calls.toggle, ['a', 'a'])
+  assert.deepEqual(calls.open, [])
+  await unmount(root2)
+  container2.remove()
+})
+
+test('native sidebar mounts untouched, enhanced mode hides it only after render, and one click switches both ways', async () => {
+  const { slot, container } = setupDom()
+  const c = createHarness()
+  const root = await mount(c.element, container)
+  try {
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced')
+    assert.equal(slot.getAttribute('data-dsh-session-control-hidden'), '', 'native slot is hidden only after the enhanced tree committed')
+    const portalRoot = slot.parentElement.querySelector('[data-dsh-session-control-root]')
+    assert.ok(portalRoot && portalRoot.querySelector('.dsh-sc-sidebar'))
+    assert.ok(slot.textContent.includes('Native browser'), 'the original workspace browser stays mounted')
+    assert.ok(document.querySelector('[data-dsh-sc-dock-root] .dsh-sc-dock'))
+    assert.ok(document.querySelector('[data-dsh-sc-region-header="functions"]'))
+    assert.equal(document.documentElement.getAttribute('data-dsh-sc-animations'), 'on')
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, false)
+    assert.equal(document.querySelector('.dsh-sc-topbar .dsh-sc-mode-btn'), null)
+    assert.equal(document.querySelector('.dsh-sc-topbar button[aria-label="切换到原生侧栏"]'), null, 'the toolbar no longer hosts the native-sidebar button')
+
+    await switchSidebarModeFromDialog()
+    await flush(20)
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'native')
+    assert.equal(document.querySelector('[data-modal="会话侧栏设置"]'), null, 'switching from the modal closes it')
+    assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false)
+    assert.equal(slot.parentElement.querySelector('[data-dsh-session-control-root]'), null)
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-dock-root]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-region-header]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-native-region]'), null)
+    assert.equal(document.documentElement.hasAttribute('data-dsh-sc-animations'), false)
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, true)
+    const entry = document.querySelector('[data-dsh-sc-native-entry="native"]')
+    assert.ok(entry, 'native mode exposes a clear way back to the enhanced sidebar')
+    assert.ok(entry.textContent.includes('恢复增强侧栏'))
+    assert.ok(slot.offsetParent !== null || slot.isConnected, 'native browser remains in the document')
+
+    await act(async () => { click(entry.querySelector('.dsh-sc-native-entry-action')) })
+    await flush(30)
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced')
+    assert.equal(slot.getAttribute('data-dsh-session-control-hidden'), '')
+    assert.ok(document.querySelector('.dsh-sc-sidebar'))
+    assert.equal(document.querySelector('[data-dsh-sc-native-entry]'), null)
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, false)
+    assert.ok(document.querySelector('[data-dsh-sc-region-header="functions"]'))
+  } finally {
+    await unmount(root)
+  }
+  assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false, 'closing the plugin restores the native sidebar')
+  assert.equal(slot.parentElement.querySelector('[data-dsh-session-control-root]'), null)
+  assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+})
+
+test('narrow layout never hides native or mounts enhanced chrome and restores native pin ownership', async () => {
+  const { slot, container } = setupDom()
+  const c = createHarness({ wide: false })
+  const root = await mount(c.element, container)
+  try {
+    assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false)
+    assert.equal(slot.parentElement.querySelector('[data-dsh-session-control-root]'), null)
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-region-header]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-dock-root]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-native-entry]'), null, 'narrow/drawer native UI stays unobstructed')
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, true)
+    assert.ok(slot.textContent.includes('Native browser'))
+  } finally {
+    await unmount(root)
+  }
+  assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false)
+})
+
+test('a render failure restores native UI, and retry only hides native after the enhanced tree renders again', async () => {
+  const { slot, container } = setupDom()
+  const c = createHarness()
+  const originalError = console.error
+  console.error = () => {}
+  const root = await mount(c.element, container)
+  try {
+    assert.equal(slot.getAttribute('data-dsh-session-control-hidden'), '')
+    const brokenList = {
+      ...c.getList(),
+      byId: { ...c.getList().byId, a: { ...c.getList().byId.a, displayTitle: { broken: true } } },
+    }
+    c.setList(brokenList)
+    await act(async () => { c.stores.toast.set({ message: '', tone: 'info', seq: 1 }) })
+    await flush(20)
+    assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false, 'hidden attribute is removed after an exception')
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+    assert.equal(slot.parentElement.querySelector('[data-dsh-session-control-root]'), null)
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, true)
+    const fallback = document.querySelector('[data-dsh-sc-native-entry="fallback"]')
+    assert.ok(fallback)
+    assert.ok(fallback.textContent.includes('恢复原生侧栏') || fallback.textContent.includes('已恢复原生侧栏'))
+    assert.ok(fallback.querySelector('.dsh-sc-native-entry-action').textContent.includes('重试增强侧栏'))
+
+    c.setList({ ...brokenList, byId: { ...brokenList.byId, a: { ...brokenList.byId.a, displayTitle: 'Alpha' } } })
+    await act(async () => { click(fallback.querySelector('.dsh-sc-native-entry-action')) })
+    await flush(30)
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced')
+    assert.equal(slot.getAttribute('data-dsh-session-control-hidden'), '')
+    assert.ok(document.querySelector('.dsh-sc-sidebar'))
+    assert.equal(document.querySelector('[data-dsh-sc-native-entry]'), null)
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, false)
+  } finally {
+    console.error = originalError
+    await unmount(root)
+  }
+})
+
+test('an exception on the very first enhanced render never hides the native browser', async () => {
+  const { slot, container } = setupDom()
+  const c = createHarness({
+    list: {
+      phase: 'ready', ids: ['a'],
+      byId: { a: { id: 'a', displayTitle: { broken: true }, updatedAt: NOW, running: false, blank: false, retainedBy: {} } },
+      projectionsBySession: {},
+    },
+  })
+  const originalError = console.error
+  console.error = () => {}
+  const root = await mount(c.element, container)
+  try {
+    assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false)
+    assert.ok(slot.textContent.includes('Native browser'))
+    assert.ok(document.querySelector('[data-dsh-sc-native-entry="fallback"]'))
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, true)
+  } finally {
+    console.error = originalError
+    await unmount(root)
+  }
+})
+
+test('native workspace search temporarily reveals the original browser, focuses its input, and restores enhanced on close', async () => {
+  const { slot, header, container } = setupDom()
+  const c = createHarness()
+  const root = await mount(c.element, container)
+  try {
+    const nativeInput = header.querySelector('input[type="text"]')
+    const nativeButton = header.querySelector('button[aria-expanded]')
+    assert.equal(slot.getAttribute('data-dsh-session-control-hidden'), '')
+    assert.ok(document.querySelector('.dsh-sc-sidebar'))
+
+    await act(async () => {
+      nativeInput.setAttribute('tabindex', '0')
+      nativeButton.setAttribute('aria-expanded', 'true')
+      await new Promise(resolve => setTimeout(resolve, 120))
+    })
+    await flush(40)
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced', 'temporary reveal must not overwrite the saved mode')
+    assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false)
+    assert.equal(slot.parentElement.querySelector('[data-dsh-session-control-root]'), null)
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-native-entry]'), null, 'no restore prompt competes with the active native search')
+    assert.equal(document.activeElement, nativeInput, 'focus is restored into the native search input')
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, true)
+
+    await act(async () => {
+      nativeInput.setAttribute('tabindex', '-1')
+      nativeButton.setAttribute('aria-expanded', 'false')
+      await new Promise(resolve => setTimeout(resolve, 40))
+    })
+    await flush(50)
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced')
+    assert.equal(slot.getAttribute('data-dsh-session-control-hidden'), '', 'enhanced hides native again only after re-rendering')
+    assert.ok(document.querySelector('.dsh-sc-sidebar'))
+    assert.equal(document.querySelector('[data-dsh-sc-native-entry]'), null)
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, false)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('local toolbar search is collapsible, combines with filters, exits on Escape, and clears empty results without persisting', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  const rowIds = () => Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id'))
+  try {
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'])
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(30)
+    const searchInput = document.querySelector('.dsh-sc-search-input')
+    assert.ok(searchInput, 'search field opens in the toolbar region')
+    assert.equal(document.activeElement, searchInput)
+    assert.equal(searchInput.getAttribute('placeholder'), '搜索本地会话标题或工作区名…')
+
+    await act(async () => { click(document.querySelector('.dsh-sc-filter-tab--pending')) })
+    assert.deepEqual(rowIds(), ['c'])
+    await act(async () => { input(searchInput, 'two') })
+    assert.deepEqual(rowIds(), ['c'], 'workspace-name search combines with the pending status filter')
+    await act(async () => { input(searchInput, 'alpha') })
+    assert.deepEqual(rowIds(), [], 'title search also obeys the active status filter')
+    const clearButton = document.querySelector('.dsh-sc-empty-clear')
+    assert.ok(clearButton, 'empty result set offers one-click clear')
+    assert.equal(clearButton.textContent, '清除筛选')
+    assert.ok(document.querySelector('.dsh-sc-empty').textContent.includes('没有符合条件的会话'))
+    await act(async () => { click(clearButton) })
+    assert.equal(c.stores.view.getSnapshot().filter, 'all')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+    assert.equal(document.querySelector('.dsh-sc-search-input'), null)
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'])
+
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(20)
+    const reopened = document.querySelector('.dsh-sc-search-input')
+    assert.ok(reopened)
+    await act(async () => { input(reopened, 'beta') })
+    assert.deepEqual(rowIds(), ['b'])
+    await act(async () => { keydown(reopened, 'Escape') })
+    assert.equal(document.querySelector('.dsh-sc-search-input'), null)
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'])
+    assert.equal(document.activeElement, document.querySelector('.dsh-sc-search-toggle'))
+
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(20)
+    const third = document.querySelector('.dsh-sc-search-input')
+    await act(async () => { input(third, 'two') })
+    assert.deepEqual(rowIds(), ['c', 'd'])
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    assert.equal(document.querySelector('.dsh-sc-search-input'), null)
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'], 'collapsing search clears its local query')
+    assert.equal(Object.keys(c.stores.view.getSnapshot()).some(key => /search|query/i.test(key)), false)
+    assert.equal(dom.window.localStorage.length, 0, 'search never writes to browser storage')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('All workspaces keeps the global Recent view and restores the grouped workspace view', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ workspaceId: null })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const rowIds = () => Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')).sort()
+  try {
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'])
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 2)
+    const workspaceButton = document.querySelector('.dsh-sc-workspace-btn')
+    assert.equal(workspaceButton.getAttribute('title'), '全部工作区')
+    assert.equal(document.querySelector('.dsh-sc-workspace-menu .test-menu').getAttribute('data-selected-id'), 'ws:all')
+    await act(async () => { click(document.querySelector('button[aria-label="最近会话"]')) })
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'], 'Recent is a global list')
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 0)
+    assert.equal(document.querySelector('.dsh-sc-workspace-btn').getAttribute('title'), '全部工作区')
+    assert.equal(document.querySelector('.dsh-sc-workspace-menu .test-menu').getAttribute('data-selected-id'), 'ws:all', 'the selected menu item matches the actual ws:all id')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--all').getAttribute('aria-label'), '全部 4')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--running').getAttribute('aria-label'), '运行中 1')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--pending').getAttribute('aria-label'), '待确认 1')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--unread').getAttribute('aria-label'), '未读 1')
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(20)
+    const searchInput = document.querySelector('.dsh-sc-search-input')
+    await act(async () => { input(searchInput, 'no-such-session') })
+    assert.deepEqual(rowIds(), [])
+    await act(async () => { click(document.querySelector('.dsh-sc-empty-clear')) })
+    assert.equal(c.stores.view.getSnapshot().filter, 'all')
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+    assert.equal(document.querySelector('.dsh-sc-search-input'), null)
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'])
+    await act(async () => { click(document.querySelector('button[aria-label="工作区"]')) })
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'], 'Workspaces returns to the grouped all-workspaces view')
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 2)
+    assert.equal(document.querySelector('.dsh-sc-workspace-btn').getAttribute('title'), '全部工作区')
+    assert.equal(document.querySelector('.dsh-sc-workspace-menu .test-menu').getAttribute('data-selected-id'), 'ws:all')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('single workspace layout hides duplicate chrome, scopes counts, keeps global pins, and pins workspace rows first', async () => {
+  setupDom({ header: false })
+  const fixture = singleWorkspaceFixture()
+  const c = createHarness({
+    ...fixture,
+    view: {
+      viewMode: 'grouped',
+      workspaceId: 'w1',
+      allViewMode: 'grouped',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+      collapsed: { 'workspace:w2': true },
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const singleIds = () => Array.from(document.querySelectorAll('[data-dsh-sc-single-workspace] .dsh-sc-row[data-session-id]'))
+    .map(node => node.getAttribute('data-session-id'))
+  try {
+    const sidebar = document.querySelector('.dsh-sc-sidebar')
+    assert.ok(sidebar.classList.contains('is-single-workspace'))
+    assert.equal(document.querySelector('.dsh-sc-view-switch-row'), null)
+    assert.equal(document.querySelector('.dsh-sc-group-head'), null, 'the repeated workspace folder header is removed')
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'true', 'single workspace keeps the top fold arrow')
+    assert.equal(document.querySelector('[data-dsh-sc-single-workspace]').getAttribute('data-dsh-sc-single-workspace'), 'w1')
+    assert.deepEqual(singleIds(), ['b', 'a', 'e'], 'workspace-pinned rows sit above ordinary rows')
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] .dsh-sc-pinned-item .dsh-sc-row[data-session-id="b"]'))
+    assert.equal(document.querySelectorAll('[data-dsh-sc-single-workspace] .dsh-sc-row-ws').length, 0, 'single-workspace subtitles omit the repeated workspace name')
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] .dsh-sc-row[data-session-id="a"]').classList.contains('is-current'))
+    const globalPin = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="c"]')
+    assert.ok(globalPin, 'global pins stay above the toolbar even when a single workspace is selected')
+    assert.equal(globalPin.querySelector('.dsh-sc-row-ws').textContent, 'Two')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--all').getAttribute('aria-label'), '全部 3')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--running').getAttribute('aria-label'), '运行中 1')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--pending').getAttribute('aria-label'), '待确认 0')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--unread').getAttribute('aria-label'), '未读 1')
+    const create = document.querySelector('.dsh-sc-workspace-new')
+    assert.ok(create)
+    assert.equal(create.getAttribute('aria-label'), '在「One」新建会话')
+    await act(async () => { click(create) })
+    assert.deepEqual(c.calls.start, ['w1'])
+
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    let itemIds = Array.from(document.querySelectorAll('[data-menu-item]')).map(node => node.getAttribute('data-menu-item'))
+    assert.ok(!itemIds.includes('view:grouped') && !itemIds.includes('view:flat'), 'single-workspace More menu omits the Workspaces / Recent view submenu')
+    assert.ok(itemIds.includes('sort:updated') && itemIds.includes('sort:created'), `missing sort in ${JSON.stringify(itemIds)}`)
+    assert.ok(itemIds.includes('workspace-manage'), `missing workspace-manage in ${JSON.stringify(itemIds)}`)
+    assert.equal(document.querySelector('[data-menu-item="workspace-manage"]').textContent, '管理工作区…')
+    await act(async () => { click(document.querySelector('[data-menu-item="workspace-manage"]')) })
+    await flush(5)
+    assert.equal(c.calls.contextMenu.length, 1)
+    assert.deepEqual(c.calls.contextMenu[0].target, {
+      kind: 'workspace',
+      value: { workspaceId: 'w1', path: '/one', displayTitle: 'One' },
+    })
+    assert.equal(c.calls.contextMenu[0].options.opener, 'session-control-workspace-manage')
+
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="sort:created"]')) })
+    assert.deepEqual(singleIds(), ['b', 'e', 'a'], 'workspace sort preference changes ordinary row order under the pinned row')
+    assert.equal(c.stores.view.getSnapshot().sortBy, 'updated', 'changing a workspace sort does not overwrite the all-workspaces sort')
+    assert.equal(c.stores.view.getSnapshot().workspaceSortBy.w1, 'created')
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="c"]'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('switching workspaces restores all-workspace view, collapse state, per-workspace sort, and scroll positions', async () => {
+  setupDom({ header: false })
+  const fixture = singleWorkspaceFixture()
+  const c = createHarness({
+    ...fixture,
+    view: {
+      viewMode: 'grouped',
+      workspaceId: null,
+      allViewMode: 'grouped',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+      collapsed: { 'workspace:w2': true },
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const sidebar = () => document.querySelector('.dsh-sc-sidebar')
+  const scrollTo = (value) => {
+    const node = sidebar()
+    node.scrollTop = value
+    node.dispatchEvent(new dom.window.Event('scroll'))
+  }
+  const openWorkspace = async (id) => {
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector(`[data-menu-item="${id}"]`)) })
+  }
+  const singleIds = () => Array.from(document.querySelectorAll('[data-dsh-sc-single-workspace] .dsh-sc-row[data-session-id]'))
+    .map(node => node.getAttribute('data-session-id'))
+  try {
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.ok(document.querySelector('.dsh-sc-view-switch-row'))
+    scrollTo(120)
+    await act(async () => { click(document.querySelector('button[aria-label="最近会话"]')) })
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+    assert.equal(sidebar().scrollTop, 0)
+    scrollTo(45)
+
+    await openWorkspace('ws:w1')
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w1')
+    assert.equal(c.stores.view.getSnapshot().allViewMode, 'flat', 'entering a workspace remembers the all-workspaces Recent view')
+    assert.equal(document.querySelector('.dsh-sc-view-switch-row'), null)
+    assert.equal(sidebar().scrollTop, 0, 'a workspace uses its own scroll position')
+    assert.deepEqual(singleIds(), ['b', 'a', 'e'])
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] .dsh-sc-row[data-session-id="a"]').classList.contains('is-current'))
+
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="sort:created"]')) })
+    assert.deepEqual(singleIds(), ['b', 'e', 'a'])
+    scrollTo(80)
+    await openWorkspace('ws:w2')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w2')
+    assert.equal(core.sortByForView(c.stores.view.getSnapshot()), 'updated', 'a new workspace starts from the global all-workspaces sort')
+    assert.deepEqual(singleIds(), ['d'], 'global pin c stays in the global area and hidden from w2 ordinary rows')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--all').getAttribute('aria-label'), '全部 2')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--pending').getAttribute('aria-label'), '待确认 1')
+    assert.equal(sidebar().scrollTop, 0)
+    scrollTo(20)
+
+    await openWorkspace('ws:w1')
+    assert.equal(sidebar().scrollTop, 80, 'returning to w1 restores its scroll position')
+    assert.deepEqual(singleIds(), ['b', 'e', 'a'], 'returning to w1 restores its sort preference')
+    await openWorkspace('ws:w2')
+    assert.equal(sidebar().scrollTop, 20, 'returning to w2 restores its scroll position')
+
+    await openWorkspace('ws:all')
+    assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat', 'All workspaces restores the previous Recent view choice')
+    assert.equal(c.stores.view.getSnapshot().allViewMode, 'flat')
+    assert.ok(document.querySelector('.dsh-sc-view-switch-row'))
+    assert.equal(document.querySelector('button[aria-label="最近会话"]').getAttribute('aria-pressed'), 'true')
+    assert.equal(sidebar().scrollTop, 45, 'returning to All workspaces restores its previous scroll position')
+    assert.ok(document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="a"]').classList.contains('is-current'))
+
+    await act(async () => { click(document.querySelector('button[aria-label="工作区"]')) })
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.equal(c.stores.view.getSnapshot().collapsed['workspace:w2'], true, 'mixed workspace collapse state is preserved across single-workspace visits')
+    const w2Head = Array.from(document.querySelectorAll('.dsh-sc-group-head'))
+      .find(node => node.textContent.includes('Two'))
+    assert.ok(w2Head)
+    assert.equal(w2Head.querySelector('.dsh-sc-group-toggle').getAttribute('aria-expanded'), 'false')
+    assert.equal(c.stores.view.getSnapshot().sortBy, 'updated')
+    assert.equal(c.stores.view.getSnapshot().workspaceSortBy.w1, 'created')
+
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-collapse-toggle')) })
+    assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, true)
+    await openWorkspace('ws:w1')
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'true')
+    assert.deepEqual(singleIds(), ['b', 'e', 'a'], 'single-workspace rows stay visible after collapsing the all-workspaces region')
+    await openWorkspace('ws:all')
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'false', 'whole-workspace collapse state is restored when returning to All workspaces')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('single-workspace top fold collapses only its own filters and list while keeping toolbar and global pins stable', async () => {
+  setupDom({ header: false })
+  const fixture = singleWorkspaceFixture()
+  const c = createHarness({
+    ...fixture,
+    view: {
+      viewMode: 'grouped',
+      workspaceId: 'w1',
+      allViewMode: 'grouped',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+      collapsed: {},
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const singleIds = () => Array.from(document.querySelectorAll('[data-dsh-sc-single-workspace] .dsh-sc-row[data-session-id]'))
+    .map(node => node.getAttribute('data-session-id'))
+  const openWorkspace = async (id) => {
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector(`[data-menu-item="${id}"]`)) })
+  }
+  try {
+    const topbar = document.querySelector('.dsh-sc-topbar')
+    const arrow = topbar.querySelector('.dsh-sc-workspace-collapse-toggle')
+    const create = topbar.querySelector('.dsh-sc-workspace-new')
+    const locate = topbar.querySelector('.dsh-sc-locate-btn')
+    const search = topbar.querySelector('.dsh-sc-search-toggle')
+    const more = topbar.querySelector('.dsh-sc-topbar-actions .test-menu > button')
+    assert.ok(arrow)
+    assert.equal(arrow.getAttribute('aria-expanded'), 'true')
+    assert.ok(document.querySelector('.dsh-sc-filters'))
+    assert.deepEqual(singleIds(), ['b', 'a', 'e'])
+
+    await act(async () => { click(arrow) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['single-workspace:w1'], true)
+    assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, false, 'single-workspace collapse is independent from the all-workspaces collapse flag')
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'false')
+    assert.equal(document.querySelector('.dsh-sc-filters'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-single-workspace]'), null)
+    assert.equal(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="c"]') !== null, true, 'global pins stay visible')
+    assert.ok(document.querySelector('[data-dsh-sc-region-header="functions"]'), 'native Functions region stays mounted')
+    assert.ok(document.querySelector('[data-dsh-sc-region-header="plugins"]'), 'native Plugins region stays mounted')
+    assert.equal(document.querySelector('.dsh-sc-workspace-btn'), topbar.querySelector('.dsh-sc-workspace-btn'))
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle'), arrow)
+    assert.equal(document.querySelector('.dsh-sc-workspace-new'), create)
+    assert.equal(document.querySelector('.dsh-sc-locate-btn'), locate)
+    assert.equal(document.querySelector('.dsh-sc-search-toggle'), search)
+    assert.equal(document.querySelector('.dsh-sc-topbar-actions .test-menu > button'), more)
+
+    await openWorkspace('ws:w2')
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'true', 'another workspace has its own expanded collapse state')
+    assert.deepEqual(singleIds(), ['d'])
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-collapse-toggle')) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['single-workspace:w2'], true)
+    await openWorkspace('ws:w1')
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'false', 'the first workspace remembers its collapsed state')
+    assert.equal(document.querySelector('.dsh-sc-filters'), null)
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-collapse-toggle')) })
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'true')
+    assert.ok(document.querySelector('.dsh-sc-filters'))
+    assert.deepEqual(singleIds(), ['b', 'a', 'e'])
+    await openWorkspace('ws:all')
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'true')
+    assert.ok(document.querySelector('.dsh-sc-filters'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locate button has the required order, is disabled without a current session, and can be hidden by config', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(singleWorkspaceFixture(), null)
+  const c = createHarness({ ...fixture, workspaceId: 'w1' })
+  const host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(c.element, host)
+  try {
+    const actions = Array.from(document.querySelectorAll('.dsh-sc-topbar-actions > button, .dsh-sc-topbar-actions > .test-menu > button'))
+      .map(node => node.getAttribute('aria-label'))
+    const locateAt = actions.indexOf('定位当前会话')
+    const searchAt = actions.indexOf('搜索会话')
+    const moreAt = actions.findIndex(label => String(label).startsWith('更多操作'))
+    assert.ok(locateAt >= 0 && searchAt > locateAt && moreAt > searchAt, `unexpected toolbar action order: ${JSON.stringify(actions)}`)
+    const button = document.querySelector('.dsh-sc-locate-btn')
+    assert.ok(button)
+    assert.equal(button.getAttribute('title'), '定位当前会话')
+    assert.equal(button.disabled, true)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  const disabled = createHarness({
+    ...singleWorkspaceFixture(),
+    workspaceId: 'w1',
+    config: { locateCurrentSession: false },
+  })
+  const host2 = document.getElementById('native-parent').nextElementSibling
+  root = await mount(disabled.element, host2)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-locate-btn'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locator prioritizes a global pin, expands its collapsed area, and keeps the lower workspace selection', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(singleWorkspaceFixture(), 'c')
+  const c = createHarness({
+    ...fixture,
+    config: { animations: false },
+    view: {
+      viewMode: 'grouped',
+      workspaceId: 'w1',
+      allViewMode: 'flat',
+      filter: 'running',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+      pinnedAreaCollapsed: true,
+      collapsed: { 'single-workspace:w1': true },
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const view = c.stores.view.getSnapshot()
+    assert.equal(view.workspaceId, 'w1')
+    assert.equal(view.viewMode, 'grouped')
+    assert.equal(view.filter, 'running', 'the status filter is not cleared because global pins are not filter-dependent')
+    assert.equal(view.pinnedAreaCollapsed, false)
+    assert.equal(view.collapsed['single-workspace:w1'], true)
+    assert.ok(!document.querySelector('.dsh-sc-pinned-section .dsh-sc-collapse').classList.contains('is-collapsed'))
+    const target = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="c"]')
+    assert.ok(target)
+    assert.ok(target.classList.contains('is-current'))
+    assert.ok(target.classList.contains('is-located'))
+    assert.equal(document.querySelector('.dsh-sc-filters'), null, 'the lower single workspace remains collapsed')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locator switches workspace for an offscreen session and clears search and filter that hide it', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(singleWorkspaceFixture(), 'd')
+  const c = createHarness({
+    ...fixture,
+    config: { animations: false },
+    view: {
+      viewMode: 'grouped',
+      workspaceId: 'w1',
+      allViewMode: 'flat',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+      collapsed: { 'single-workspace:w2': true },
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-filter-tab--running')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(10)
+    const search = document.querySelector('.dsh-sc-search-input')
+    await act(async () => { input(search, 'no-such-match') })
+    assert.equal(c.stores.view.getSnapshot().filter, 'running')
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const view = c.stores.view.getSnapshot()
+    assert.equal(view.workspaceId, 'w2')
+    assert.equal(view.viewMode, 'grouped')
+    assert.equal(view.allViewMode, 'flat')
+    assert.equal(view.filter, 'all')
+    assert.equal(view.collapsed['single-workspace:w2'], undefined)
+    const searchAfter = document.querySelector('.dsh-sc-search-input')
+    assert.equal(searchAfter.value, '')
+    assert.equal(document.querySelector('.dsh-sc-workspace-btn').getAttribute('title'), 'Two')
+    const target = document.querySelector('[data-dsh-sc-single-workspace] .dsh-sc-row[data-session-id="d"]')
+    assert.ok(target)
+    assert.ok(target.classList.contains('is-current'))
+    assert.ok(target.classList.contains('is-located'))
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--all').getAttribute('aria-label'), '全部 2')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--pending').getAttribute('aria-label'), '待确认 1')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locator expands a collapsed all-workspace group and clears hiding search and filter', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(singleWorkspaceFixture(), 'd')
+  const c = createHarness({
+    ...fixture,
+    config: { animations: false },
+    view: {
+      viewMode: 'grouped',
+      workspaceId: null,
+      allViewMode: 'grouped',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+      workspacesCollapsed: true,
+      collapsed: { 'workspace:w2': true },
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-filter-tab--running')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(10)
+    await act(async () => { input(document.querySelector('.dsh-sc-search-input'), 'no-such-match') })
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const view = c.stores.view.getSnapshot()
+    assert.equal(view.viewMode, 'grouped')
+    assert.equal(view.workspaceId, null)
+    assert.equal(view.filter, 'all')
+    assert.equal(view.workspacesCollapsed, false)
+    assert.equal(view.collapsed['workspace:w2'], undefined)
+    assert.equal(document.querySelector('.dsh-sc-search-input').value, '')
+    const target = document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="d"]')
+    assert.ok(target)
+    assert.ok(target.classList.contains('is-located'))
+    const w2Head = Array.from(document.querySelectorAll('.dsh-sc-group-head')).find(node => node.textContent.includes('Two'))
+    assert.ok(w2Head)
+    assert.equal(w2Head.querySelector('.dsh-sc-group-toggle').getAttribute('aria-expanded'), 'true')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locator stays in Recent view and keeps a search query that still matches the target', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(singleWorkspaceFixture(), 'd')
+  const c = createHarness({
+    ...fixture,
+    config: { animations: false },
+    view: {
+      viewMode: 'flat',
+      workspaceId: null,
+      allViewMode: 'flat',
+      filter: 'running',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    let view = c.stores.view.getSnapshot()
+    assert.equal(view.viewMode, 'flat', 'Recent stays the current view')
+    assert.equal(view.workspaceId, null)
+    assert.equal(view.filter, 'all')
+    let target = document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="d"]')
+    assert.ok(target && target.classList.contains('is-located'))
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 0)
+
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(10)
+    await act(async () => { input(document.querySelector('.dsh-sc-search-input'), 'Delta') })
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    view = c.stores.view.getSnapshot()
+    assert.equal(view.viewMode, 'flat')
+    assert.equal(document.querySelector('.dsh-sc-search-input').value, 'Delta')
+    target = document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="d"]')
+    assert.ok(target && target.classList.contains('is-located'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locator scrolls only when the target row is outside the visible sidebar area', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(singleWorkspaceFixture(), 'a')
+  const c = createHarness({
+    ...fixture,
+    config: { animations: false },
+    view: {
+      viewMode: 'grouped',
+      workspaceId: 'w1',
+      allViewMode: 'grouped',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const sidebar = document.querySelector('.dsh-sc-sidebar')
+    Object.defineProperty(sidebar, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top: 0, bottom: 400, left: 0, right: 300, width: 300, height: 400 }),
+    })
+    const mockRowRect = (top) => Object.defineProperty(document.querySelector('.dsh-sc-row[data-session-id="a"]'), 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top, bottom: top + 46, left: 0, right: 300, width: 300, height: 46 }),
+    })
+    sidebar.scrollTop = 30
+    mockRowRect(100)
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    assert.equal(sidebar.scrollTop, 30, 'an already visible row is not scrolled')
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="a"]').classList.contains('is-located'))
+
+    mockRowRect(600)
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    assert.equal(sidebar.scrollTop, 30 + (646 - 400 + 6), 'an offscreen row is brought into view with a small margin')
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="a"]').classList.contains('is-located'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locator respects disabled automatic workspace switching and automatic expansion', async () => {
+  setupDom({ header: false })
+  const cross = withCurrentSession(singleWorkspaceFixture(), 'd')
+  const noSwitch = createHarness({
+    ...cross,
+    config: { animations: false, locateSwitchWorkspace: false },
+    view: { viewMode: 'grouped', workspaceId: 'w1', pinScopes: { b: 'workspace', c: 'global' }, pinnedOrder: ['b', 'c'] },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(noSwitch.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    assert.equal(noSwitch.stores.view.getSnapshot().workspaceId, 'w1')
+    assert.equal(noSwitch.stores.toast.getSnapshot().message, '当前会话在其他工作区；已关闭定位时自动切换工作区。')
+    assert.equal(document.querySelector('.dsh-sc-row.is-located'), null)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  const same = withCurrentSession(singleWorkspaceFixture(), 'a')
+  const noExpand = createHarness({
+    ...same,
+    config: { animations: false, locateExpandCollapsed: false },
+    view: {
+      viewMode: 'grouped',
+      workspaceId: 'w1',
+      pinScopes: { b: 'workspace', c: 'global' },
+      pinnedOrder: ['b', 'c'],
+      collapsed: { 'single-workspace:w1': true },
+    },
+  })
+  const host2 = document.getElementById('native-parent').nextElementSibling
+  root = await mount(noExpand.element, host2)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    assert.equal(noExpand.stores.view.getSnapshot().collapsed['single-workspace:w1'], true)
+    assert.equal(noExpand.stores.toast.getSnapshot().message, '目标会话位于折叠区域；已关闭定位时自动展开。')
+    assert.equal(document.querySelector('.dsh-sc-filters'), null)
+    assert.equal(document.querySelector('.dsh-sc-row.is-located'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('dock and collapsed group hints show status names, and narrow counts keep exact tooltips', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const dock = document.querySelector('.dsh-sc-dock')
+    assert.ok(dock)
+    const pendingChip = dock.querySelector('.dsh-sc-dock-count--pending')
+    assert.ok(pendingChip)
+    assert.equal(pendingChip.querySelector('.dsh-sc-dock-count-name').textContent, '待确认')
+    assert.equal(pendingChip.querySelector('.dsh-sc-num-full').textContent, '1')
+    const dockToggle = dock.querySelector('.dsh-sc-dock-toggle')
+    assert.equal(dockToggle.getAttribute('aria-label'), '收起会话坞 · 运行 1 · 待确认 1 · 未读 1')
+    assert.equal(dockToggle.getAttribute('title'), dockToggle.getAttribute('aria-label'))
+    assert.equal(pendingChip.getAttribute('title'), null, 'the toggle owns one compact tooltip instead of several long chip hints')
+    assert.equal(pendingChip.getAttribute('aria-hidden'), 'true')
+    assert.equal(dock.querySelector('.dsh-sc-dock-count--running .dsh-sc-dock-count-name').textContent, '运行')
+    assert.equal(dock.querySelector('.dsh-sc-dock-count--unread .dsh-sc-dock-count-name').textContent, '未读')
+    await act(async () => { c.stores.dock.set({ collapsed: true }) })
+    assert.equal(document.querySelector('.dsh-sc-dock-toggle').getAttribute('aria-label'), '展开会话坞 · 运行 1 · 待确认 1 · 未读 1')
+    await act(async () => { c.stores.dock.set({ collapsed: false }) })
+
+    await act(async () => {
+      c.stores.view.set({ ...c.stores.view.getSnapshot(), collapsed: { 'workspace:w2': true } })
+    })
+    const hints = document.querySelector('.dsh-sc-status-hints')
+    assert.ok(hints)
+    assert.ok(hints.textContent.includes('待确认'))
+    assert.ok(hints.textContent.includes('1'))
+    assert.equal(hints.getAttribute('aria-label'), '待确认 1')
+  } finally {
+    await unmount(root)
+  }
+
+  const bigRows = ['running', 'running', 'pending'].map((tone, index) => ({
+    id: `${tone}-${index}`, title: `Row ${tone} ${index}`, workspaceName: 'One', updatedAt: NOW - index * 1000, pinnedSession: false,
+    folderId: null, folderName: '',
+    state: { primary: tone, running: tone === 'running', childRunning: false, childIds: [], pending: tone === 'pending' ? { kind: 'approval' } : undefined, unread: false, live: true, labelKey: tone === 'running' ? 'state.running' : 'state.approval', tone },
+  }))
+  const html = renderToStaticMarkup(React.createElement(core.DailySidebar, {
+    config: core.normalizeConfig({}), view: { viewMode: 'flat', sortBy: 'updated', filter: 'all', workspaceId: null, collapsed: {}, pinnedWorkspaces: [], pinnedAreaCollapsed: false },
+    folders: { folders: [] }, selection: { active: false, ids: [] },
+    derived: { rows: bigRows, pinnedRows: [], rest: bigRows, counts: { all: 5000, running: 1234, pending: 3210, unread: 0 } },
+    groups: [], currentSessionId: null, t, actions: new Proxy({}, { get: () => noop }), useContextMenu: () => ({ getTriggerProps: () => ({}) }),
+    now: NOW, compact: false, animations: true, workspaces: { items: [] }, globalPinnedRows: [], visibleRows: bigRows, hasAnyRows: true,
+  }))
+  assert.ok(html.includes('dsh-sc-filter-tab--running'))
+  assert.ok(!/class="[^"]*dsh-sc-filter-tab--running[^"]*is-emphasized/.test(html))
+  const rendered = document.createElement('div')
+  rendered.innerHTML = html
+  const tab = name => rendered.querySelector(`.dsh-sc-filter-tab--${name}`)
+  assert.ok(tab('running').querySelector('.dsh-sc-tab-count').classList.contains('dsh-sc-num'), 'filter counts opt into compact number rules')
+  assert.ok(tab('pending').classList.contains('is-emphasized'))
+  const pendingCount = tab('pending').querySelector('.dsh-sc-tab-count')
+  assert.ok(pendingCount.classList.contains('dsh-sc-num') && pendingCount.classList.contains('has-compact'))
+  assert.ok(pendingCount.classList.contains('is-emphasized'))
+  assert.equal(tab('running').getAttribute('aria-label'), '运行中 1234')
+  assert.equal(tab('running').querySelector('.dsh-sc-num-full').textContent, '1234')
+  assert.equal(tab('running').querySelector('.dsh-sc-num-compact').textContent, '1.2k')
+  assert.equal(pendingCount.getAttribute('title'), '待确认 3210')
+  assert.equal(pendingCount.querySelector('.dsh-sc-num-compact').textContent, '3.2k')
+  assert.equal(tab('all').getAttribute('aria-label'), '全部 5000')
+  assert.equal(tab('all').querySelector('.dsh-sc-num-compact').textContent, '5k')
+  assert.ok(tab('unread').classList.contains('is-zero'), 'zero counts are marked for de-emphasis')
+  assert.ok(tab('unread').querySelector('.dsh-sc-tab-count').classList.contains('is-zero'))
+})
+
+test('enhanced rows reuse native session and workspace context targets and startSession creates in that workspace', async () => {
+  setupDom({ header: false })
+  const opened = []
+  const useContextMenu = () => ({
+    getTriggerProps: (target, handlers = {}) => ({
+      ...handlers,
+      onContextMenu: (event) => {
+        event?.preventDefault?.()
+        opened.push(target)
+      },
+    }),
+  })
+  const c = createHarness({ useContextMenu })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const header = document.querySelector('.dsh-sc-group-head')
+    assert.ok(header)
+    await act(async () => {
+      header.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    })
+    assert.equal(opened.length, 1)
+    assert.deepEqual(opened[0], {
+      kind: 'workspace',
+      value: { workspaceId: 'w1', path: '/one', displayTitle: 'One' },
+    }, 'workspace context menu receives only a real workspace with original cwd path')
+
+    const newSessionButton = header.querySelector('.dsh-sc-group-new')
+    assert.ok(newSessionButton)
+    assert.equal(newSessionButton.getAttribute('aria-label'), '在「One」新建会话')
+    await act(async () => { click(newSessionButton) })
+    assert.deepEqual(c.calls.start, ['w1'])
+
+    opened.length = 0
+    const row = document.querySelector('.dsh-sc-row[data-session-id="a"]')
+    assert.ok(row)
+    await act(async () => {
+      row.querySelector('.dsh-sc-row-open').dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    })
+    assert.deepEqual(opened, [{ kind: 'session', value: { sessionId: 'a', displayTitle: 'Alpha' } }])
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('More opens the localized session sidebar settings dialog through the host Modal and same config form', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const more = document.querySelector('button[aria-label^="更多操作"]')
+    assert.ok(more)
+    await act(async () => { click(more) })
+    const settings = document.querySelector('[data-menu-item="settings"]')
+    assert.ok(settings)
+    assert.equal(settings.textContent, '会话侧栏设置')
+    await act(async () => { click(settings) })
+    assert.equal(c.stores.dialog.getSnapshot().settings, true)
+    const modal = document.querySelector('[data-modal="会话侧栏设置"]')
+    assert.ok(modal)
+    assert.ok(modal.textContent.includes('基础设置'))
+    assert.ok(modal.textContent.includes('恢复默认设置'))
+    assert.ok(modal.querySelector('[data-dsh-sc-settings-modal] [role="switch"]'), 'reuses the existing settings component and form')
+    const modeRow = modal.querySelector('[data-dsh-sc-sidebar-mode]')
+    assert.ok(modeRow, 'the modal includes the sidebar mode control')
+    assert.equal(modeRow.getAttribute('data-dsh-sc-sidebar-mode'), 'enhanced')
+    assert.equal(modeRow.querySelector('button').textContent, '切换到原生侧栏')
+    const close = Array.from(modal.querySelectorAll('button')).find(button => button.textContent === '关闭')
+    assert.ok(close)
+    await act(async () => { click(close) })
+    assert.equal(c.stores.dialog.getSnapshot().settings, false)
+    assert.equal(document.querySelector('[data-modal="会话侧栏设置"]'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('native settings page exposes the sidebar mode control and updates the shared view store', async () => {
+  const c = createHarness()
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const changes = []
+  const root = createRoot(container)
+  await act(async () => {
+    root.render(React.createElement(core.SettingsPage, {
+      form: c.form,
+      locale: null,
+      stores: { view: c.stores.view },
+      onSidebarModeChange: mode => changes.push(mode),
+    }))
+  })
+  try {
+    let row = container.querySelector('[data-dsh-sc-sidebar-mode]')
+    assert.ok(row, 'settings.section renders the sidebar mode row')
+    assert.equal(row.getAttribute('data-dsh-sc-sidebar-mode'), 'enhanced')
+    assert.ok(row.textContent.includes('当前使用增强会话侧栏'))
+    assert.equal(row.querySelector('button').textContent, '切换到原生侧栏')
+    await act(async () => { click(row.querySelector('button')) })
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'native')
+    assert.deepEqual(changes, ['native'])
+    row = container.querySelector('[data-dsh-sc-sidebar-mode]')
+    assert.equal(row.getAttribute('data-dsh-sc-sidebar-mode'), 'native')
+    assert.ok(row.textContent.includes('当前使用 DSH 原生工作区浏览器'))
+    assert.equal(row.querySelector('button').textContent, '恢复增强侧栏')
+    await act(async () => { click(row.querySelector('button')) })
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced')
+    assert.deepEqual(changes, ['native', 'enhanced'])
+  } finally {
+    await unmount(root)
+    container.remove()
+  }
+})
+
+test('multi-select pin reports its destination and offers a safe batch undo', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="multiselect"]')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-open')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-open')) })
+    const pinButton = Array.from(document.querySelectorAll('.dsh-sc-selection-actions button')).find(button => button.textContent === '置顶')
+    assert.ok(pinButton)
+    await act(async () => { click(pinButton) })
+    await flush(20)
+    assert.deepEqual(c.calls.pin.slice().sort(), ['a', 'b'])
+    assert.equal(c.stores.toast.getSnapshot().message, '已将 2 个会话置顶到全局置顶区域。')
+    assert.ok(c.stores.view.getSnapshot().pinnedOrder.includes('a'))
+    assert.ok(c.stores.view.getSnapshot().pinnedOrder.includes('b'))
+    const notice = document.querySelector('[data-dsh-sc-undo-toast]')
+    assert.ok(notice)
+    assert.ok(notice.textContent.includes('全局置顶区域'))
+    await act(async () => { click(notice.querySelector('.dsh-sc-undo-action')) })
+    await flush(20)
+    assert.deepEqual(c.calls.unpin.slice().sort(), ['a', 'b'])
+    assert.deepEqual(c.stores.view.getSnapshot().pinnedOrder, [])
+    assert.equal(c.stores.toast.getSnapshot().message, '已撤销置顶。')
+    assert.equal(document.querySelector('[data-dsh-sc-undo-toast]'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('a failed pin reports a clear failure without offering undo', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ pinSession: async () => { throw new Error('permission denied') } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await flush(20)
+    assert.equal(c.stores.toast.getSnapshot().message, '置顶失败，请重试。')
+    assert.equal(c.stores.toast.getSnapshot().undo, undefined)
+    assert.deepEqual(c.stores.view.getSnapshot().pinnedOrder, [])
+    assert.equal(document.querySelector('[data-dsh-sc-undo-toast]'), null)
+    assert.equal(document.querySelector('[data-toast="置顶失败，请重试。"]')?.getAttribute('data-tone'), 'info')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('enhanced pin controls honor native pinAllowed for quick pin, more menu, and undo', async () => {
+  setupDom({ header: false })
+  const blocked = new Set(['b'])
+  const c = createHarness({ pinAllowed: id => !blocked.has(id) })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin'))
+    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-pin'), null, 'denied rows keep no quick pin button')
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
+    const deniedItems = Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id="b"] [data-menu-item]')).map(item => item.getAttribute('data-menu-item'))
+    assert.deepEqual(deniedItems, ['archive'], 'denied row menus omit every pin, unpin, scope, and ordering action')
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
+
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-more')) })
+    const allowedItems = Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id="a"] [data-menu-item]')).map(item => item.getAttribute('data-menu-item'))
+    assert.ok(allowedItems.includes('pin') && allowedItems.includes('pin:global') && allowedItems.includes('pin:workspace'))
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-more')) })
+
+    // Permission can change after the row rendered: the action itself must
+    // re-check the native source and refuse without calling the host.
+    blocked.add('a')
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await flush(10)
+    assert.deepEqual(c.calls.pin, [])
+    assert.equal(c.stores.toast.getSnapshot().message, '置顶失败，请重试。')
+    assert.equal(c.stores.toast.getSnapshot().undo, undefined)
+
+    blocked.delete('a')
+    await act(async () => { c.stores.view.set({ ...c.stores.view.getSnapshot() }) })
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await flush(10)
+    assert.deepEqual(c.calls.pin, ['a'])
+    assert.equal(c.stores.toast.getSnapshot().message, '已置顶到全局置顶区域。')
+
+    blocked.add('a')
+    await act(async () => { click(document.querySelector('[data-dsh-sc-undo-toast] .dsh-sc-undo-action')) })
+    await flush(10)
+    assert.deepEqual(c.calls.unpin, [], 'expired permissions cannot be bypassed by an older undo notice')
+    assert.equal(c.stores.toast.getSnapshot().message, '撤销置顶失败，请重试。')
+    assert.ok(c.stores.view.getSnapshot().pinnedOrder.includes('a'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('batch pin skips pinned and denied rows, protects partial success undo, and restores only new pins', async () => {
+  setupDom({ header: false })
+  const blocked = new Set(['c'])
+  let c
+  c = createHarness({
+    view: { pinnedOrder: ['b'], pinScopes: { b: 'workspace' } },
+    pinAllowed: id => !blocked.has(id),
+    pinSession: async (id) => {
+      c.calls.pin.push(id)
+      if (id === 'd') throw new Error('pin denied')
+      if (!c.workspaces.pinnedSessionIds.includes(id)) c.workspaces.pinnedSessionIds.unshift(id)
+    },
+  })
+  c.workspaces.pinnedSessionIds.push('b')
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="multiselect"]')) })
+    for (const id of ['a', 'b', 'c', 'd']) {
+      const open = document.querySelector(`.dsh-sc-sidebar .dsh-sc-row[data-session-id="${id}"] .dsh-sc-row-open`)
+      assert.ok(open, `row ${id} is selectable`)
+      await act(async () => { click(open) })
+    }
+    const pinButton = Array.from(document.querySelectorAll('.dsh-sc-selection-actions button')).find(button => button.textContent === '置顶')
+    await act(async () => { click(pinButton) })
+    await flush(20)
+    assert.deepEqual(c.calls.pin, ['a', 'd'], 'already-pinned and denied rows never reach native pinSession')
+    assert.equal(c.stores.toast.getSnapshot().message, '有 1 个会话置顶失败，请重试。')
+    assert.deepEqual(c.stores.toast.getSnapshot().undo, { kind: 'unpin-many', sessionIds: ['a'] })
+    assert.deepEqual(c.stores.view.getSnapshot().pinnedOrder, ['a', 'b'])
+    assert.equal(c.stores.view.getSnapshot().pinScopes.b, 'workspace', 'the existing pin keeps its scope and order')
+    const notice = document.querySelector('[data-dsh-sc-undo-toast]')
+    assert.ok(notice, 'partial success still offers undo for the rows that were really added')
+    await act(async () => { click(notice.querySelector('.dsh-sc-undo-action')) })
+    await flush(20)
+    assert.deepEqual(c.calls.unpin, ['a'])
+    assert.deepEqual(c.stores.view.getSnapshot().pinnedOrder, ['b'])
+    assert.equal(c.stores.view.getSnapshot().pinScopes.b, 'workspace')
+    assert.deepEqual(c.workspaces.pinnedSessionIds, ['b'])
+    assert.equal(c.stores.toast.getSnapshot().message, '已撤销置顶。')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('batch pin prefers the fresh native pinned snapshot over stale local order', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    // The host pinned b outside this sidebar; local order has not reconciled yet.
+    c.workspaces.pinnedSessionIds.push('b')
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="multiselect"]')) })
+    for (const id of ['a', 'b']) {
+      await act(async () => { click(document.querySelector(`.dsh-sc-row[data-session-id="${id}"] .dsh-sc-row-open`)) })
+    }
+    const pinButton = Array.from(document.querySelectorAll('.dsh-sc-selection-actions button')).find(button => button.textContent === '置顶')
+    await act(async () => { click(pinButton) })
+    await flush(20)
+    assert.deepEqual(c.calls.pin, ['a'], 'native snapshot says b is already pinned even though local order is stale')
+    assert.deepEqual(c.stores.toast.getSnapshot().undo, { kind: 'unpin-many', sessionIds: ['a'] })
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('pin undo expiry survives switching to native and back', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const beforePin = Date.now()
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await flush(10)
+    const notice = c.stores.toast.getSnapshot()
+    assert.ok(notice.expiresAt >= beforePin + 7900 && notice.expiresAt <= Date.now() + 8100, 'the notice stores a concrete eight-second deadline')
+    assert.ok(document.querySelector('[data-dsh-sc-undo-toast]'))
+    // Bring the deadline close while keeping the same notice, then let it lapse
+    // while the enhanced portal (and its old local timer) is unmounted.
+    await act(async () => { c.stores.toast.set({ ...notice, expiresAt: Date.now() + 30 }) })
+    await switchSidebarModeFromDialog()
+    await flush(60)
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'native')
+    assert.equal(document.querySelector('[data-dsh-sc-undo-toast]'), null)
+    assert.equal(c.stores.toast.getSnapshot().message, null, 'expiry is enforced even while the enhanced view is unmounted')
+    const entry = document.querySelector('[data-dsh-sc-native-entry="native"] .dsh-sc-native-entry-action')
+    assert.ok(entry)
+    await act(async () => { click(entry) })
+    await flush(30)
+    assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced')
+    assert.equal(document.querySelector('[data-dsh-sc-undo-toast]'), null, 'returning after the deadline must not revive the old undo')
+    assert.equal(c.stores.toast.getSnapshot().message, null)
+    assert.ok(c.stores.view.getSnapshot().pinnedOrder.includes('a'))
+    assert.deepEqual(c.calls.unpin, [])
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('native search refocuses once, ignores unrelated mutations with newer focus, and reattaches after header remount', async () => {
+  const { slot, header, container } = setupDom()
+  const c = createHarness()
+  const root = await mount(c.element, container)
+  const nativeInput = header.querySelector('input[type="text"]')
+  const nativeButton = header.querySelector('button[aria-expanded]')
+  let focusCount = 0
+  nativeInput.addEventListener('focus', () => { focusCount++ })
+  try {
+    await act(async () => {
+      nativeInput.setAttribute('tabindex', '0')
+      nativeButton.setAttribute('aria-expanded', 'true')
+    })
+    await flush(80)
+    assert.equal(document.activeElement, nativeInput)
+    assert.equal(focusCount, 1)
+    assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false)
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+
+    const other = document.createElement('input')
+    other.type = 'text'
+    document.body.appendChild(other)
+    other.focus()
+    assert.equal(document.activeElement, other)
+    const outsideNoise = document.createElement('div')
+    outsideNoise.textContent = 'unrelated update'
+    document.body.appendChild(outsideNoise)
+    slot.parentElement.appendChild(document.createElement('div'))
+    header.appendChild(document.createElement('span'))
+    await flush(100)
+    assert.equal(document.activeElement, other, 'a newer focus and unrelated DOM updates must never pull focus back')
+    assert.equal(focusCount, 1)
+
+    await act(async () => {
+      nativeInput.setAttribute('tabindex', '-1')
+      nativeButton.setAttribute('aria-expanded', 'false')
+    })
+    await flush(60)
+    assert.equal(c.stores.runtime.getSnapshot().fallbackNative, false)
+    assert.ok(document.querySelector('.dsh-sc-sidebar'))
+    other.blur()
+    outsideNoise.remove()
+
+    await act(async () => {
+      nativeInput.setAttribute('tabindex', '0')
+      nativeButton.setAttribute('aria-expanded', 'true')
+    })
+    await flush(80)
+    assert.equal(document.activeElement, nativeInput, 'the next closed-to-open transition refocuses once')
+    assert.equal(focusCount, 2)
+
+    const replacement = document.createElement('header')
+    replacement.setAttribute('data-sidebar-workspace-header', '')
+    replacement.innerHTML = '<button type="button" aria-label="Search" aria-expanded="true">search</button><input type="text" tabindex="0" aria-label="Native search">'
+    const replacementInput = replacement.querySelector('input')
+    let replacementFocusCount = 0
+    replacementInput.addEventListener('focus', () => { replacementFocusCount++ })
+    await act(async () => { header.replaceWith(replacement) })
+    await flush(80)
+    assert.equal(document.activeElement, replacementInput, 'a remounted header inside the slot is observed again')
+    assert.equal(replacementFocusCount, 1)
+    assert.equal(slot.hasAttribute('data-dsh-session-control-hidden'), false)
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null)
+
+    const other2 = document.createElement('input')
+    other2.type = 'text'
+    document.body.appendChild(other2)
+    other2.focus()
+    replacement.appendChild(document.createElement('span'))
+    replacementInput.setAttribute('tabindex', '0')
+    await flush(100)
+    assert.equal(document.activeElement, other2)
+    assert.equal(replacementFocusCount, 1)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('workspace new-session buttons require native session/create permission before showing and executing', async () => {
+  setupDom({ header: false })
+  let allowed = false
+  const c = createHarness({ sessionCreateAllowed: () => allowed })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-group-new'), null, 'denied workspaces do not show a new-session button')
+    allowed = true
+    await act(async () => { c.stores.view.set({ ...c.stores.view.getSnapshot(), filter: 'all' }) })
+    const create = document.querySelector('.dsh-sc-group-new')
+    assert.ok(create)
+    await act(async () => { click(create) })
+    assert.deepEqual(c.calls.start, ['w1'])
+    allowed = false
+    await act(async () => { click(create) })
+    assert.deepEqual(c.calls.start, ['w1'], 'a stale button cannot start a session after permission is revoked')
+  } finally {
+    await unmount(root)
+  }
+})

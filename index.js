@@ -1,0 +1,59 @@
+import z from '@deepseek-ai/schemastery'
+
+/**
+ * Every field is volatile: the browser settings page writes through the
+ * native config form, and the client reads the accepted value live. No field
+ * needs a plugin restart.
+ */
+const bool = (defaultValue, description) => z.boolean()
+  .default(defaultValue)
+  .description(description)
+  .volatile()
+const text = (defaultValue, description) => z.string()
+  .default(defaultValue)
+  .description(description)
+  .volatile()
+
+export const Config = z.object({
+  enabled: bool(true, 'Show the Session Control sidebar and dock instead of the native workspace browser.'),
+  compact: bool(false, 'Use tighter rows and smaller type in the daily sidebar and dock.'),
+  animations: bool(true, 'Allow interface transitions and motion in Session Control surfaces.'),
+
+  showFilters: bool(true, 'Show the status filter bar above the session list.'),
+  showCounts: bool(true, 'Show status counts beside filters and in the dock.'),
+  showViewSwitch: bool(true, 'Offer grouped-by-workspace and flat session views in the More menu.'),
+  showSortMenu: bool(true, 'Offer last-updated and created-time sorting in the More menu.'),
+  locateCurrentSession: bool(true, 'Show the locate-current-session button in the workspace toolbar.'),
+  locateSwitchWorkspace: bool(true, 'Allow locating the current session to switch to its workspace when it is not currently shown.'),
+  locateExpandCollapsed: bool(true, 'Allow locating the current session to expand collapsed groups, the workspace list, or the pinned area.'),
+  showWorkspaceName: bool(true, 'Show the workspace name on session rows and dock rows.'),
+  showUpdatedAt: bool(true, 'Show the last-updated time on session rows.'),
+  completionUnread: bool(true, 'Keep completed-but-unread sessions visible as reminders.'),
+
+  pinSessions: bool(true, 'Enable session pinning. Disabling hides pin UI while keeping existing pin records.'),
+  pinMode: text('global', 'Default pin scope for a new pin action: global, workspace, or auto (recommended from the current view). It only sets the initial choice and never restricts manual scope selection.'),
+  pinShowWorkspace: bool(true, 'Show the owning workspace name on pinned session rows beside the updated time.'),
+  pinDragSort: bool(true, 'Allow dragging pinned sessions to change pin order independently of ordinary sorting.'),
+  pinPersistCollapsed: bool(true, 'Remember whether the global pinned area is collapsed across reloads.'),
+  pinHideDuplicates: bool(true, 'Hide globally pinned sessions from ordinary lists by default so they are not repeated.'),
+  pinMaxHeight: text('auto', 'Maximum height of the global pinned area: auto, 120, 180, or 260 (pixels).'),
+  pinWorkspaces: bool(true, 'Enable global workspace pinning across the sidebar.'),
+
+  collapseWorkspaces: bool(true, 'Enable collapsing the whole workspace list under a Workspaces header.'),
+  collapseIndividualWorkspaces: bool(true, 'Allow collapsing each workspace or folder group independently.'),
+  collapseFunctions: bool(true, 'Enable collapsing the native global navigation panel list.'),
+  collapsePlugins: bool(true, 'Enable collapsing the native plugin action area. Third-party plugin components stay mounted.'),
+  collapsePinned: bool(true, 'Enable independently collapsing the pinned sessions region.'),
+  collapseDock: bool(true, 'Enable independently collapsing the in-progress session dock.'),
+  rememberCollapsed: bool(true, 'Automatically save region and per-workspace collapse state and restore it across reloads and restarts.'),
+
+  dockEnabled: bool(true, 'Show the in-progress session dock above the sidebar footer.'),
+  dockCounts: bool(true, 'Show running, pending, and unread counts in the dock header.'),
+  dockPersistCollapsed: bool(true, 'Remember whether the dock is collapsed across reloads.'),
+
+  stopSession: bool(true, 'Offer Stop session in the session context menu. Stopping a session stops its main task and all of its subagents.'),
+  confirmStop: bool(true, 'Ask for confirmation before any stop action.'),
+  hideUnavailableStop: bool(true, 'Hide stop actions that are unavailable in the current run state.'),
+})
+
+export function apply() {}
