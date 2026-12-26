@@ -437,6 +437,12 @@ test('CSS keeps touch actions visible, hidden actions inert, and compact numbers
   assert.ok(visualCSS.includes('.dsh-sc-time-head.has-toggle { padding-left: 7px; cursor: pointer; }'))
   assert.ok(visualCSS.includes('.dsh-sc-row.is-compact-row') && visualCSS.includes('min-height: 34px;'), 'time-grouped rows get the compact single-line height')
   assert.ok(visualCSS.includes('.dsh-sc-row-ws-inline, .dsh-sc-row-folder-inline'))
+  assert.ok(visualCSS.includes('--dsh-sc-row-surface: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 46%, transparent);'))
+  assert.ok(visualCSS.includes('background-color: var(--dsh-sc-row-surface);'), 'resting rows stay legible over custom wallpapers through a translucent theme surface')
+  assert.ok(visualCSS.includes('.dsh-sc-portal-root, .dsh-sc-dock-root {') && visualCSS.includes('color-mix(in srgb, var(--dsw-alias-bg-layer-1) 78%, transparent)'), 'plugin surfaces calm the wallpaper using a host layer token')
+  assert.ok(visualCSS.includes('--dsh-sc-row-outline: color-mix(in srgb, var(--dsw-alias-border-l1) 28%, transparent);'))
+  assert.ok(visualCSS.includes('.dsh-sc-pinned-section .dsh-sc-row, .dsh-sc-pinned-item .dsh-sc-row {'))
+  assert.ok(visualCSS.includes('linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, var(--dsw-alias-bg-layer-1))'))
 })
 
 test('session row markup places title alone, state on the right of the meta line, and actions outside the open control', () => {

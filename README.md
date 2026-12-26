@@ -14,6 +14,8 @@ The plugin targets DSH `0.3.x` (verified against `0.3.0-rc.3`). It is a normal D
 
 These screenshots were rendered from isolated, generated demo data — `demo-storefront`, `sample-docs`, and `example-api` workspaces with synthetic session titles and a neutral demo backdrop. They compare the default All views (time groups nested per workspace), Recent view, and single-workspace view: 13 px semibold time headings with light trailing rules, compact single-line rows, workspace context kept only inline in Recent, and exact times available on hover. No real session history, workspace names, account information, or personal theme images are included.
 
+The plugin itself now carries the surface polish seen in these renders: the session region and dock share a translucent `--dsw-alias-bg-layer-1` scrim that calms busy custom wallpapers without removing them; resting rows use a subtle frosted layer surface with a hairline `--dsw-alias-border-l1` outline; pinned rows get a soft `--dsw-alias-state-business-primary` tint; the Workspaces/Recent switch uses a theme-accent gradient with inner highlights; the dock is elevated with a soft shadow; and scrollbars use theme-derived neutral thumbs. All colors come from host tokens or neutral alpha, so light, dark, and custom themes stay compatible.
+
 ## What it does
 
 ### Daily sidebar
