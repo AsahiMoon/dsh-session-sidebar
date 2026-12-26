@@ -107,14 +107,65 @@ const t = (key, vars) => core.translate(key, vars)
 const noop = () => {}
 const NOW = 1_800_000_000_000
 
-function fakeForm(value = core.DEFAULTS) {
-  const snapshot = { status: 'ready', value, writable: true, revision: 1, base: {}, user: {} }
+function fakeForm(value = core.DEFAULTS, user = {}) {
+  const snapshot = { status: 'ready', value, writable: true, revision: 1, base: {}, user }
   return {
     getSnapshot: () => snapshot,
     subscribe: () => () => {},
     set: async () => true,
     unset: async () => true,
     mutate: async () => true,
+  }
+}
+
+function statefulForm(initial = core.DEFAULTS) {
+  let snapshot = {
+    status: 'ready', value: { ...core.DEFAULTS, ...initial }, writable: true,
+    revision: 1, base: {}, user: { ...initial },
+  }
+  const listeners = new Set()
+  const emit = () => { for (const listener of [...listeners]) listener() }
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
+    async set(field, value) {
+      snapshot = {
+        ...snapshot,
+        value: { ...snapshot.value, [field]: value },
+        user: { ...snapshot.user, [field]: value },
+        revision: snapshot.revision + 1,
+      }
+      emit()
+      return true
+    },
+    async unset(field) {
+      const value = { ...snapshot.value }
+      const user = { ...snapshot.user }
+      delete value[field]
+      delete user[field]
+      snapshot = { ...snapshot, value, user, revision: snapshot.revision + 1 }
+      emit()
+      return true
+    },
+    async mutate(ops) {
+      const value = { ...snapshot.value }
+      const user = { ...snapshot.user }
+      for (const op of ops) {
+        const field = op.path?.[0]
+        if (!field) continue
+        if (op.op === 'unset') {
+          delete value[field]
+          delete user[field]
+        }
+        else if (op.op === 'set') {
+          value[field] = op.value
+          user[field] = op.value
+        }
+      }
+      snapshot = { ...snapshot, value, user, revision: snapshot.revision + 1 }
+      emit()
+      return true
+    },
   }
 }
 
@@ -130,6 +181,12 @@ function input(element, value) {
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
   setter.call(element, value)
   element.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  element.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+}
+
+function selectValue(element, value) {
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
+  setter.call(element, value)
   element.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
 }
 
@@ -255,13 +312,16 @@ function createHarness(options = {}) {
   }))
   const form = options.form || fakeForm(config)
   const stopController = { request: noop, confirm: async () => {}, cancel: noop }
-  const element = React.createElement(core.EnabledRuntime, {
-    config, form, locale: null, services, stores, stopController, wide: options.wide !== false,
+  const runtimeProps = {
+    form, locale: null, services, stores, stopController, wide: options.wide !== false,
     useSessions: selector => selector(list),
     useSessionStatus: selector => selector(statuses),
     useWorkspaces: selector => selector(workspaces),
     useContextMenu,
-  })
+  }
+  const element = options.liveConfig
+    ? React.createElement(core.SessionControlRuntime, runtimeProps)
+    : React.createElement(core.EnabledRuntime, { ...runtimeProps, config })
   return {
     config, form, stores, services, calls, element, workspaces, contextTargets,
     setList(next) { list = next },
@@ -362,10 +422,11 @@ test('CSS keeps touch actions visible, hidden actions inert, and compact numbers
   assert.ok(visualCSS.includes('.dsh-sc-num.has-compact > .dsh-sc-num-full { display: none; }'))
   assert.ok(visualCSS.includes('.dsh-sc-row-state.has-short > .dsh-sc-row-state-full { display: none; }'))
   assert.ok(visualCSS.includes('.dsh-sc-dock {') && visualCSS.includes('container-type: inline-size;'))
-  const timeHead = visualCSS.match(/\.dsh-sc-time-head\s*\{([^}]*)\}/)
-  assert.ok(timeHead, 'time group headings have their own compact style')
-  assert.ok(timeHead[1].includes('padding: 0 7px;') && timeHead[1].includes('gap: 3px;'), 'time titles align with the row title column')
-  assert.ok(timeHead[1].includes('background: transparent;') && timeHead[1].includes('border: 0;'), 'time headings add no heavy panel or border')
+  const timeHeadMatch = visualCSS.match(/\n\.dsh-sc-time-head \{([^}]*)\}/)
+  assert.ok(timeHeadMatch, 'time group headings have their own compact style')
+  const timeHead = timeHeadMatch[1]
+  assert.ok(timeHead.includes('padding: 0 7px;') && timeHead.includes('gap: 3px;'), 'time titles align with the row title column')
+  assert.ok(timeHead.includes('background: transparent;') && timeHead.includes('border: 0;'), 'time headings add no heavy panel or border')
 })
 
 test('session row markup places title alone, state on the right of the meta line, and actions outside the open control', () => {
@@ -1533,13 +1594,20 @@ test('More opens the localized session sidebar settings dialog through the host 
     assert.equal(c.stores.dialog.getSnapshot().settings, true)
     const modal = document.querySelector('[data-modal="会话侧栏设置"]')
     assert.ok(modal)
-    assert.ok(modal.textContent.includes('基础设置'))
-    assert.ok(modal.textContent.includes('恢复默认设置'))
+    assert.ok(modal.textContent.includes('会话列表'))
+    assert.ok(modal.textContent.includes('时间分组'))
+    assert.ok(modal.textContent.includes('会话时间'))
     assert.ok(modal.querySelector('[data-dsh-sc-settings-modal] [role="switch"]'), 'reuses the existing settings component and form')
     const modeRow = modal.querySelector('[data-dsh-sc-sidebar-mode]')
     assert.ok(modeRow, 'the modal includes the sidebar mode control')
     assert.equal(modeRow.getAttribute('data-dsh-sc-sidebar-mode'), 'enhanced')
     assert.equal(modeRow.querySelector('button').textContent, '切换到原生侧栏')
+    const categoryTabs = modal.querySelector('[data-segmented="设置分类"]')
+    assert.ok(categoryTabs)
+    const advancedTab = Array.from(categoryTabs.querySelectorAll('button')).find(button => button.textContent === '高级')
+    assert.ok(advancedTab)
+    await act(async () => { click(advancedTab) })
+    assert.ok(modal.textContent.includes('恢复默认设置'))
     const close = Array.from(modal.querySelectorAll('button')).find(button => button.textContent === '关闭')
     assert.ok(close)
     await act(async () => { click(close) })
@@ -1566,16 +1634,16 @@ test('native settings page exposes the sidebar mode control and updates the shar
   })
   try {
     let row = container.querySelector('[data-dsh-sc-sidebar-mode]')
-    assert.ok(row, 'settings.section renders the sidebar mode row')
-    assert.equal(row.getAttribute('data-dsh-sc-sidebar-mode'), 'enhanced')
-    assert.ok(row.textContent.includes('当前使用增强会话侧栏'))
-    assert.equal(row.querySelector('button').textContent, '切换到原生侧栏')
+assert.ok(row, 'settings.section renders the sidebar mode row')
+assert.equal(row.getAttribute('data-dsh-sc-sidebar-mode'), 'enhanced')
+assert.ok(row.getAttribute('title').includes('当前使用增强会话侧栏'))
+assert.equal(row.querySelector('button').textContent, '切换到原生侧栏')
     await act(async () => { click(row.querySelector('button')) })
     assert.equal(c.stores.view.getSnapshot().sidebarMode, 'native')
     assert.deepEqual(changes, ['native'])
-    row = container.querySelector('[data-dsh-sc-sidebar-mode]')
-    assert.equal(row.getAttribute('data-dsh-sc-sidebar-mode'), 'native')
-    assert.ok(row.textContent.includes('当前使用 DSH 原生工作区浏览器'))
+row = container.querySelector('[data-dsh-sc-sidebar-mode]')
+assert.equal(row.getAttribute('data-dsh-sc-sidebar-mode'), 'native')
+assert.ok(row.getAttribute('title').includes('当前使用 DSH 原生工作区浏览器'))
     assert.equal(row.querySelector('button').textContent, '恢复增强侧栏')
     await act(async () => { click(row.querySelector('button')) })
     assert.equal(c.stores.view.getSnapshot().sidebarMode, 'enhanced')
@@ -2406,5 +2474,445 @@ test('status-only background updates keep time group membership and row order st
     assert.deepEqual(snapshot(), before, 'background status changes do not reorder rows or time buckets')
   } finally {
     await unmount(root)
+  }
+})
+
+test('All views nests compact time groups inside each workspace while project pins stay on top', async () => {
+  setupDom({ header: false })
+  const c = timeGroupHarness({ config: { timeGroupsMode: 'all' }, view: { viewMode: 'grouped', workspaceId: null } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    const sections = Array.from(document.querySelectorAll('.dsh-sc-section')).filter(section => section.querySelector('.dsh-sc-group-head'))
+    assert.equal(sections.length, 2)
+    assert.equal(document.querySelectorAll('[data-dsh-sc-workspace-time-groups]').length, 2)
+    assert.equal(document.querySelectorAll('.dsh-sc-time-groups.is-nested').length, 2)
+    const w1 = sections.find(section => section.querySelector('.dsh-sc-group-head').textContent.includes('One'))
+    const w2 = sections.find(section => section.querySelector('.dsh-sc-group-head').textContent.includes('Two'))
+    const w1Groups = Array.from(w1.querySelectorAll('.dsh-sc-time-group')).map(group => [
+      group.getAttribute('data-dsh-sc-time-group'),
+      Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')),
+    ])
+    assert.deepEqual(w1Groups, [
+      ['today', ['wt']],
+      ['yesterday', ['wy']],
+      ['week', ['ww']],
+      ['month', ['wm']],
+      ['earlier', ['we']],
+    ])
+    const w2Groups = Array.from(w2.querySelectorAll('.dsh-sc-time-group')).map(group => [
+      group.getAttribute('data-dsh-sc-time-group'),
+      Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')),
+    ])
+    assert.deepEqual(w2Groups, [['yesterday', ['gy']], ['earlier', ['g2']]])
+    const pinned = w1.querySelector('[data-dsh-sc-workspace-time-groups] > [data-dsh-sc-time-pinned="workspace"]')
+    assert.ok(pinned && pinned.querySelector('.dsh-sc-row[data-session-id="wp"]'))
+    assert.equal(w1.querySelector('.dsh-sc-time-group [data-session-id="wp"]'), null)
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
+    assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="gt"]'), null)
+    assert.equal(pinned.querySelector('.dsh-sc-row[data-session-id="wp"]').hasAttribute('data-dsh-sc-time-hidden'), false)
+    const wt = w1.querySelector('.dsh-sc-time-group [data-session-id="wt"]')
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), true)
+    assert.ok(wt.getAttribute('title').includes('更新时间：2026-06-17 09:00:00'))
+    assert.ok(w1.querySelector('.dsh-sc-time-groups.is-nested .dsh-sc-time-head'))
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  const recentOnly = timeGroupHarness({
+    config: { timeGroupsMode: 'recent' },
+    view: { viewMode: 'grouped', workspaceId: null },
+  })
+  const host2 = document.getElementById('native-parent').nextElementSibling
+  const root2 = await mountAtFixedNow(recentOnly.element, host2)
+  try {
+    assert.equal(document.querySelector('[data-dsh-sc-workspace-time-groups]'), null)
+    assert.equal(document.querySelector('.dsh-sc-time-group'), null)
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="wt"] .dsh-sc-row-meta').textContent.includes('3 小时前'))
+  } finally {
+    await unmount(root2)
+  }
+})
+
+test('Locate opens a nested time group inside All views along with its workspace group', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(timeGroupFixture(), 'wm')
+  const c = timeGroupHarness({
+    fixture,
+    config: { timeGroupsMode: 'all', animations: false },
+    view: {
+      viewMode: 'grouped',
+      workspaceId: null,
+      collapsed: { 'workspace:w1': true, 'time-group:month': true, 'time-group:week': true },
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const view = c.stores.view.getSnapshot()
+    assert.equal(view.workspaceId, null)
+    assert.equal(view.collapsed['workspace:w1'], undefined)
+    assert.equal(view.collapsed['time-group:month'], undefined)
+    assert.equal(view.collapsed['time-group:week'], true)
+    const target = document.querySelector('.dsh-sc-section .dsh-sc-time-group[data-dsh-sc-time-group="month"] .dsh-sc-row[data-session-id="wm"]')
+    assert.ok(target)
+    assert.ok(target.classList.contains('is-located'))
+    assert.ok(target.classList.contains('is-current'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('Session time dropdown modes control rows, pins, dock rows, and tooltips independently of grouping', async () => {
+  setupDom({ header: false })
+  let c = timeGroupHarness({ config: { timeGroupsMode: 'recent-single', sessionTimeDisplay: 'always' } })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), false)
+    assert.ok(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'))
+    assert.equal(wt.getAttribute('title'), null)
+    const wp = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
+    assert.equal(wp.hasAttribute('data-dsh-sc-time-hidden'), false)
+    const gt = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
+    assert.ok(gt.querySelector('.dsh-sc-row-meta').textContent.includes('2 小时前'))
+    const dockWt = document.querySelector('.dsh-sc-dock-row[data-session-id="wt"]')
+    assert.ok(dockWt)
+    assert.equal(dockWt.getAttribute('data-dsh-sc-time-display'), 'show')
+    assert.ok(dockWt.querySelector('.dsh-sc-dock-row-meta').textContent.includes('3 小时前'))
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { timeGroupsMode: 'recent-single', sessionTimeDisplay: 'never' } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), true)
+    assert.equal(wt.getAttribute('title'), null)
+    assert.equal(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'), false)
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]').hasAttribute('data-dsh-sc-time-hidden'), true)
+    const gt = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
+    assert.equal(gt.hasAttribute('data-dsh-sc-time-hidden'), true)
+    assert.equal(gt.getAttribute('title'), null)
+    assert.equal(gt.querySelector('.dsh-sc-row-meta').textContent.includes('2 小时前'), false)
+    const dockWt = document.querySelector('.dsh-sc-dock-row[data-session-id="wt"]')
+    assert.equal(dockWt.getAttribute('data-dsh-sc-time-display'), 'never')
+    assert.equal(dockWt.getAttribute('title'), null)
+    assert.equal(dockWt.querySelector('.dsh-sc-dock-row-meta').textContent.includes('3 小时前'), false)
+    assert.ok(document.querySelector('.dsh-sc-time-group'), 'time groups themselves stay visible')
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { timeGroupsMode: 'off', sessionTimeDisplay: 'hover' } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-time-group'), null, 'hover works even with time grouping off')
+    const wt = document.querySelector('.dsh-sc-row[data-session-id="wt"]')
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), true)
+    assert.equal(wt.getAttribute('title'), '更新时间：2026-06-17 09:00:00')
+    assert.equal(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'), false)
+    const wp = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
+    assert.equal(wp.getAttribute('title'), '更新时间：2026-05-01 12:00:00')
+    const gt = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
+    assert.equal(gt.getAttribute('title'), '更新时间：2026-06-17 10:00:00')
+    const dockWt = document.querySelector('.dsh-sc-dock-row[data-session-id="wt"]')
+    assert.equal(dockWt.getAttribute('data-dsh-sc-time-display'), 'hover')
+    assert.equal(dockWt.getAttribute('title'), '更新时间：2026-06-17 09:00:00')
+    assert.equal(dockWt.querySelector('.dsh-sc-dock-row-meta').textContent.includes('3 小时前'), false)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { timeGroupsMode: 'off', sessionTimeDisplay: 'smart' } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-row[data-session-id="wt"]')
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), false)
+    assert.ok(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('sessionSearch off hides the search toggle and clears search, while native layout stays intact', async () => {
+  setupDom({ header: false })
+  const c = timeGroupHarness({ config: { sessionSearch: false } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-search-toggle'), null)
+    assert.equal(document.querySelector('.dsh-sc-search-row'), null)
+    assert.ok(document.querySelector('.dsh-sc-search-glyph') === null || !document.querySelector('.dsh-sc-topbar-actions .dsh-sc-search-glyph'))
+    assert.ok(document.querySelector('.dsh-sc-sidebar'))
+    assert.ok(document.querySelector('.dsh-sc-locate-btn'))
+    assert.ok(document.querySelector('button[aria-label^="更多操作"]'))
+    assert.equal(document.querySelector('[data-dsh-sc-settings-master]'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('rememberScroll off stops restoring per-scope positions while stableOrder controls timestamp reorder stability', async () => {
+  setupDom({ header: false })
+  const fixture = singleWorkspaceFixture()
+  const c = createHarness({
+    ...fixture,
+    config: { rememberScroll: false, animations: false },
+    view: { viewMode: 'grouped', workspaceId: 'w1', pinScopes: { b: 'workspace', c: 'global' }, pinnedOrder: ['b', 'c'] },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const sidebar = () => document.querySelector('.dsh-sc-sidebar')
+  const scrollTo = value => {
+    sidebar().scrollTop = value
+    sidebar().dispatchEvent(new dom.window.Event('scroll'))
+  }
+  const openWorkspace = async id => {
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector(`[data-menu-item="${id}"]`)) })
+  }
+  try {
+    await act(async () => { scrollTo(80) })
+    await openWorkspace('ws:w2')
+    assert.equal(sidebar().scrollTop, 0)
+    await act(async () => { scrollTo(20) })
+    await openWorkspace('ws:w1')
+    assert.equal(sidebar().scrollTop, 0, 'rememberScroll off does not restore the previous w1 position')
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  const stable = createHarness({ config: { stableOrder: true, animations: false }, viewMode: 'flat', workspaceId: null })
+  const host2 = document.getElementById('native-parent').nextElementSibling
+  const root2 = await mountAtFixedNow(stable.element, host2)
+  const ids = () => Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id'))
+  try {
+    assert.deepEqual(ids(), ['a', 'b', 'c', 'd'])
+    const list = stable.getList()
+    stable.setList({
+      ...list,
+      byId: {
+        ...list.byId,
+        d: { ...list.byId.d, updatedAt: NOW + 10_000 },
+        b: { ...list.byId.b, updatedAt: NOW - 500_000 },
+      },
+    })
+    await act(async () => { stable.stores.toast.set({ message: '', tone: 'info', seq: 1 }) })
+    await flush(10)
+    assert.deepEqual(ids(), ['a', 'b', 'c', 'd'], 'stable order prevents existing rows from jumping when timestamps change')
+  } finally {
+    await unmount(root2)
+  }
+
+  setupDom({ header: false })
+  const natural = createHarness({ config: { stableOrder: false, animations: false }, viewMode: 'flat', workspaceId: null })
+  const host3 = document.getElementById('native-parent').nextElementSibling
+  const root3 = await mountAtFixedNow(natural.element, host3)
+  try {
+    const list = natural.getList()
+    natural.setList({
+      ...list,
+      byId: {
+        ...list.byId,
+        d: { ...list.byId.d, updatedAt: NOW + 10_000 },
+        b: { ...list.byId.b, updatedAt: NOW - 500_000 },
+      },
+    })
+    await act(async () => { natural.stores.toast.set({ message: '', tone: 'info', seq: 1 }) })
+    await flush(10)
+    assert.deepEqual(
+      Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      ['d', 'a', 'c', 'b'],
+      'stableOrder off keeps live timestamp sorting',
+    )
+  } finally {
+    await unmount(root3)
+  }
+})
+
+test('settings tabs update grouping/time-display controls live, hide children with parents, and restore after reset', async () => {
+  setupDom({ header: false })
+  const form = statefulForm()
+  const view = core.createStore(null, { sidebarMode: 'enhanced' })
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  await act(async () => {
+    root.render(React.createElement(core.SettingsPage, { form, locale: null, stores: { view } }))
+  })
+  const changeSelect = async (key, value) => {
+    const select = document.querySelector(`[data-dsh-sc-setting="${key}"] select`)
+    assert.ok(select, `select for ${key}`)
+    await act(async () => { selectValue(select, value); await Promise.resolve() })
+    await flush(0)
+  }
+  const toggleSwitch = async key => {
+    const row = document.querySelector(`[data-dsh-sc-setting="${key}"]`)
+    assert.ok(row, `switch row for ${key}`)
+    await act(async () => { click(row.querySelector('[role="switch"]')); await Promise.resolve() })
+    await flush(0)
+  }
+  const openCategory = async label => {
+    const tabs = document.querySelector('[data-segmented="设置分类"]')
+    const tab = Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === label)
+    assert.ok(tab, `category ${label}`)
+    await act(async () => { click(tab) })
+    await flush(0)
+  }
+  try {
+    assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'list')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'recent-single')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]'))
+
+    await toggleSwitch('timeGroupsCollapsible')
+    assert.equal(form.getSnapshot().user.timeGroupsCollapsible, false)
+    await changeSelect('timeGroupsMode', 'off')
+    assert.equal(form.getSnapshot().user.timeGroupsMode, 'off')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]'), null)
+    await changeSelect('timeGroupsMode', 'all')
+    assert.equal(form.getSnapshot().user.timeGroupsMode, 'all')
+    const collapsibleAgain = document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]')
+    assert.ok(collapsibleAgain, 'child returns when grouping is re-enabled')
+    assert.equal(collapsibleAgain.querySelector('[role="switch"]').getAttribute('aria-checked'), 'false', 'hidden child preference is preserved')
+    await changeSelect('sessionTimeDisplay', 'hover')
+    assert.equal(form.getSnapshot().user.sessionTimeDisplay, 'hover')
+    assert.equal(form.getSnapshot().user.timeGroupsMode, 'all', 'time display changes independently of grouping')
+
+    await openCategory('置顶')
+    assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'pins')
+    await changeSelect('pinMode', 'workspace')
+    await toggleSwitch('pinSessions')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="pinMode"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-setting="pinDragSort"]'), null)
+    await toggleSwitch('pinSessions')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="pinMode"] select').value, 'workspace', 'pin preference restored after parent toggle')
+
+    await openCategory('快捷操作')
+    await toggleSwitch('locateCurrentSession')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="locateSwitchWorkspace"]'), null)
+    await toggleSwitch('locateCurrentSession')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="locateSwitchWorkspace"]'))
+    await toggleSwitch('stopSession')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="confirmStop"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-setting="hideUnavailableStop"]'), null)
+    await toggleSwitch('stopSession')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="confirmStop"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-setting="hideUnavailableStop"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-setting="sessionSearch"]'))
+
+    await openCategory('高级')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="stableOrder"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-setting="rememberScroll"]'))
+    await toggleSwitch('dockEnabled')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="dockCounts"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-setting="dockPersistCollapsed"]'), null)
+    await toggleSwitch('dockEnabled')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="dockCounts"]'))
+    const reset = document.querySelector('[data-dsh-sc-setting="reset"] button')
+    assert.ok(reset)
+    await act(async () => { click(reset); await Promise.resolve() })
+    await flush(0)
+    assert.equal(Object.keys(form.getSnapshot().user).length, 0, 'reset clears every override including hidden legacy fields')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="reset"]'))
+    assert.ok(document.querySelector('[role="status"]').textContent.includes('已恢复默认设置'))
+    assert.equal(view.getSnapshot().sidebarMode, 'enhanced', 'reset does not switch sidebar mode')
+    await openCategory('会话列表')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'recent-single')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'true')
+  } finally {
+    await unmount(root)
+    container.remove()
+  }
+})
+
+test('SessionControlRuntime applies grouping, session-time, and search changes from the shared form immediately', async () => {
+  setupDom({ header: false })
+  const form = statefulForm()
+  const c = createHarness({ ...timeGroupFixture(), form, liveConfig: true })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    await act(async () => {
+      c.stores.view.set({ ...c.stores.view.getSnapshot(), viewMode: 'grouped', workspaceId: null })
+    })
+    assert.equal(document.querySelector('.dsh-sc-time-group'), null, 'default recent-single does not group the All workspaces project view')
+    await act(async () => { form.set('timeGroupsMode', 'all'); await Promise.resolve() })
+    await flush(10)
+    assert.ok(document.querySelector('[data-dsh-sc-workspace-time-groups] .dsh-sc-time-group'), 'switching to All views takes effect without remount')
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), true, 'default smart hides repeated time inside the new groups')
+    await act(async () => { form.set('sessionTimeDisplay', 'always'); await Promise.resolve() })
+    await flush(10)
+    assert.ok(document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"] .dsh-sc-row-meta').textContent.includes('3 小时前'))
+    await act(async () => { form.set('sessionTimeDisplay', 'hover'); await Promise.resolve() })
+    await flush(10)
+    const hoverRow = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.equal(hoverRow.hasAttribute('data-dsh-sc-time-hidden'), true)
+    assert.equal(hoverRow.getAttribute('title'), '更新时间：2026-06-17 09:00:00')
+    await act(async () => { form.set('sessionTimeDisplay', 'never'); await Promise.resolve() })
+    await flush(10)
+    assert.equal(document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]').getAttribute('title'), null)
+    assert.ok(document.querySelector('.dsh-sc-search-toggle'))
+    await act(async () => { form.set('sessionSearch', false); await Promise.resolve() })
+    await flush(10)
+    assert.equal(document.querySelector('.dsh-sc-search-toggle'), null)
+    assert.equal(document.querySelector('.dsh-sc-search-row'), null)
+    await act(async () => { form.set('sessionSearch', true); await Promise.resolve() })
+    await flush(10)
+    assert.ok(document.querySelector('.dsh-sc-search-toggle'))
+    await act(async () => { form.set('timeGroupsMode', 'off'); await Promise.resolve() })
+    await flush(10)
+    assert.equal(document.querySelector('.dsh-sc-time-group'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('legacy stored time switches display as migrated dropdown values and can be upgraded in place', async () => {
+  setupDom({ header: false })
+  const form = statefulForm({
+    timeGroupsRecent: false,
+    timeGroupsSingle: true,
+    showUpdatedAt: false,
+    timeGroupsHideRowTime: true,
+  })
+  const view = core.createStore(null, { sidebarMode: 'enhanced' })
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  await act(async () => {
+    root.render(React.createElement(core.SettingsPage, { form, locale: null, stores: { view } }))
+  })
+  try {
+    const modeSelect = document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select')
+    assert.equal(modeSelect.value, 'single', 'old single-only setting remains effective')
+    assert.ok(Array.from(modeSelect.options).some(option => option.value === 'single' && option.textContent === '仅单独工作区（旧版）'))
+    assert.equal(Array.from(modeSelect.options).filter(option => option.value !== 'single').length, 4)
+    assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'never', 'old hide-time switch migrates to never')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]'))
+    await act(async () => { selectValue(modeSelect, 'all'); await Promise.resolve() })
+    await flush(0)
+    assert.equal(form.getSnapshot().user.timeGroupsMode, 'all', 'new explicit override supersedes legacy booleans')
+    assert.equal(form.getSnapshot().user.timeGroupsRecent, false, 'legacy fields are not destructively rewritten')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
+    assert.equal(Array.from(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').options).some(option => option.value === 'single'), false)
+  } finally {
+    await unmount(root)
+    container.remove()
   }
 })

@@ -82,7 +82,7 @@ test('manifest exposes one native settings section and the expected config field
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
     'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 38)
+  assert.equal(core.CONFIG_FIELDS.length, 43)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -98,6 +98,11 @@ test('manifest exposes one native settings section and the expected config field
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
   }
   for (const key of ['timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsCollapsible', 'timeGroupsHideRowTime']) {
+    assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
+  }
+  assert.equal(core.DEFAULTS.timeGroupsMode, 'recent-single')
+  assert.equal(core.DEFAULTS.sessionTimeDisplay, 'smart')
+  for (const key of ['sessionSearch', 'stableOrder', 'rememberScroll']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
   }
   for (const key of ['collapseWorkspaces', 'collapseIndividualWorkspaces', 'collapseFunctions', 'collapsePlugins', 'collapsePinned', 'collapseDock', 'rememberCollapsed']) {
@@ -838,20 +843,93 @@ test('updated, visited, and created sort bases drive both row order and time buc
   assert.deepEqual(core.TIME_GROUP_BUCKETS, ['today', 'yesterday', 'week', 'month', 'earlier'])
 })
 
-test('time grouping applies only to recent view and single workspace, controlled by config', () => {
+test('time grouping mode covers off, recent, recent-single, single, and all views', () => {
   const defaults = core.normalizeConfig({})
+  assert.equal(defaults.timeGroupsMode, 'recent-single')
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, defaults), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, defaults), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, defaults), false, 'all-workspaces project grouping is unchanged')
+  const all = core.normalizeConfig({ timeGroupsMode: 'all' }, { timeGroupsMode: 'all' })
+  assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, all), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views nests time groups inside project groups')
+  const recent = core.normalizeConfig({ timeGroupsMode: 'recent' }, { timeGroupsMode: 'recent' })
+  assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, recent), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, recent), false)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, recent), false)
+  const single = core.normalizeConfig({ timeGroupsMode: 'single' }, { timeGroupsMode: 'single' })
+  assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, single), false)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, single), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, single), false)
+  const off = core.normalizeConfig({ timeGroupsMode: 'off' }, { timeGroupsMode: 'off' })
+  assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, off), false)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, off), false)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, off), false)
   const disabled = core.normalizeConfig({ timeGroupsRecent: false, timeGroupsSingle: false, timeGroupsCollapsible: false, timeGroupsHideRowTime: false })
   assert.equal(disabled.timeGroupsRecent, false)
   assert.equal(disabled.timeGroupsSingle, false)
   assert.equal(disabled.timeGroupsCollapsible, false)
   assert.equal(disabled.timeGroupsHideRowTime, false)
+  assert.equal(disabled.timeGroupsMode, 'off')
+  assert.equal(disabled.sessionTimeDisplay, 'always')
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, disabled), false)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, disabled), false)
   assert.equal(core.timeGroupCollapseKey('today'), 'time-group:today')
   assert.equal(core.sortLabelKey('visited'), 'more.visited')
   assert.equal(core.sortByForView({ viewMode: 'grouped', workspaceId: 'w1', sortBy: 'updated', workspaceSortBy: { w1: 'visited' } }), 'visited')
   assert.equal(core.sortByForView({ viewMode: 'flat', sortBy: 'created' }), 'created')
+})
+
+test('legacy time-group booleans migrate losslessly until the new dropdown is explicitly set', () => {
+  const derive = legacy => core.normalizeConfig({ ...core.DEFAULTS, timeGroupsRecent: legacy.recent, timeGroupsSingle: legacy.single, timeGroupsMode: core.DEFAULTS.timeGroupsMode })
+  assert.equal(derive({ recent: true, single: true }).timeGroupsMode, 'recent-single')
+  assert.equal(derive({ recent: false, single: false }).timeGroupsMode, 'off')
+  assert.equal(derive({ recent: true, single: false }).timeGroupsMode, 'recent')
+  assert.equal(derive({ recent: false, single: true }).timeGroupsMode, 'single', 'legacy single-only remains supported internally')
+  assert.equal(derive({ recent: false, single: true }).timeGroupsRecent, false, 'legacy values stay inspectable')
+  assert.equal(derive({ recent: false, single: true }).timeGroupsSingle, true)
+  const explicit = core.normalizeConfig({
+    ...core.DEFAULTS,
+    timeGroupsRecent: false,
+    timeGroupsSingle: false,
+    timeGroupsMode: 'all',
+  }, { timeGroupsMode: 'all' })
+  assert.equal(explicit.timeGroupsMode, 'all', 'an explicit new selection wins over old overrides')
+  assert.equal(core.resolvedTimeGroupsMode({ timeGroupsMode: 'all', timeGroupsRecent: false }), 'all')
+  assert.equal(core.resolvedTimeGroupsMode({ timeGroupsRecent: false, timeGroupsSingle: false }), 'off')
+})
+
+test('session time displays merge legacy switches and resolve per row context', () => {
+  assert.deepEqual(core.SESSION_TIME_DISPLAY_MODES, ['smart', 'always', 'never', 'hover'])
+  const smart = core.normalizeConfig({})
+  assert.equal(smart.sessionTimeDisplay, 'smart')
+  assert.equal(core.rowTimeDisplayFor(smart, false), 'show')
+  assert.equal(core.rowTimeDisplayFor(smart, true), 'smart-hidden')
+  const always = core.normalizeConfig({ sessionTimeDisplay: 'always' }, { sessionTimeDisplay: 'always' })
+  assert.equal(core.rowTimeDisplayFor(always, true), 'show', 'always overrides grouping-based hiding')
+  const never = core.normalizeConfig({ sessionTimeDisplay: 'never' }, { sessionTimeDisplay: 'never' })
+  assert.equal(core.rowTimeDisplayFor(never, false), 'never')
+  assert.equal(core.rowTimeDisplayFor(never, true), 'never')
+  const hover = core.normalizeConfig({ sessionTimeDisplay: 'hover' }, { sessionTimeDisplay: 'hover' })
+  assert.equal(core.rowTimeDisplayFor(hover, false), 'hover')
+  assert.equal(core.rowTimeDisplayFor(hover, true), 'hover')
+  assert.equal(core.normalizeConfig({ showUpdatedAt: false }).sessionTimeDisplay, 'never', 'legacy always-hidden migrates to never')
+  assert.equal(core.normalizeConfig({ timeGroupsHideRowTime: false }).sessionTimeDisplay, 'always', 'legacy show-repeated-times migrates to always')
+  assert.equal(core.normalizeConfig({ ...core.DEFAULTS, showUpdatedAt: false, sessionTimeDisplay: 'hover' }, { sessionTimeDisplay: 'hover' }).sessionTimeDisplay, 'hover', 'explicit new display wins over legacy overrides')
+})
+
+test('settings categories cover every config field once with the four requested tabs', () => {
+  assert.deepEqual(core.SETTINGS_CATEGORIES.map(group => group.id), ['list', 'pins', 'quick', 'advanced'])
+  assert.deepEqual(core.SETTINGS_CATEGORIES.map(group => group.titleKey), [
+    'settings.category.list', 'settings.category.pins', 'settings.category.quick', 'settings.category.advanced',
+  ])
+  const publicKeys = core.SETTINGS_CATEGORIES.flatMap(group => group.items.map(item => item.key))
+  assert.equal(new Set(publicKeys).size, publicKeys.length, 'no setting appears twice in the new page structure')
+  assert.ok(publicKeys.includes('sidebarMode'))
+  for (const hidden of ['timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt']) {
+    assert.ok(!publicKeys.includes(hidden), `${hidden} is a legacy field hidden from the redesigned page`)
+  }
+  assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
+  assert.equal(core.CONFIG_FIELDS.length, 43)
+  assert.deepEqual(core.TIME_GROUPS_MODE_OPTIONS, ['off', 'recent', 'recent-single', 'all'])
 })

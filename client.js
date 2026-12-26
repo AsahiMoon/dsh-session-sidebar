@@ -55,10 +55,13 @@ window.__ModuleLoader__.load({
       showCounts: true,
       showViewSwitch: true,
       showSortMenu: true,
+      timeGroupsMode: 'recent-single',
       timeGroupsRecent: true,
       timeGroupsSingle: true,
       timeGroupsCollapsible: true,
+      sessionTimeDisplay: 'smart',
       timeGroupsHideRowTime: true,
+      sessionSearch: true,
       locateCurrentSession: true,
       locateSwitchWorkspace: true,
       locateExpandCollapsed: true,
@@ -86,10 +89,15 @@ window.__ModuleLoader__.load({
       stopSession: true,
       confirmStop: true,
       hideUnavailableStop: true,
+      stableOrder: true,
+      rememberScroll: true,
     })
 
     const PIN_MODES = Object.freeze(['global', 'workspace', 'auto'])
     const PIN_MAX_HEIGHTS = Object.freeze(['auto', '120', '180', '260'])
+    const TIME_GROUPS_MODES = Object.freeze(['off', 'recent', 'recent-single', 'single', 'all'])
+    const TIME_GROUPS_MODE_OPTIONS = Object.freeze(['off', 'recent', 'recent-single', 'all'])
+    const SESSION_TIME_DISPLAY_MODES = Object.freeze(['smart', 'always', 'never', 'hover'])
     const PIN_MAX_HEIGHT_CSS = Object.freeze({
       auto: 'min(32vh, 220px)',
       '120': '120px',
@@ -108,67 +116,96 @@ window.__ModuleLoader__.load({
     const EMPTY_PINNED_IDS = Object.freeze([])
     const UNDO_TOAST_MS = 8000
 
-    const SETTINGS_GROUPS = Object.freeze([
-      {
-        id: 'basic',
-        titleKey: 'group.basic',
-        items: [
-          { key: 'enabled', labelKey: 'setting.enabled', descKey: 'setting.enabledDesc' },
-          { key: 'compact', labelKey: 'setting.compact', descKey: 'setting.compactDesc' },
-          { key: 'animations', labelKey: 'setting.animations', descKey: 'setting.animationsDesc' },
-        ],
-      },
+    const SETTINGS_MASTER_ITEM = Object.freeze({
+      key: 'enabled', labelKey: 'setting.enabled', descKey: 'setting.enabledDesc',
+    })
+
+    const SETTINGS_CATEGORIES = Object.freeze([
       {
         id: 'list',
-        titleKey: 'group.list',
-        items: [
-          { key: 'showFilters', labelKey: 'setting.showFilters', descKey: 'setting.showFiltersDesc' },
-          { key: 'showCounts', labelKey: 'setting.showCounts', descKey: 'setting.showCountsDesc' },
+        titleKey: 'settings.category.list',
+        items: Object.freeze([
+          { key: 'sidebarMode', special: 'sidebarMode', labelKey: 'setting.sidebarMode' },
+          { key: 'compact', labelKey: 'setting.compact', descKey: 'setting.compactDesc' },
           { key: 'showViewSwitch', labelKey: 'setting.showViewSwitch', descKey: 'setting.showViewSwitchDesc' },
           { key: 'showSortMenu', labelKey: 'setting.showSortMenu', descKey: 'setting.showSortMenuDesc' },
-          { key: 'timeGroupsRecent', labelKey: 'setting.timeGroupsRecent', descKey: 'setting.timeGroupsRecentDesc' },
-          { key: 'timeGroupsSingle', labelKey: 'setting.timeGroupsSingle', descKey: 'setting.timeGroupsSingleDesc' },
-          { key: 'timeGroupsCollapsible', labelKey: 'setting.timeGroupsCollapsible', descKey: 'setting.timeGroupsCollapsibleDesc' },
-          { key: 'timeGroupsHideRowTime', labelKey: 'setting.timeGroupsHideRowTime', descKey: 'setting.timeGroupsHideRowTimeDesc' },
           { key: 'showWorkspaceName', labelKey: 'setting.showWorkspaceName', descKey: 'setting.showWorkspaceNameDesc' },
-          { key: 'showUpdatedAt', labelKey: 'setting.showUpdatedAt', descKey: 'setting.showUpdatedAtDesc' },
-          { key: 'completionUnread', labelKey: 'setting.completionUnread', descKey: 'setting.completionUnreadDesc' },
-        ],
-      },
-      {
-        id: 'locate',
-        titleKey: 'group.locate',
-        items: [
-          { key: 'locateCurrentSession', labelKey: 'setting.locateCurrentSession', descKey: 'setting.locateCurrentSessionDesc' },
-          { key: 'locateSwitchWorkspace', labelKey: 'setting.locateSwitchWorkspace', descKey: 'setting.locateSwitchWorkspaceDesc' },
-          { key: 'locateExpandCollapsed', labelKey: 'setting.locateExpandCollapsed', descKey: 'setting.locateExpandCollapsedDesc' },
-        ],
+          { key: 'showFilters', labelKey: 'setting.showFilters', descKey: 'setting.showFiltersDesc' },
+          {
+            key: 'showCounts', labelKey: 'setting.showCounts', descKey: 'setting.showCountsDesc',
+            child: true, visible: config => config.showFilters !== false,
+          },
+          {
+            key: 'timeGroupsMode', type: 'select', labelKey: 'setting.timeGroupsMode', descKey: 'setting.timeGroupsModeDesc',
+            options: [
+              { value: 'off', labelKey: 'setting.timeGroupsModeOff' },
+              { value: 'recent', labelKey: 'setting.timeGroupsModeRecent' },
+              { value: 'recent-single', labelKey: 'setting.timeGroupsModeRecentSingle' },
+              { value: 'all', labelKey: 'setting.timeGroupsModeAll' },
+            ],
+            legacyOption: { value: 'single', labelKey: 'setting.timeGroupsModeLegacySingle' },
+          },
+          {
+            key: 'timeGroupsCollapsible', labelKey: 'setting.timeGroupsCollapsible', descKey: 'setting.timeGroupsCollapsibleDesc',
+            child: true, visible: config => config.timeGroupsMode !== 'off',
+          },
+          {
+            key: 'sessionTimeDisplay', type: 'select', labelKey: 'setting.sessionTimeDisplay', descKey: 'setting.sessionTimeDisplayDesc',
+            options: [
+              { value: 'smart', labelKey: 'setting.sessionTimeSmart' },
+              { value: 'always', labelKey: 'setting.sessionTimeAlways' },
+              { value: 'never', labelKey: 'setting.sessionTimeNever' },
+              { value: 'hover', labelKey: 'setting.sessionTimeHover' },
+            ],
+          },
+          { key: 'collapseWorkspaces', labelKey: 'setting.collapseWorkspaces', descKey: 'setting.collapseWorkspacesDesc' },
+          { key: 'collapseIndividualWorkspaces', labelKey: 'setting.collapseIndividualWorkspaces', descKey: 'setting.collapseIndividualWorkspacesDesc' },
+          { key: 'collapseFunctions', labelKey: 'setting.collapseFunctions', descKey: 'setting.collapseFunctionsDesc' },
+          { key: 'collapsePlugins', labelKey: 'setting.collapsePlugins', descKey: 'setting.collapsePluginsDesc' },
+          {
+            key: 'collapsePinned', labelKey: 'setting.collapsePinned', descKey: 'setting.collapsePinnedDesc',
+            visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'collapseDock', labelKey: 'setting.collapseDock', descKey: 'setting.collapseDockDesc',
+            visible: config => config.dockEnabled !== false,
+          },
+          { key: 'rememberCollapsed', labelKey: 'setting.rememberCollapsed', descKey: 'setting.rememberCollapsedDesc' },
+        ]),
       },
       {
         id: 'pins',
-        titleKey: 'group.pins',
-        items: [
+        titleKey: 'settings.category.pins',
+        items: Object.freeze([
           { key: 'pinSessions', labelKey: 'setting.pinSessions', descKey: 'setting.pinSessionsDesc' },
           {
-            key: 'pinMode',
-            type: 'select',
-            labelKey: 'setting.pinMode',
-            descKey: 'setting.pinModeDesc',
+            key: 'pinMode', type: 'select', labelKey: 'setting.pinMode', descKey: 'setting.pinModeDesc',
+            child: true, visible: config => config.pinSessions !== false,
             options: [
               { value: 'global', labelKey: 'setting.pinModeGlobal' },
               { value: 'workspace', labelKey: 'setting.pinModeWorkspace' },
               { value: 'auto', labelKey: 'setting.pinModeAuto' },
             ],
           },
-          { key: 'pinShowWorkspace', labelKey: 'setting.pinShowWorkspace', descKey: 'setting.pinShowWorkspaceDesc' },
-          { key: 'pinDragSort', labelKey: 'setting.pinDragSort', descKey: 'setting.pinDragSortDesc' },
-          { key: 'pinPersistCollapsed', labelKey: 'setting.pinPersistCollapsed', descKey: 'setting.pinPersistCollapsedDesc' },
-          { key: 'pinHideDuplicates', labelKey: 'setting.pinHideDuplicates', descKey: 'setting.pinHideDuplicatesDesc' },
           {
-            key: 'pinMaxHeight',
-            type: 'select',
-            labelKey: 'setting.pinMaxHeight',
-            descKey: 'setting.pinMaxHeightDesc',
+            key: 'pinWorkspaces', labelKey: 'setting.pinWorkspaces', descKey: 'setting.pinWorkspacesDesc',
+            child: true, visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'pinDragSort', labelKey: 'setting.pinDragSort', descKey: 'setting.pinDragSortDesc',
+            child: true, visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'pinShowWorkspace', labelKey: 'setting.pinShowWorkspace', descKey: 'setting.pinShowWorkspaceDesc',
+            child: true, visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'pinHideDuplicates', labelKey: 'setting.pinHideDuplicates', descKey: 'setting.pinHideDuplicatesDesc',
+            child: true, visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'pinMaxHeight', type: 'select', labelKey: 'setting.pinMaxHeight', descKey: 'setting.pinMaxHeightDesc',
+            child: true, visible: config => config.pinSessions !== false,
             options: [
               { value: 'auto', labelKey: 'setting.pinMaxHeightAuto' },
               { value: '120', labelKey: 'setting.pinMaxHeight120' },
@@ -176,54 +213,82 @@ window.__ModuleLoader__.load({
               { value: '260', labelKey: 'setting.pinMaxHeight260' },
             ],
           },
-          { key: 'pinWorkspaces', labelKey: 'setting.pinWorkspaces', descKey: 'setting.pinWorkspacesDesc' },
-        ],
+          {
+            key: 'pinPersistCollapsed', labelKey: 'setting.pinPersistCollapsed', descKey: 'setting.pinPersistCollapsedDesc',
+            child: true, visible: config => config.pinSessions !== false && config.collapsePinned !== false && config.rememberCollapsed !== false,
+          },
+        ]),
       },
       {
-        id: 'collapse',
-        titleKey: 'group.collapse',
-        items: [
-          { key: 'collapseWorkspaces', labelKey: 'setting.collapseWorkspaces', descKey: 'setting.collapseWorkspacesDesc' },
-          { key: 'collapseIndividualWorkspaces', labelKey: 'setting.collapseIndividualWorkspaces', descKey: 'setting.collapseIndividualWorkspacesDesc' },
-          { key: 'collapseFunctions', labelKey: 'setting.collapseFunctions', descKey: 'setting.collapseFunctionsDesc' },
-          { key: 'collapsePlugins', labelKey: 'setting.collapsePlugins', descKey: 'setting.collapsePluginsDesc' },
-          { key: 'collapsePinned', labelKey: 'setting.collapsePinned', descKey: 'setting.collapsePinnedDesc' },
-          { key: 'collapseDock', labelKey: 'setting.collapseDock', descKey: 'setting.collapseDockDesc' },
-          { key: 'rememberCollapsed', labelKey: 'setting.rememberCollapsed', descKey: 'setting.rememberCollapsedDesc' },
-        ],
-      },
-      {
-        id: 'dock',
-        titleKey: 'group.dock',
-        items: [
-          { key: 'dockEnabled', labelKey: 'setting.dockEnabled', descKey: 'setting.dockEnabledDesc' },
-          { key: 'dockCounts', labelKey: 'setting.dockCounts', descKey: 'setting.dockCountsDesc' },
-          { key: 'dockPersistCollapsed', labelKey: 'setting.dockPersistCollapsed', descKey: 'setting.dockPersistCollapsedDesc' },
-        ],
-      },
-      {
-        id: 'stop',
-        titleKey: 'group.stop',
-        items: [
+        id: 'quick',
+        titleKey: 'settings.category.quick',
+        items: Object.freeze([
+          { key: 'locateCurrentSession', labelKey: 'setting.locateCurrentSession', descKey: 'setting.locateCurrentSessionDesc' },
+          {
+            key: 'locateSwitchWorkspace', labelKey: 'setting.locateSwitchWorkspace', descKey: 'setting.locateSwitchWorkspaceDesc',
+            child: true, visible: config => config.locateCurrentSession !== false,
+          },
+          {
+            key: 'locateExpandCollapsed', labelKey: 'setting.locateExpandCollapsed', descKey: 'setting.locateExpandCollapsedDesc',
+            child: true, visible: config => config.locateCurrentSession !== false,
+          },
+          { key: 'sessionSearch', labelKey: 'setting.sessionSearch', descKey: 'setting.sessionSearchDesc' },
           { key: 'stopSession', labelKey: 'setting.stopSession', descKey: 'setting.stopSessionDesc' },
-          { key: 'confirmStop', labelKey: 'setting.confirmStop', descKey: 'setting.confirmStopDesc' },
-          { key: 'hideUnavailableStop', labelKey: 'setting.hideUnavailableStop', descKey: 'setting.hideUnavailableStopDesc' },
-        ],
+          {
+            key: 'confirmStop', labelKey: 'setting.confirmStop', descKey: 'setting.confirmStopDesc',
+            child: true, visible: config => config.stopSession !== false,
+          },
+          {
+            key: 'hideUnavailableStop', labelKey: 'setting.hideUnavailableStop', descKey: 'setting.hideUnavailableStopDesc',
+            child: true, visible: config => config.stopSession !== false,
+          },
+        ]),
+      },
+      {
+        id: 'advanced',
+        titleKey: 'settings.category.advanced',
+        items: Object.freeze([
+          { key: 'dockEnabled', labelKey: 'setting.dockEnabled', descKey: 'setting.dockEnabledDesc' },
+          {
+            key: 'dockCounts', labelKey: 'setting.dockCounts', descKey: 'setting.dockCountsDesc',
+            child: true, visible: config => config.dockEnabled !== false,
+          },
+          {
+            key: 'dockPersistCollapsed', labelKey: 'setting.dockPersistCollapsed', descKey: 'setting.dockPersistCollapsedDesc',
+            child: true, visible: config => config.dockEnabled !== false && config.collapseDock !== false && config.rememberCollapsed !== false,
+          },
+          { key: 'completionUnread', labelKey: 'setting.completionUnread', descKey: 'setting.completionUnreadDesc' },
+          { key: 'stableOrder', labelKey: 'setting.stableOrder', descKey: 'setting.stableOrderDesc' },
+          { key: 'rememberScroll', labelKey: 'setting.rememberScroll', descKey: 'setting.rememberScrollDesc' },
+          { key: 'animations', labelKey: 'setting.animations', descKey: 'setting.animationsDesc' },
+        ]),
       },
     ])
-
-    const CONFIG_FIELDS = SETTINGS_GROUPS.flatMap(group => group.items)
+    const HIDDEN_CONFIG_KEYS = Object.freeze([
+      'timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt',
+    ])
+    const SETTINGS_GROUPS = SETTINGS_CATEGORIES
+    const CONFIG_FIELDS = Object.freeze([
+      SETTINGS_MASTER_ITEM,
+      ...SETTINGS_CATEGORIES.flatMap(group => group.items.filter(item => item.key !== 'sidebarMode')),
+      ...HIDDEN_CONFIG_KEYS.map(key => ({ key })),
+    ])
 
     const DICTS = {
       zh: {
         'settings.title': 'Session Control',
-        'settings.subtitle': '会话列表、置顶、进行中会话坞与右键快捷操作的统一设置。',
+        'settings.subtitle': '会话列表、置顶、快捷操作与高级选项的统一设置。',
         'settings.loading': '正在读取配置…',
         'settings.unavailable': '当前环境未提供 Session Control 配置。',
         'settings.readOnly': '当前配置为只读，无法保存修改。',
         'settings.saveFailed': '保存失败，请重试。',
         'settings.resetDone': '已恢复默认设置。',
         'settings.resetFailed': '恢复默认设置失败，请重试。',
+        'settings.categoriesLabel': '设置分类',
+        'settings.category.list': '会话列表',
+        'settings.category.pins': '置顶',
+        'settings.category.quick': '快捷操作',
+        'settings.category.advanced': '高级',
         'setting.sidebarMode': '侧栏模式',
         'setting.sidebarModeDesc': '当前使用增强会话侧栏，可在这里切换到 DSH 原生工作区浏览器。',
         'setting.sidebarModeNativeDesc': '当前使用 DSH 原生工作区浏览器，可在这里恢复增强会话侧栏。',
@@ -236,23 +301,36 @@ window.__ModuleLoader__.load({
         'group.config': '配置管理',
         'setting.enabled': '插件总开关',
         'setting.enabledDesc': '关闭后恢复 DSH 原生侧栏，并保留全部偏好。',
-        'setting.compact': '紧凑显示模式',
+        'setting.compact': '紧凑显示',
         'setting.compactDesc': '缩小行高与字号，让侧栏容纳更多会话。',
         'setting.animations': '界面动画',
         'setting.animationsDesc': '允许筛选、折叠与菜单的过渡动画。',
         'setting.showFilters': '顶部状态筛选栏',
         'setting.showFiltersDesc': '显示全部、运行中、待确认、未读四个筛选。',
-        'setting.showCounts': '状态数量统计',
+        'setting.showCounts': '筛选栏数量统计',
         'setting.showCountsDesc': '在筛选项与会话坞标题中显示数量。',
-        'setting.showViewSwitch': '工作区与平铺视图切换',
+        'setting.showViewSwitch': '快捷视图切换',
         'setting.showViewSwitchDesc': '在更多菜单中提供按工作区分组或全局平铺。',
         'setting.showSortMenu': '快捷排序菜单',
         'setting.showSortMenuDesc': '在更多菜单中提供最近活动或创建时间排序。',
+        'setting.timeGroupsMode': '时间分组',
+        'setting.timeGroupsModeDesc': '按本地时间将普通会话分组；全局置顶独立，工作区内置顶固定在对应列表顶部。',
+        'setting.timeGroupsModeOff': '关闭',
+        'setting.timeGroupsModeRecent': '仅最近会话视图',
+        'setting.timeGroupsModeRecentSingle': '最近会话及单独工作区',
+        'setting.timeGroupsModeAll': '所有视图',
+        'setting.timeGroupsModeLegacySingle': '仅单独工作区（旧版）',
+        'setting.sessionTimeDisplay': '会话时间',
+        'setting.sessionTimeDisplayDesc': '智能模式在时间分组内隐藏重复时间并保留悬停提示；其他模式可独立于时间分组设置。',
+        'setting.sessionTimeSmart': '智能显示',
+        'setting.sessionTimeAlways': '始终显示',
+        'setting.sessionTimeNever': '始终隐藏',
+        'setting.sessionTimeHover': '悬停显示',
         'setting.timeGroupsRecent': '最近会话视图启用时间分组',
         'setting.timeGroupsRecentDesc': '按当前排序时间将最近会话分为今天、昨天、本周、本月和更早。',
         'setting.timeGroupsSingle': '单独工作区启用时间分组',
         'setting.timeGroupsSingleDesc': '在单独工作区列表中按当前排序时间分组显示普通会话。',
-        'setting.timeGroupsCollapsible': '时间分组支持折叠',
+        'setting.timeGroupsCollapsible': '允许折叠时间分组',
         'setting.timeGroupsCollapsibleDesc': '点击时间分组标题可独立折叠或展开该分组。',
         'setting.timeGroupsHideRowTime': '隐藏会话行重复时间',
         'setting.timeGroupsHideRowTimeDesc': '时间分组启用时隐藏行内重复的更新时间；悬停仍可查看具体时间。',
@@ -267,24 +345,24 @@ window.__ModuleLoader__.load({
         'toast.locateBlockedWorkspace': '当前会话在其他工作区；已关闭定位时自动切换工作区。',
         'toast.locateBlockedCollapsed': '目标会话位于折叠区域；已关闭定位时自动展开。',
         'toast.locateNotFound': '未找到当前会话的位置。',
-        'setting.showWorkspaceName': '显示工作区名称',
+        'setting.showWorkspaceName': '显示所属工作区',
         'setting.showWorkspaceNameDesc': '在会话行与会话坞行中显示所属工作区。',
         'setting.showUpdatedAt': '显示更新时间',
         'setting.showUpdatedAtDesc': '在会话行与会话坞行中显示最近更新时间。',
         'setting.completionUnread': '完成未读提醒',
         'setting.completionUnreadDesc': '会话在后台完成后保留未读标记，刷新后仍可看到。',
-        'setting.pinSessions': '启用会话置顶',
+        'setting.pinSessions': '启用置顶',
         'setting.pinSessionsDesc': '关闭后隐藏置顶区域与入口，但保留已有置顶记录，重新启用后自动恢复。',
-        'setting.pinMode': '置顶范围',
+        'setting.pinMode': '默认置顶范围',
         'setting.pinModeDesc': '默认置顶范围：全局、工作区或自动推荐。它只决定置顶操作时的初始选项，仍可在每次置顶时手动选择其他范围。',
         'setting.pinModeGlobal': '全局置顶',
         'setting.pinModeWorkspace': '工作区内置顶',
         'setting.pinModeAuto': '自动推荐',
-        'setting.pinShowWorkspace': '显示所属工作区名称',
+        'setting.pinShowWorkspace': '置顶行显示所属工作区',
         'setting.pinShowWorkspaceDesc': '在置顶会话副标题中显示所属工作区名称，与更新时间用分隔点连接。',
-        'setting.pinDragSort': '启用拖拽排序',
+        'setting.pinDragSort': '拖拽排序',
         'setting.pinDragSortDesc': '拖动置顶会话调整置顶顺序；置顶顺序独立于普通会话排序。',
-        'setting.pinPersistCollapsed': '记住置顶区域折叠状态',
+        'setting.pinPersistCollapsed': '记住置顶区域折叠',
         'setting.pinPersistCollapsedDesc': '刷新或重启后恢复全局置顶区域的折叠状态。',
         'setting.pinHideDuplicates': '隐藏普通列表中的重复置顶会话',
         'setting.pinHideDuplicatesDesc': '全局置顶模式下，默认从普通列表隐藏已置顶会话，避免同一会话重复出现；关闭后普通列表仍保留。',
@@ -314,20 +392,26 @@ window.__ModuleLoader__.load({
         'setting.collapseDockDesc': '允许独立折叠进行中会话坞；关闭后会话坞始终展开。',
         'setting.rememberCollapsed': '记住折叠状态',
         'setting.rememberCollapsedDesc': '自动保存各区域与每个工作区的折叠状态，刷新或重启后恢复。',
-        'setting.dockEnabled': '启用底部会话坞',
+        'setting.dockEnabled': '进行中会话坞',
         'setting.dockEnabledDesc': '在侧栏底部动作区显示进行中、待确认与未读会话。',
-        'setting.dockCounts': '状态数量统计',
+        'setting.dockCounts': '显示会话坞数量统计',
         'setting.dockCountsDesc': '在会话坞标题中显示运行中、待确认、未读数量。',
-        'setting.dockPersistCollapsed': '折叠状态持久化',
+        'setting.dockPersistCollapsed': '记住会话坞折叠状态',
         'setting.dockPersistCollapsedDesc': '刷新后保持会话坞的展开或折叠状态。',
-        'setting.stopSession': '启用停止会话',
+        'setting.stopSession': '右键停止操作',
         'setting.stopSessionDesc': '在会话右键菜单中提供停止会话的操作；停止会话会同时停止主会话及其全部子智能体。',
         'setting.confirmStop': '停止前二次确认',
         'setting.confirmStopDesc': '执行任何停止操作前显示确认对话框，明确目标会话和停止范围。',
-        'setting.hideUnavailableStop': '隐藏不可用的停止操作',
+        'setting.hideUnavailableStop': '隐藏不可用的停止项',
         'setting.hideUnavailableStopDesc': '根据真实运行状态隐藏不可用项；关闭后改为显示为禁用项。',
         'setting.reset': '恢复默认设置',
         'setting.resetDesc': '清除本插件的用户覆盖，恢复全部默认值。',
+        'setting.sessionSearch': '会话搜索',
+        'setting.sessionSearchDesc': '在工具栏显示本地会话搜索；关闭后不显示搜索控件，原生搜索仍可使用。',
+        'setting.stableOrder': '列表顺序稳定模式',
+        'setting.stableOrderDesc': '后台任务更新时间变化时不跳动已有行；切换排序、视图、筛选、搜索或当前会话时重新排序。',
+        'setting.rememberScroll': '滚动位置记忆',
+        'setting.rememberScrollDesc': '在当前插件会话内记住每个工作区与视图的滚动位置；关闭后切换列表回到顶部。',
         'filter.all': '全部',
         'filter.running': '运行中',
         'filter.pending': '待确认',
@@ -504,13 +588,18 @@ window.__ModuleLoader__.load({
       },
       en: {
         'settings.title': 'Session Control',
-        'settings.subtitle': 'One place for the session list, pins, in-progress dock, and right-click actions.',
+        'settings.subtitle': 'Session list, pins, quick actions, and advanced options in one compact place.',
         'settings.loading': 'Reading configuration…',
         'settings.unavailable': 'Session Control configuration is not available in this environment.',
         'settings.readOnly': 'Configuration is read-only; changes cannot be saved.',
         'settings.saveFailed': 'Could not save. Try again.',
         'settings.resetDone': 'Defaults restored.',
         'settings.resetFailed': 'Could not restore defaults. Try again.',
+        'settings.categoriesLabel': 'Settings categories',
+        'settings.category.list': 'Session list',
+        'settings.category.pins': 'Pins',
+        'settings.category.quick': 'Quick actions',
+        'settings.category.advanced': 'Advanced',
         'setting.sidebarMode': 'Sidebar mode',
         'setting.sidebarModeDesc': 'Using the enhanced session sidebar. Switch to the native DSH workspace browser here.',
         'setting.sidebarModeNativeDesc': 'Using the native DSH workspace browser. Restore the enhanced session sidebar here.',
@@ -534,12 +623,25 @@ window.__ModuleLoader__.load({
         'setting.showViewSwitch': 'Grouped / flat view switch',
         'setting.showViewSwitchDesc': 'Offer workspace grouping or a global flat list in More.',
         'setting.showSortMenu': 'Quick sort menu',
-        'setting.showSortMenuDesc': 'Offer last-updated or created-time sorting in More.',
+        'setting.showSortMenuDesc': 'Offer last-updated, last-visited, or created-time sorting in More.',
+        'setting.timeGroupsMode': 'Time groups',
+        'setting.timeGroupsModeDesc': 'Group ordinary sessions by local time. Global pins stay separate and project pins stay above their list.',
+        'setting.timeGroupsModeOff': 'Off',
+        'setting.timeGroupsModeRecent': 'Recent view only',
+        'setting.timeGroupsModeRecentSingle': 'Recent and single workspace',
+        'setting.timeGroupsModeAll': 'All views',
+        'setting.timeGroupsModeLegacySingle': 'Single workspace only (legacy)',
+        'setting.sessionTimeDisplay': 'Session time',
+        'setting.sessionTimeDisplayDesc': 'Smart hides repeated time inside time groups and keeps a hover hint; other modes are independent of time grouping.',
+        'setting.sessionTimeSmart': 'Smart',
+        'setting.sessionTimeAlways': 'Always show',
+        'setting.sessionTimeNever': 'Always hide',
+        'setting.sessionTimeHover': 'Show on hover',
         'setting.timeGroupsRecent': 'Group Recent view by time',
         'setting.timeGroupsRecentDesc': 'Group recent sessions into Today, Yesterday, This week, This month, and Earlier using the active sort time.',
         'setting.timeGroupsSingle': 'Group single-workspace list by time',
         'setting.timeGroupsSingleDesc': 'Group ordinary sessions in single-workspace mode using the active sort time.',
-        'setting.timeGroupsCollapsible': 'Collapsible time groups',
+        'setting.timeGroupsCollapsible': 'Allow collapsing time groups',
         'setting.timeGroupsCollapsibleDesc': 'Allow each time group heading to collapse or expand independently.',
         'setting.timeGroupsHideRowTime': 'Hide repeated row times',
         'setting.timeGroupsHideRowTimeDesc': 'Hide repeated updated times on rows inside time groups; hover still shows the exact update time.',
@@ -554,24 +656,24 @@ window.__ModuleLoader__.load({
         'toast.locateBlockedWorkspace': 'The current session is in another workspace; automatic workspace switching is off.',
         'toast.locateBlockedCollapsed': 'The target session is inside a collapsed region; automatic expansion is off.',
         'toast.locateNotFound': 'Could not find the current session.',
-        'setting.showWorkspaceName': 'Show workspace name',
+        'setting.showWorkspaceName': 'Show owning workspace',
         'setting.showWorkspaceNameDesc': 'Show the owning workspace on session and dock rows.',
         'setting.showUpdatedAt': 'Show updated time',
         'setting.showUpdatedAtDesc': 'Show the last-updated time on session and dock rows.',
         'setting.completionUnread': 'Completion unread reminders',
         'setting.completionUnreadDesc': 'Keep background completions marked unread across reloads.',
-        'setting.pinSessions': 'Enable session pinning',
+        'setting.pinSessions': 'Enable pins',
         'setting.pinSessionsDesc': 'Turning this off hides pin areas and entries while keeping existing pin records for when it is enabled again.',
-        'setting.pinMode': 'Pin scope',
+        'setting.pinMode': 'Default pin scope',
         'setting.pinModeDesc': 'Default scope for a new pin action: global, workspace, or auto recommended from the current view. It only sets the initial choice and never restricts manual selection.',
         'setting.pinModeGlobal': 'Global pins',
         'setting.pinModeWorkspace': 'Within workspace',
         'setting.pinModeAuto': 'Auto recommend',
-        'setting.pinShowWorkspace': 'Show workspace name on pinned sessions',
+        'setting.pinShowWorkspace': 'Show workspace on pinned rows',
         'setting.pinShowWorkspaceDesc': 'Show the owning workspace name in the pinned subtitle, separated from the updated time by a dot.',
-        'setting.pinDragSort': 'Enable drag to reorder',
+        'setting.pinDragSort': 'Drag to reorder',
         'setting.pinDragSortDesc': 'Drag pinned sessions to change pin order independently of ordinary sorting.',
-        'setting.pinPersistCollapsed': 'Remember pinned area collapse state',
+        'setting.pinPersistCollapsed': 'Remember pinned-area fold',
         'setting.pinPersistCollapsedDesc': 'Restore the global pinned area expanded or collapsed state after reloads or restarts.',
         'setting.pinHideDuplicates': 'Hide pinned duplicates in ordinary lists',
         'setting.pinHideDuplicatesDesc': 'In global pin mode, hide pinned sessions from ordinary lists by default to avoid duplicates; turn off to keep them in the ordinary list too.',
@@ -601,20 +703,26 @@ window.__ModuleLoader__.load({
         'setting.collapseDockDesc': 'Allow the in-progress session dock to collapse independently; when off it stays expanded.',
         'setting.rememberCollapsed': 'Remember collapsed state',
         'setting.rememberCollapsedDesc': 'Automatically save region and per-workspace collapse state and restore it after reloads or restarts.',
-        'setting.dockEnabled': 'Enable bottom dock',
+        'setting.dockEnabled': 'In-progress dock',
         'setting.dockEnabledDesc': 'Show running, pending, and unread sessions above the sidebar footer.',
-        'setting.dockCounts': 'Status counts',
+        'setting.dockCounts': 'Show dock counts',
         'setting.dockCountsDesc': 'Show running, pending, and unread counts in the dock header.',
-        'setting.dockPersistCollapsed': 'Persist collapsed state',
+        'setting.dockPersistCollapsed': 'Remember dock fold',
         'setting.dockPersistCollapsedDesc': 'Keep the dock expanded or collapsed across reloads.',
-        'setting.stopSession': 'Enable stop session',
+        'setting.stopSession': 'Right-click stop action',
         'setting.stopSessionDesc': 'Offer stopping a session in the session context menu; stopping a session also stops its main task and all of its subagents.',
         'setting.confirmStop': 'Confirm before stopping',
         'setting.confirmStopDesc': 'Show a confirmation dialog naming the target session and stop scope before any stop action.',
-        'setting.hideUnavailableStop': 'Hide unavailable stop actions',
+        'setting.hideUnavailableStop': 'Hide unavailable stop items',
         'setting.hideUnavailableStopDesc': 'Hide unavailable actions based on live state; turn off to show them disabled instead.',
         'setting.reset': 'Restore defaults',
         'setting.resetDesc': 'Clear this plugin\'s user overrides and restore every default.',
+        'setting.sessionSearch': 'Session search',
+        'setting.sessionSearchDesc': 'Show local session search in the toolbar; when off, the search control is not shown and native search remains available.',
+        'setting.stableOrder': 'Stable list order',
+        'setting.stableOrderDesc': 'Keep established rows in place when background updates change timestamps; sorting, view, filter, search, workspace, or current-session changes establish a new order.',
+        'setting.rememberScroll': 'Remember scroll positions',
+        'setting.rememberScrollDesc': 'Remember each workspace and view scroll position while the plugin session stays mounted; when off, switching lists starts at the top.',
         'filter.all': 'All',
         'filter.running': 'Running',
         'filter.pending': 'Pending',
@@ -807,8 +915,40 @@ window.__ModuleLoader__.load({
       return Boolean(notice?.undo && typeof notice.expiresAt === 'number' && now >= notice.expiresAt)
     }
 
-    function normalizeConfig(value) {
+    function hasExplicitNewField(raw, user, key) {
+      if (user && typeof user === 'object') return Object.prototype.hasOwnProperty.call(user, key)
+      return Boolean(raw && typeof raw === 'object'
+        && Object.prototype.hasOwnProperty.call(raw, key)
+        && raw[key] !== DEFAULTS[key])
+    }
+
+    function legacyTimeGroupsMode(config) {
+      const recent = config.timeGroupsRecent !== false
+      const single = config.timeGroupsSingle !== false
+      if (recent && single) return 'recent-single'
+      if (recent) return 'recent'
+      if (single) return 'single'
+      return 'off'
+    }
+
+    function resolvedTimeGroupsMode(config) {
+      if (TIME_GROUPS_MODES.includes(config?.timeGroupsMode)) return config.timeGroupsMode
+      return legacyTimeGroupsMode(config || {})
+    }
+
+    function rowTimeDisplayFor(config, inTimeGroup = false) {
+      const mode = SESSION_TIME_DISPLAY_MODES.includes(config?.sessionTimeDisplay)
+        ? config.sessionTimeDisplay
+        : 'smart'
+      if (mode === 'always') return 'show'
+      if (mode === 'never') return 'never'
+      if (mode === 'hover') return 'hover'
+      return inTimeGroup ? 'smart-hidden' : 'show'
+    }
+
+    function normalizeConfig(value, user) {
       const next = { ...DEFAULTS }
+      const raw = value && typeof value === 'object' ? value : {}
       if (value && typeof value === 'object') {
         for (const key of Object.keys(DEFAULTS)) {
           if (typeof DEFAULTS[key] === 'boolean') {
@@ -821,6 +961,24 @@ window.__ModuleLoader__.load({
             if (PIN_MAX_HEIGHTS.includes(value[key])) next[key] = value[key]
           }
         }
+      }
+      if (hasExplicitNewField(raw, user, 'timeGroupsMode') && TIME_GROUPS_MODES.includes(raw.timeGroupsMode)) {
+        next.timeGroupsMode = raw.timeGroupsMode
+      }
+      else {
+        next.timeGroupsMode = legacyTimeGroupsMode(next)
+      }
+      if (hasExplicitNewField(raw, user, 'sessionTimeDisplay') && SESSION_TIME_DISPLAY_MODES.includes(raw.sessionTimeDisplay)) {
+        next.sessionTimeDisplay = raw.sessionTimeDisplay
+      }
+      else if (next.showUpdatedAt === false) {
+        next.sessionTimeDisplay = 'never'
+      }
+      else if (next.timeGroupsHideRowTime === false) {
+        next.sessionTimeDisplay = 'always'
+      }
+      else {
+        next.sessionTimeDisplay = 'smart'
       }
       return next
     }
@@ -976,8 +1134,11 @@ window.__ModuleLoader__.load({
 
     function timeGroupingForView(view, config) {
       if (!view || !config) return false
-      if (view.viewMode === 'flat') return config.timeGroupsRecent !== false
-      if (view.viewMode === 'grouped' && view.workspaceId) return config.timeGroupsSingle !== false
+      const mode = resolvedTimeGroupsMode(config)
+      if (mode === 'off') return false
+      if (mode === 'all') return true
+      if (view.viewMode === 'flat') return mode === 'recent' || mode === 'recent-single'
+      if (view.viewMode === 'grouped' && view.workspaceId) return mode === 'recent-single' || mode === 'single'
       return false
     }
 
@@ -1667,7 +1828,7 @@ window.__ModuleLoader__.load({
       const subscribe = useCallback(listener => form.subscribe(listener), [form])
       const getSnapshot = useCallback(() => form.getSnapshot(), [form])
       const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-      const config = useMemo(() => normalizeConfig(snapshot.value), [snapshot.value])
+      const config = useMemo(() => normalizeConfig(snapshot.value, snapshot.user), [snapshot.value, snapshot.user])
       return { snapshot, config }
     }
 
@@ -1980,38 +2141,67 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function SettingsSelect({ id, value, options, disabled, label, onChange }) {
+      return h('span', { className: 'dsh-sc-settings-select-wrap' },
+        h('select', {
+          id,
+          className: 'dsh-sc-settings-select',
+          value,
+          disabled,
+          'aria-label': label,
+          onChange: event => onChange(event.target.value),
+        }, options.map(option => h('option', { key: option.value, value: option.value }, option.label))),
+        h(IconChevronDownOutlineRegular, { size: 12, 'aria-hidden': true, className: 'dsh-sc-settings-select-chevron' }),
+      )
+    }
+
     function SettingsRow({ item, checked, value, disabled, onChange, t }) {
-      return h('div', { className: 'dsh-sc-setting-row' },
+      const label = t(item.labelKey)
+      const description = item.descKey ? t(item.descKey) : ''
+      const options = item.type === 'select'
+        ? item.options.map(option => ({ value: option.value, label: t(option.labelKey) }))
+          .concat(item.legacyOption && value === item.legacyOption.value
+            ? [{ value: item.legacyOption.value, label: t(item.legacyOption.labelKey) }]
+            : [])
+        : []
+      return h('div', {
+        className: 'dsh-sc-setting-row' + (item.child ? ' is-child' : ''),
+        'data-dsh-sc-setting': item.key,
+        title: description || undefined,
+      },
         h('div', { className: 'dsh-sc-setting-copy' },
-          h('div', { className: 'dsh-sc-setting-label' }, t(item.labelKey)),
-          h('div', { className: 'dsh-sc-setting-desc' }, t(item.descKey)),
+          h('div', { className: 'dsh-sc-setting-label', title: description || undefined }, label),
         ),
-        item.type === 'select'
-          ? h(SegmentedControl, {
-            id: `dsh-sc-setting-${item.key}`,
-            value,
-            options: item.options.map(option => ({ value: option.value, label: t(option.labelKey) })),
-            onChange,
-            label: t(item.labelKey),
-            disabled,
-            className: 'dsh-sc-setting-segmented',
-          })
-          : h(Switch, {
-            checked,
-            onChange,
-            label: t(item.labelKey),
-            disabled,
-          }),
+        h('div', { className: 'dsh-sc-setting-action' },
+          item.type === 'select'
+            ? h(SettingsSelect, {
+              id: `dsh-sc-setting-${item.key}`,
+              value,
+              options,
+              disabled,
+              label,
+              onChange,
+            })
+            : h(Switch, {
+              checked,
+              onChange,
+              label,
+              disabled,
+            }),
+        ),
       )
     }
 
     function SettingsPage(props) {
-      const { form, locale, stores, onSidebarModeChange } = props
+      const { form, locale, stores, onSidebarModeChange, initialCategory } = props
       const t = useTranslator(locale)
       const { snapshot, config } = useConfig(form)
       const [pending, setPending] = useState(() => new Set())
       const [error, setError] = useState(null)
       const [notice, setNotice] = useState(null)
+      const [category, setCategory] = useState(() => (
+        SETTINGS_CATEGORIES.some(group => group.id === initialCategory) ? initialCategory : 'list'
+      ))
       const viewStore = stores?.view
       const settingsView = useStore(viewStore || FALLBACK_SETTINGS_STORE)
       const nativeSidebar = settingsView.sidebarMode === 'native'
@@ -2083,12 +2273,10 @@ window.__ModuleLoader__.load({
         key: 'sidebar-mode',
         className: 'dsh-sc-setting-row',
         'data-dsh-sc-sidebar-mode': nativeSidebar ? 'native' : 'enhanced',
+        title: t(nativeSidebar ? 'setting.sidebarModeNativeDesc' : 'setting.sidebarModeDesc'),
       },
         h('div', { className: 'dsh-sc-setting-copy' },
           h('div', { className: 'dsh-sc-setting-label' }, t('setting.sidebarMode')),
-          h('div', { className: 'dsh-sc-setting-desc' },
-            t(nativeSidebar ? 'setting.sidebarModeNativeDesc' : 'setting.sidebarModeDesc'),
-          ),
         ),
         h('div', { className: 'dsh-sc-setting-action' },
           h(Button, {
@@ -2100,42 +2288,70 @@ window.__ModuleLoader__.load({
         ),
       )
 
+      const categoryOptions = SETTINGS_CATEGORIES.map(group => ({ value: group.id, label: t(group.titleKey) }))
+      const activeCategory = SETTINGS_CATEGORIES.find(group => group.id === category) || SETTINGS_CATEGORIES[0]
+      const visibleItems = activeCategory.items.filter(item => typeof item.visible !== 'function' || item.visible(config))
+      const masterRow = h(SettingsRow, {
+        key: 'enabled',
+        item: SETTINGS_MASTER_ITEM,
+        checked: config.enabled === true,
+        value: config.enabled,
+        disabled: !snapshot.writable || pending.has('enabled'),
+        onChange: next => { void setField('enabled', next) },
+        t,
+      })
       return h('div', { className: 'dsh-sc-settings' },
         h('header', { className: 'dsh-sc-settings-head' },
           h('h1', null, t('settings.title')),
           h('p', null, t('settings.subtitle')),
         ),
         !snapshot.writable ? h('div', { className: 'dsh-sc-note', role: 'status' }, t('settings.readOnly')) : null,
-        SETTINGS_GROUPS.map(group => h('section', { key: group.id, className: 'dsh-sc-settings-group' },
-          h('h2', null, t(group.titleKey)),
+        h('div', { className: 'dsh-sc-settings-master', 'data-dsh-sc-settings-master': '' }, masterRow),
+        h('div', { className: 'dsh-sc-settings-nav' },
+          h(SegmentedControl, {
+            id: 'dsh-sc-settings-category',
+            value: activeCategory.id,
+            options: categoryOptions,
+            onChange: setCategory,
+            label: t('settings.categoriesLabel'),
+            className: 'dsh-sc-settings-tabs',
+          }),
+        ),
+        h('section', {
+          key: activeCategory.id,
+          className: 'dsh-sc-settings-group',
+          role: 'tabpanel',
+          'data-dsh-sc-settings-category': activeCategory.id,
+        },
           h('div', { className: 'dsh-sc-settings-card' },
-            group.id === 'basic' ? sidebarModeRow : null,
-            group.items.map(item => h(SettingsRow, {
-              key: item.key,
-              item,
-              checked: config[item.key] === true,
-              value: config[item.key],
-              disabled: !snapshot.writable || pending.has(item.key),
-              onChange: next => { void setField(item.key, next) },
-              t,
-            })),
-          ),
-        )),
-        h('section', { className: 'dsh-sc-settings-group' },
-          h('h2', null, t('group.config')),
-          h('div', { className: 'dsh-sc-settings-card' },
-            h('div', { className: 'dsh-sc-setting-row' },
+            visibleItems.map(item => {
+              if (item.special === 'sidebarMode') return sidebarModeRow
+              return h(SettingsRow, {
+                key: item.key,
+                item,
+                checked: config[item.key] === true,
+                value: config[item.key],
+                disabled: !snapshot.writable || pending.has(item.key),
+                onChange: next => { void setField(item.key, next) },
+                t,
+              })
+            }),
+            activeCategory.id === 'advanced' ? h('div', {
+              className: 'dsh-sc-setting-row dsh-sc-setting-reset',
+              'data-dsh-sc-setting': 'reset',
+            },
               h('div', { className: 'dsh-sc-setting-copy' },
-                h('div', { className: 'dsh-sc-setting-label' }, t('setting.reset')),
-                h('div', { className: 'dsh-sc-setting-desc' }, t('setting.resetDesc')),
+                h('div', { className: 'dsh-sc-setting-label', title: t('setting.resetDesc') }, t('setting.reset')),
               ),
-              h(Button, {
-                variant: 'outline',
-                size: 'sm',
-                disabled: !snapshot.writable || pending.size > 0,
-                onClick: () => { void resetDefaults() },
-              }, t('setting.reset')),
-            ),
+              h('div', { className: 'dsh-sc-setting-action' },
+                h(Button, {
+                  variant: 'outline',
+                  size: 'sm',
+                  disabled: !snapshot.writable || pending.size > 0,
+                  onClick: () => { void resetDefaults() },
+                }, t('setting.reset')),
+              ),
+            ) : null,
           ),
         ),
         error ? h('div', { className: 'dsh-sc-error', role: 'alert' }, error) : null,
@@ -2272,7 +2488,7 @@ window.__ModuleLoader__.load({
       const {
         row, config, t, current, selection, onToggleSelect, onOpen, onPin,
         onArchive, onMove, useContextMenu, showWorkspace, folders, now,
-        pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, hideTime = false,
+        pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, inTimeGroup = false,
       } = props
       const [menuOpen, setMenuOpen] = useState(false)
       const contextMenu = typeof useContextMenu === 'function' ? useContextMenu() : null
@@ -2369,9 +2585,12 @@ window.__ModuleLoader__.load({
       }
       const metaParts = []
       if (showWorkspace && row.workspaceName) metaParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
-      const hideRowTime = Boolean(hideTime && config.showUpdatedAt && row.updatedAt)
-      const updatedHint = hideRowTime ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : ''
-      if (config.showUpdatedAt && row.updatedAt && !hideRowTime) metaParts.push(h('span', { key: 'time' }, formatRelativeTime(row.updatedAt, now, t)))
+      const timeDisplay = rowTimeDisplayFor(config, inTimeGroup)
+      const showRowTime = Boolean(row.updatedAt && timeDisplay === 'show')
+      const hideRowTime = Boolean(row.updatedAt && !showRowTime)
+      const timeTooltipEnabled = timeDisplay === 'smart-hidden' || timeDisplay === 'hover'
+      const updatedHint = row.updatedAt && timeTooltipEnabled ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : ''
+      if (showRowTime) metaParts.push(h('span', { key: 'time' }, formatRelativeTime(row.updatedAt, now, t)))
       if (row.folderName) metaParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder', title: row.folderName }, row.folderName))
       const meta = []
       for (const part of metaParts) {
@@ -2399,6 +2618,7 @@ window.__ModuleLoader__.load({
         'data-session-id': row.id,
         title: updatedHint || undefined,
         'data-dsh-sc-time-hidden': hideRowTime ? '' : undefined,
+        'data-dsh-sc-time-display': timeDisplay,
         ...triggerProps,
       },
         selection.active ? h('input', {
@@ -2668,10 +2888,17 @@ window.__ModuleLoader__.load({
             const triggerProps = contextMenu && typeof contextMenu.getTriggerProps === 'function'
               ? contextMenu.getTriggerProps({ kind: 'session', value: { sessionId: row.id, displayTitle: row.title } })
               : {}
+            const dockTimeDisplay = rowTimeDisplayFor(config, false)
+            const dockTimeHint = row.updatedAt && dockTimeDisplay === 'hover'
+              ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) })
+              : ''
             return h('button', {
               key: row.id,
               type: 'button',
               className: 'dsh-sc-dock-row',
+              title: dockTimeHint || undefined,
+              'data-session-id': row.id,
+              'data-dsh-sc-time-display': dockTimeDisplay,
               onClick: () => onOpen(row.id),
               ...triggerProps,
             },
@@ -2682,7 +2909,7 @@ window.__ModuleLoader__.load({
                 [
                   config.showWorkspaceName && row.workspaceName ? row.workspaceName : null,
                   row.state.labelKey ? t(row.state.labelKey) : null,
-                  config.showUpdatedAt && row.updatedAt ? formatRelativeTime(row.updatedAt, now, t) : null,
+                  row.updatedAt && dockTimeDisplay === 'show' ? formatRelativeTime(row.updatedAt, now, t) : null,
                 ].filter(Boolean).join(' · '),
               ),
             ),
@@ -3060,9 +3287,7 @@ window.__ModuleLoader__.load({
       )
       const timeGroupingEnabled = timeGroupingForView(view, config)
       const timeGroupsCollapsibleEnabled = config.timeGroupsCollapsible !== false
-      const hideTimeInTimeGroups = config.timeGroupsHideRowTime !== false
       const ordinaryListedRows = listedRows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
-      const timeGroups = timeGroupingEnabled ? buildTimeGroups(ordinaryListedRows, activeSortBy, now) : []
       const pinNavFor = (row) => {
         if (row.pinnedSession !== true) return null
         const scope = pinScopeOf(row)
@@ -3189,7 +3414,7 @@ window.__ModuleLoader__.load({
         ...(folders.folders || []).map(folder => ({ id: `folder:${folder.id}`, label: folder.name })),
         { id: 'folder:none', label: t('folder.none') },
       ]
-      const renderRow = (row, showWorkspace, suppressCurrent = false, hideTime = false) => h(SessionRow, {
+      const renderRow = (row, showWorkspace, suppressCurrent = false, inTimeGroup = false) => h(SessionRow, {
         key: row.id,
         row,
         config,
@@ -3211,7 +3436,7 @@ window.__ModuleLoader__.load({
         onMovePin: actions.movePinned,
         allowPin: typeof pinAllowed === 'function' ? Boolean(pinAllowed(row.id, row.pinnedSession === true)) : true,
         located: locateHighlightId === row.id,
-        hideTime,
+        inTimeGroup,
       })
       const startPinDrag = (event, row) => {
         if (!pinDragEnabled || selection.active || row.pinnedSession !== true) return
@@ -3321,9 +3546,14 @@ window.__ModuleLoader__.load({
           'data-dsh-sc-time-pinned': 'workspace',
         }, workspacePinnedRows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
         : null
-      const renderTimeGroups = (showWorkspace) => timeGroups.length > 0
-        ? h('div', { className: 'dsh-sc-time-groups', 'data-dsh-sc-time-groups': '' },
-          timeGroups.map(group => {
+      const renderTimeGroupsFor = (rows, showWorkspace, nested = false) => {
+        const timeGroupList = buildTimeGroups(rows || [], activeSortBy, now)
+        return timeGroupList.length > 0
+          ? h('div', {
+            className: 'dsh-sc-time-groups' + (nested ? ' is-nested' : ''),
+            'data-dsh-sc-time-groups': '',
+            'data-dsh-sc-time-groups-nested': nested ? '' : undefined,
+          }, timeGroupList.map(group => {
             const title = t(group.titleKey)
             const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[group.key])
             const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
@@ -3351,13 +3581,13 @@ window.__ModuleLoader__.load({
                 ),
               h(CollapseWrap, { collapsed },
                 h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
-                  renderRow(row, showWorkspace, row.pinnedSession === true && pinScopeOf(row) === 'global', hideTimeInTimeGroups)
+                  renderRow(row, showWorkspace, row.pinnedSession === true && pinScopeOf(row) === 'global', true)
                 ))),
               ),
             )
           }),
-        )
-        : null
+        ) : null
+      }
       return h('div', {
         ref: scrollRef,
         onScroll,
@@ -3572,7 +3802,7 @@ window.__ModuleLoader__.load({
             },
               renderWorkspacePinnedTop(false),
               timeGroupingEnabled
-                ? renderTimeGroups(false)
+                ? renderTimeGroupsFor(ordinaryListedRows, false, false)
                 : ordinaryListedRows.length > 0
                   ? h('div', { className: 'dsh-sc-rows dsh-sc-single-workspace-rows' }, ordinaryListedRows.map(row => (
                     renderRow(row, false, row.pinnedSession === true && pinScopeOf(row) === 'global')
@@ -3630,18 +3860,37 @@ window.__ModuleLoader__.load({
                     }, h(IconTrashOutlineRegular, { size: 13 })) : null,
                   ),
                   h(CollapseWrap, { collapsed },
-                    h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
-                      row.pinnedSession === true && pinScopeOf(row) === 'workspace'
-                        ? renderPinnedRow(row, 'workspace', group.type !== 'workspace')
-                        : renderRow(row, group.type !== 'workspace', row.pinnedSession === true && pinScopeOf(row) === 'global')
-                    ))),
+                    timeGroupingEnabled
+                      ? h('div', { className: 'dsh-sc-workspace-group-body', 'data-dsh-sc-workspace-time-groups': '' },
+                        (() => {
+                          const pinnedInGroup = group.rows.filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace')
+                          const ordinaryInGroup = group.rows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
+                          return [
+                            pinnedInGroup.length > 0
+                              ? h('div', {
+                                key: 'pinned',
+                                className: 'dsh-sc-rows dsh-sc-time-pinned-rows',
+                                'data-dsh-sc-time-pinned': 'workspace',
+                              }, pinnedInGroup.map(row => renderPinnedRow(row, 'workspace', group.type !== 'workspace')))
+                              : null,
+                            h(Fragment, { key: 'time-groups' },
+                              renderTimeGroupsFor(ordinaryInGroup, group.type !== 'workspace', true),
+                            ),
+                          ]
+                        })(),
+                      )
+                      : h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
+                        row.pinnedSession === true && pinScopeOf(row) === 'workspace'
+                          ? renderPinnedRow(row, 'workspace', group.type !== 'workspace')
+                          : renderRow(row, group.type !== 'workspace', row.pinnedSession === true && pinScopeOf(row) === 'global')
+                      ))),
                   ),
                 )
               })
               : timeGroupingEnabled
                 ? h('div', { className: 'dsh-sc-recent-time-list', 'data-dsh-sc-recent-time-list': '' },
                   renderWorkspacePinnedTop(true),
-                  renderTimeGroups(true),
+                  renderTimeGroupsFor(ordinaryListedRows, true, false),
                 )
                 : h('div', { className: 'dsh-sc-rows' }, listedRows.map(row => (
                   renderRow(row, true, row.pinnedSession === true && pinScopeOf(row) === 'global')
@@ -3711,6 +3960,9 @@ window.__ModuleLoader__.load({
       const searchToggleRef = useRef(null)
       const sidebarScrollRef = useRef(null)
       const scrollPositionsRef = useRef(new Map())
+      const rememberScrollRef = useRef(config.rememberScroll !== false)
+      rememberScrollRef.current = config.rememberScroll !== false
+      const stableOrderRef = useRef(new Map())
       const locateSeqRef = useRef(0)
       const locateHighlightTimerRef = useRef(0)
       const [locateRequest, setLocateRequest] = useState(null)
@@ -3730,11 +3982,26 @@ window.__ModuleLoader__.load({
       useLayoutEffect(() => {
         const node = sidebarScrollRef.current
         if (!node) return
-        const saved = scrollPositionsRef.current.get(scrollScope)
+        const saved = rememberScrollRef.current ? scrollPositionsRef.current.get(scrollScope) : undefined
         const target = typeof saved === 'number' ? saved : 0
         if (node.scrollTop === target) return
         try { node.scrollTop = target } catch {}
       }, [scrollScope, sidebarRendered])
+
+      useEffect(() => {
+        if (config.rememberScroll === false) scrollPositionsRef.current.clear()
+      }, [config.rememberScroll])
+
+      useEffect(() => {
+        if (config.stableOrder === false) stableOrderRef.current.clear()
+      }, [config.stableOrder])
+
+      useEffect(() => {
+        if (config.sessionSearch === false) {
+          setSearchOpen(false)
+          setSearchQuery('')
+        }
+      }, [config.sessionSearch])
 
       useEffect(() => {
         if (!stores.runtime) return
@@ -3743,7 +4010,7 @@ window.__ModuleLoader__.load({
       }, [wide, mode, crashed, searchOverride, runtimeFallback, stores])
 
       useEffect(() => {
-        if (!searchOpen) return undefined
+        if (!searchOpen || config.sessionSearch === false) return undefined
         let frame = 0
         try {
           frame = requestAnimationFrame(() => {
@@ -3751,7 +4018,7 @@ window.__ModuleLoader__.load({
           })
         } catch {}
         return () => { try { cancelAnimationFrame(frame) } catch {} }
-      }, [searchOpen])
+      }, [searchOpen, config.sessionSearch])
 
       const dismissToast = useCallback(() => {
         stores.toast.set({ message: null, tone: 'info', seq: 0 })
@@ -3901,6 +4168,19 @@ window.__ModuleLoader__.load({
         }
       }, [workspaces?.pinnedSessionIds, workspaces?.archivedSessionIds, list?.phase, list?.byId, config.pinMode, view.workspaceId, view.viewMode, stores.view])
 
+      const currentSessionId = useMemo(() => {
+        for (const id of list?.ids || []) {
+          const summary = list.byId?.[id]
+          if (summary && summary.retainedBy && (summary.retainedBy.mainView || 0) > 0) return id
+        }
+        return null
+      }, [list])
+      useEffect(() => {
+        if (!stores.visited || !currentSessionId) return
+        const seen = stores.visited.getSnapshot().seen || {}
+        stores.visited.set({ seen: { ...seen, [currentSessionId]: Date.now() } })
+      }, [currentSessionId, stores.visited])
+
       const rememberedUnread = useMemo(() => new Set(unread.ids || []), [unread.ids])
       const allRows = useMemo(() => buildAllRows({
         list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t,
@@ -3912,10 +4192,29 @@ window.__ModuleLoader__.load({
         filter: view.filter,
         sortBy: activeSortBy,
       }), [view.viewMode, view.workspaceId, view.filter, activeSortBy])
-      const derived = useMemo(
+      const naturalDerived = useMemo(
         () => selectRows(searchedRows, selectionView, config, view.pinnedOrder),
         [searchedRows, selectionView, config, view.pinnedOrder],
       )
+      const currentVisitedAt = currentSessionId ? (visited?.seen?.[currentSessionId] || '') : ''
+      const stableOrderKey = `${scrollScope}|${activeSortBy}|${view.filter}|${normalizeSearchQuery(searchQuery)}|${currentSessionId || ''}|${currentVisitedAt}`
+      const derived = useMemo(() => {
+        if (config.stableOrder === false) return naturalDerived
+        const previous = stableOrderRef.current.get(stableOrderKey) || []
+        const rank = new Map()
+        for (const [index, id] of previous.entries()) if (!rank.has(id)) rank.set(id, index)
+        const existing = naturalDerived.rows.filter(row => rank.has(row.id))
+          .sort((left, right) => rank.get(left.id) - rank.get(right.id))
+        const fresh = naturalDerived.rows.filter(row => !rank.has(row.id))
+        const rows = fresh.length > 0 ? [...fresh, ...existing] : existing
+        const stable = rows.length === naturalDerived.rows.length ? rows : naturalDerived.rows
+        stableOrderRef.current.set(stableOrderKey, stable.map(row => row.id))
+        if (stableOrderRef.current.size > 32) {
+          const oldest = stableOrderRef.current.keys().next().value
+          if (oldest !== undefined && oldest !== stableOrderKey) stableOrderRef.current.delete(oldest)
+        }
+        return { ...naturalDerived, rows: stable, rest: stable.filter(row => row.pinnedSession !== true) }
+      }, [naturalDerived, config.stableOrder, stableOrderKey])
       const pinView = useMemo(
         () => buildPinView(searchedRows, derived, view, config),
         [searchedRows, derived, view, config],
@@ -3955,18 +4254,6 @@ window.__ModuleLoader__.load({
         rows.sort((left, right) => right.updatedAt - left.updatedAt)
         return rows
       }, [list, workspaces, t])
-      const currentSessionId = useMemo(() => {
-        for (const id of list?.ids || []) {
-          const summary = list.byId?.[id]
-          if (summary && summary.retainedBy && (summary.retainedBy.mainView || 0) > 0) return id
-        }
-        return null
-      }, [list])
-      useEffect(() => {
-        if (!stores.visited || !currentSessionId) return
-        const seen = stores.visited.getSnapshot().seen || {}
-        stores.visited.set({ seen: { ...seen, [currentSessionId]: Date.now() } })
-      }, [currentSessionId, stores.visited])
       const locateTargetRow = useMemo(
         () => (currentSessionId ? allRows.find(row => row.id === currentSessionId) || null : null),
         [allRows, currentSessionId],
@@ -4007,12 +4294,14 @@ window.__ModuleLoader__.load({
         try { services.uiWorkspace?.openSession(id) } catch {}
       }
       const saveSidebarScroll = () => {
+        if (config.rememberScroll === false) return
         const node = sidebarScrollRef.current
         if (!node) return
         const current = stores.view.getSnapshot()
         scrollPositionsRef.current.set(workspaceScrollKey(current), node.scrollTop)
       }
       const handleSidebarScroll = () => {
+        if (config.rememberScroll === false) return
         const node = sidebarScrollRef.current
         if (!node) return
         scrollPositionsRef.current.set(workspaceScrollKey(stores.view.getSnapshot()), node.scrollTop)
@@ -4591,7 +4880,7 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(key)
                   delay = Math.max(delay, collapseDelay)
                 }
-                if (config.timeGroupsSingle !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+                if (timeGroupingForView({ viewMode: 'grouped', workspaceId: targetWorkspaceId }, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
                   const targetSort = sortByForView({ ...current, viewMode: 'grouped', workspaceId: targetWorkspaceId })
                   timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                 }
@@ -4608,8 +4897,8 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(targetGroupKey)
                   delay = Math.max(delay, collapseDelay)
                 }
-                if (restore === 'flat' && config.timeGroupsRecent !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
-                  const targetSort = sortByForView({ ...current, viewMode: 'flat', workspaceId: null })
+                if (timeGroupingForView({ viewMode: restore, workspaceId: null }, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+                  const targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
                   timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                 }
               }
@@ -4621,7 +4910,7 @@ window.__ModuleLoader__.load({
                 collapsedKeys.push(key)
                 delay = Math.max(delay, collapseDelay)
               }
-              if (config.timeGroupsSingle !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+              if (timeGroupingForView({ viewMode: 'grouped', workspaceId: singleId }, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
                 timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
               }
             }
@@ -4637,7 +4926,7 @@ window.__ModuleLoader__.load({
               collapsedKeys.push(targetGroupKey)
               delay = Math.max(delay, collapseDelay)
             }
-            if (current.viewMode === 'flat' && config.timeGroupsRecent !== false && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+            if (timeGroupingForView(current, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
               timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
             }
           }
@@ -4720,6 +5009,7 @@ window.__ModuleLoader__.load({
       const mountNode = useNativeSidebarMount(enhancedActive, sidebarRendered)
       const dockMountNode = useNativeDockMount(enhancedActive && config.dockEnabled !== false)
       const onToggleSearch = () => {
+        if (config.sessionSearch === false) return
         if (searchOpen) {
           setSearchOpen(false)
           setSearchQuery('')
@@ -4731,7 +5021,7 @@ window.__ModuleLoader__.load({
         setSearchQuery('')
         try { searchToggleRef.current?.focus?.() } catch {}
       }
-      const search = {
+      const search = config.sessionSearch === false ? null : {
         open: searchOpen,
         query: searchQuery,
         inputRef: searchInputRef,
@@ -5027,6 +5317,9 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-sc-time-groups { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .dsh-sc-time-group { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-sc-time-groups.is-nested { gap: 2px; margin-top: 1px; }
+.dsh-sc-time-groups.is-nested .dsh-sc-time-head { min-height: 20px; font-size: 10px; line-height: 15px; letter-spacing: .08px; }
 .dsh-sc-time-head {
   display: flex; align-items: center; gap: 3px; width: 100%; min-height: 22px; margin: 0; padding: 0 7px;
   border: 0; border-radius: 6px; background: transparent;
@@ -5213,19 +5506,37 @@ button.dsh-sc-time-head:hover { color: var(--dsh-sc-secondary); }
 .dsh-sc-dock-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-sc-dock-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; }
 .dsh-sc-dock-row-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 14px; }
-.dsh-sc-settings { display: flex; flex-direction: column; gap: 18px; box-sizing: border-box; width: 100%; max-width: 760px; padding: 24px; color: var(--dsw-alias-label-primary); }
+.dsh-sc-settings { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; width: 100%; max-width: 720px; padding: 20px 24px; color: var(--dsw-alias-label-primary); }
 .dsh-sc-settings-head h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
 .dsh-sc-settings-head p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }
 .dsh-sc-settings-group { display: flex; flex-direction: column; gap: 8px; }
 .dsh-sc-settings-group h2 { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 600; }
-.dsh-sc-settings-card { overflow: hidden; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }
-.dsh-sc-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 54px; padding: 10px 14px; box-sizing: border-box; }
-.dsh-sc-setting-row + .dsh-sc-setting-row { border-top: 1px solid var(--dsw-alias-border-l1); }
+.dsh-sc-settings-card { overflow: hidden; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 82%, transparent); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }
+.dsh-sc-settings-master { padding-bottom: 8px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent); }
+.dsh-sc-settings-master .dsh-sc-setting-row { min-height: 36px; padding: 2px 2px; }
+.dsh-sc-settings-master .dsh-sc-setting-label { font-size: 13px; font-weight: 600; }
+.dsh-sc-settings-nav { display: flex; min-width: 0; }
+.dsh-sc-settings-nav .dsh-sc-settings-tabs { flex: 1 1 auto; width: 100%; }
+.dsh-sc-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 6px 12px; box-sizing: border-box; }
+.dsh-sc-setting-row + .dsh-sc-setting-row { border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
+.dsh-sc-setting-row.is-child .dsh-sc-setting-copy { padding-left: 14px; }
 .dsh-sc-setting-row .dsh-sc-setting-segmented { flex: 0 0 auto; max-width: min(360px, 52%); }
-.dsh-sc-setting-action { display: inline-flex; flex: none; align-items: center; }
+.dsh-sc-setting-action { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; }
 .dsh-sc-setting-copy { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
-.dsh-sc-setting-label { font-size: 13px; font-weight: 500; }
+.dsh-sc-setting-label { font-size: 12.5px; font-weight: 500; line-height: 18px; }
 .dsh-sc-setting-desc { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.45; }
+.dsh-sc-settings-select-wrap { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.dsh-sc-settings-select {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box; height: 28px; min-width: 132px; max-width: min(260px, 52vw);
+  padding: 0 26px 0 9px; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 88%, transparent); border-radius: 7px;
+  background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 26px; cursor: pointer;
+}
+.dsh-sc-settings-select:hover { border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l1)); }
+.dsh-sc-settings-select:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+.dsh-sc-settings-select:disabled { opacity: .5; cursor: default; }
+.dsh-sc-settings-select-chevron { position: absolute; right: 8px; display: inline-flex; pointer-events: none; color: var(--dsw-alias-label-secondary); }
+.dsh-sc-settings-select option { background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); }
+.dsh-sc-setting-reset { min-height: 42px; }
 .dsh-sc-note { padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dsh-sc-error { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-sc-input { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; }
@@ -5277,7 +5588,7 @@ button.dsh-sc-time-head:hover { color: var(--dsh-sc-secondary); }
 .dsh-sc-undo-close:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dsh-sc-undo-action:focus-visible, .dsh-sc-undo-close:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .dsh-sc-settings-modal { max-height: min(70vh, 640px); overflow-y: auto; margin: -8px -4px; padding: 0 4px; }
-.dsh-sc-settings-modal .dsh-sc-settings { max-width: none; gap: 14px; padding: 4px 2px 12px; }
+.dsh-sc-settings-modal .dsh-sc-settings { max-width: none; gap: 10px; padding: 2px 2px 10px; }
 .dsh-sc-settings-modal .dsh-sc-settings-head { display: none; }
 .dsh-sc-compact .dsh-sc-row { min-height: 46px; padding: 4px 7px; }
 .dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
@@ -5302,7 +5613,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
     function apply(ctx) {
       const locale = safeGet(ctx, 'locale')
       const form = ctx.configForms.get(CONFIG_ID)
-      const initialConfig = normalizeConfig(form.getSnapshot().value)
+      const initialConfig = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
       const collapsePrefs = {
         remember: initialConfig.rememberCollapsed !== false,
         dockPersist: initialConfig.dockPersistCollapsed !== false,
@@ -5458,7 +5769,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         },
         request(sessionId, title) {
           const state = this.state(sessionId)
-          const config = normalizeConfig(form.getSnapshot().value)
+        const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
           if (!stopSessionAvailable(state, config)) {
             stores.toast.set({ message: boundT()('stop.none'), tone: 'info', seq: Date.now() + Math.random() })
             return
@@ -5487,7 +5798,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         async execute(request) {
           if (!stopGuard.start(request.key)) return
           try {
-            const config = normalizeConfig(form.getSnapshot().value)
+        const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
             const state = this.state(request.sessionId)
             if (!config.enabled || !stopSessionAvailable(state, config)) {
               stores.toast.set({ message: boundT()('stop.none'), tone: 'info', seq: Date.now() + Math.random() })
@@ -5553,7 +5864,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         })
         const pinActions = new Set(['workspace/pinSession', 'workspace/unpinSession'])
         const ownsPinMenu = () => {
-          const current = normalizeConfig(form.getSnapshot().value)
+        const current = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
           if (current.enabled === false || current.pinSessions === false) return false
           if (stores.view.getSnapshot().sidebarMode === 'native') return false
           if (stores.runtime.getSnapshot().fallbackNative) return false
@@ -5618,7 +5929,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
       ctx.effect(() => {
         let dispose
         const sync = () => {
-          const config = normalizeConfig(form.getSnapshot().value)
+        const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
           const active = config.enabled && config.stopSession
           if (active && !dispose && contextMenus && typeof contextMenus.register === 'function') {
             dispose = contextMenus.register({
@@ -5626,7 +5937,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
               target: 'session',
               order: 550,
               resolve: (target) => {
-                const current = normalizeConfig(form.getSnapshot().value)
+        const current = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
                 if (!current.enabled) return []
                 const state = stopController.state(target.sessionId)
                 const busy = typeof stopController.isBusy === 'function' && stopController.isBusy(target.sessionId)
@@ -5680,9 +5991,15 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         STORAGE,
         SORT_MODES,
         TIME_GROUP_BUCKETS,
+        TIME_GROUPS_MODES,
+        TIME_GROUPS_MODE_OPTIONS,
+        SESSION_TIME_DISPLAY_MODES,
         SETTINGS_GROUPS,
+        SETTINGS_CATEGORIES,
         CONFIG_FIELDS,
         normalizeConfig,
+        resolvedTimeGroupsMode,
+        rowTimeDisplayFor,
         pendingKind,
         runningChildIds,
         sessionState,
