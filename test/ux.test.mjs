@@ -425,8 +425,18 @@ test('CSS keeps touch actions visible, hidden actions inert, and compact numbers
   const timeHeadMatch = visualCSS.match(/\n\.dsh-sc-time-head \{([^}]*)\}/)
   assert.ok(timeHeadMatch, 'time group headings have their own compact style')
   const timeHead = timeHeadMatch[1]
-  assert.ok(timeHead.includes('padding: 0 7px;') && timeHead.includes('gap: 3px;'), 'time titles align with the row title column')
+  assert.ok(timeHead.includes('padding: 0 7px 0 21px;') && timeHead.includes('gap: 6px;'), 'static time titles align with the row title column')
   assert.ok(timeHead.includes('background: transparent;') && timeHead.includes('border: 0;'), 'time headings add no heavy panel or border')
+  assert.ok(timeHead.includes('font-size: 13px;') && timeHead.includes('font-weight: 600;'))
+  assert.ok(timeHead.includes('color: var(--dsh-sc-secondary);') && !timeHead.includes('var(--dsh-sc-tertiary)'), 'time headings use clear secondary foreground')
+  assert.ok(timeHead.includes('margin: 0 0 5px;'), 'time headings keep 5px below')
+  const timeGroupMatch = visualCSS.match(/\n\.dsh-sc-time-group \{([^}]*)\}/)
+  assert.ok(timeGroupMatch && timeGroupMatch[1].includes('margin-top: 14px;'), 'top-level time groups keep 14px above')
+  assert.ok(/\.dsh-sc-time-groups\.is-nested \.dsh-sc-time-group \{ margin-top: 12px; \}/.test(visualCSS))
+  assert.ok(visualCSS.includes('.dsh-sc-time-rule {') && visualCSS.includes('height: 1px;'), 'light divider follows the time title')
+  assert.ok(visualCSS.includes('.dsh-sc-time-head.has-toggle { padding-left: 7px; cursor: pointer; }'))
+  assert.ok(visualCSS.includes('.dsh-sc-row.is-compact-row') && visualCSS.includes('min-height: 34px;'), 'time-grouped rows get the compact single-line height')
+  assert.ok(visualCSS.includes('.dsh-sc-row-ws-inline, .dsh-sc-row-folder-inline'))
 })
 
 test('session row markup places title alone, state on the right of the meta line, and actions outside the open control', () => {
@@ -2123,9 +2133,9 @@ test('time groups render for Recent and single workspace, hide empty buckets, an
   host = document.getElementById('native-parent').nextElementSibling
   root = await mountAtFixedNow(c.element, host)
   try {
-    assert.equal(document.querySelector('[data-dsh-sc-time-groups]'), null)
-    assert.equal(document.querySelector('.dsh-sc-time-group'), null)
-    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 2, 'All workspaces keeps project groups only')
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 2)
+    assert.equal(document.querySelectorAll('[data-dsh-sc-workspace-time-groups]').length, 2, 'default all views groups within every workspace')
+    assert.equal(document.querySelectorAll('.dsh-sc-time-groups.is-nested').length, 2)
   } finally {
     await unmount(root)
   }
@@ -2202,12 +2212,19 @@ test('grouped rows hide repeated updated time while hover keeps exact time; pins
     const row = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
     assert.ok(row)
     assert.equal(row.hasAttribute('data-dsh-sc-time-hidden'), true)
-    assert.equal(row.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'), false)
+    assert.ok(row.classList.contains('is-compact-row'), 'smart-hidden grouped rows use compact single-line layout')
+    assert.equal(row.querySelector('.dsh-sc-row-sub'), null, 'compact rows omit the second metadata line')
     const hint = '更新时间：2026-06-17 09:00:00'
     assert.equal(row.getAttribute('title'), hint)
-    assert.equal(row.querySelector('.dsh-sc-row-meta').getAttribute('title'), hint)
     assert.ok(row.querySelector('.dsh-sc-row-title').getAttribute('title').includes(hint), 'hovering the title also exposes the time')
     assert.ok(row.querySelector('.dsh-sc-dot'), 'status dot stays on the compact row')
+    assert.ok(row.querySelector('.dsh-sc-row-state'), 'status label stays visible on the compact row')
+    assert.ok(row.querySelector('.dsh-sc-row-actions'), 'pin and menu actions stay outside the open control')
+    const heading = row.closest('.dsh-sc-time-group').querySelector('.dsh-sc-time-head')
+    assert.ok(heading.classList.contains('is-static'))
+    assert.equal(heading.querySelector('.dsh-sc-chevron'), null, 'default time headings show no fold arrow')
+    assert.equal(row.closest('.dsh-sc-time-group').querySelector('button.dsh-sc-time-head'), null)
+    assert.ok(heading.querySelector('.dsh-sc-time-rule'), 'time heading includes a light trailing divider')
 
     const topPinned = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
     assert.equal(topPinned.hasAttribute('data-dsh-sc-time-hidden'), false)
@@ -2284,7 +2301,7 @@ test('status filters and search recompute visible time groups and omit emptied b
 
 test('time groups collapse independently, persist in view state, and restore on remount', async () => {
   setupDom({ header: false })
-  const c = timeGroupHarness()
+  const c = timeGroupHarness({ config: { timeGroupsCollapsible: true } })
   const host = document.getElementById('native-parent').nextElementSibling
   const root = await mountAtFixedNow(c.element, host)
   try {
@@ -2312,7 +2329,7 @@ test('time groups collapse independently, persist in view state, and restore on 
   }
 
   setupDom({ header: false })
-  const restored = timeGroupHarness({ view: { collapsed: { 'time-group:today': true } } })
+  const restored = timeGroupHarness({ config: { timeGroupsCollapsible: true }, view: { collapsed: { 'time-group:today': true } } })
   const restoredHost = document.getElementById('native-parent').nextElementSibling
   const restoredRoot = await mountAtFixedNow(restored.element, restoredHost)
   try {
@@ -2328,7 +2345,7 @@ test('Locate expands only collapsed time groups in single-workspace and Recent v
   let fixture = withCurrentSession(timeGroupFixture(), 'wm')
   let c = timeGroupHarness({
     fixture,
-    config: { animations: false },
+    config: { animations: false, timeGroupsCollapsible: true },
     view: {
       filter: 'running',
       collapsed: { 'time-group:month': true, 'time-group:earlier': true },
@@ -2360,7 +2377,7 @@ test('Locate expands only collapsed time groups in single-workspace and Recent v
   fixture = withCurrentSession(timeGroupFixture(), 'gy')
   c = timeGroupHarness({
     fixture,
-    config: { animations: false },
+    config: { animations: false, timeGroupsCollapsible: true },
     view: {
       viewMode: 'flat',
       workspaceId: null,
@@ -2391,7 +2408,7 @@ test('Locate reports a blocked collapsed time group when auto-expand is disabled
   const fixture = withCurrentSession(timeGroupFixture(), 'wm')
   const c = timeGroupHarness({
     fixture,
-    config: { animations: false, locateExpandCollapsed: false },
+    config: { animations: false, locateExpandCollapsed: false, timeGroupsCollapsible: true },
     view: { collapsed: { 'time-group:month': true } },
   })
   const host = document.getElementById('native-parent').nextElementSibling
@@ -2535,12 +2552,102 @@ test('All views nests compact time groups inside each workspace while project pi
   }
 })
 
+test('time-grouped rows use compact single-line layout, hide redundant context per view, and always-show restores time', async () => {
+  setupDom({ header: false })
+  let c = timeGroupHarness({ view: { viewMode: 'grouped', workspaceId: null } })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.ok(wt.classList.contains('is-compact-row'), 'workspace view nested time-group rows are single-line compact')
+    assert.equal(wt.querySelector('.dsh-sc-row-sub'), null)
+    assert.equal(wt.querySelector('.dsh-sc-row-ws-inline'), null, 'workspace view hides redundant workspace context')
+    assert.equal(wt.querySelector('.dsh-sc-row-ws'), null)
+    assert.equal(wt.getAttribute('title'), '更新时间：2026-06-17 09:00:00')
+    assert.ok(wt.querySelector('.dsh-sc-row-title').textContent.includes('Today task'))
+    assert.ok(wt.querySelector('.dsh-sc-row-state'), 'status remains visible')
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness()
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.ok(wt.classList.contains('is-compact-row'), 'single-workspace time-group rows are compact')
+    assert.equal(wt.querySelector('.dsh-sc-row-ws-inline'), null)
+    assert.equal(wt.querySelector('.dsh-sc-row-meta'), null)
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), true)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ view: { viewMode: 'flat', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.ok(wt.classList.contains('is-compact-row'), 'Recent time-group rows are single-line compact')
+    assert.equal(wt.querySelector('.dsh-sc-row-sub'), null)
+    const ws = wt.querySelector('.dsh-sc-row-ws-inline')
+    assert.ok(ws && ws.textContent === 'One', 'Recent retains owning workspace inline')
+    assert.equal(wt.getAttribute('title'), '更新时间：2026-06-17 09:00:00')
+    assert.ok(wt.querySelector('.dsh-sc-row-title').getAttribute('title').includes('更新时间：2026-06-17 09:00:00'))
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { showWorkspaceName: false }, view: { viewMode: 'flat', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"] .dsh-sc-row-ws-inline'), null)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { sessionTimeDisplay: 'always' }, view: { viewMode: 'flat', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.equal(wt.classList.contains('is-compact-row'), false, 'always-show keeps the normal two-line row with time')
+    assert.ok(wt.querySelector('.dsh-sc-row-sub'))
+    assert.ok(wt.querySelector('.dsh-sc-row-meta').textContent.includes('One'))
+    assert.ok(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'))
+    assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), false)
+    assert.equal(wt.getAttribute('title'), null)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { sessionTimeDisplay: 'always' }, view: { viewMode: 'grouped', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
+    assert.equal(wt.classList.contains('is-compact-row'), false)
+    const meta = wt.querySelector('.dsh-sc-row-meta').textContent
+    assert.ok(meta.includes('3 小时前'), 'always-show still shows concrete time inside workspace time groups')
+    assert.equal(meta.includes('One'), false, 'workspace context stays hidden in all-workspaces workspace view')
+    assert.equal(meta.includes('demo'), false)
+  } finally {
+    await unmount(root)
+  }
+})
+
 test('Locate opens a nested time group inside All views along with its workspace group', async () => {
   setupDom({ header: false })
   const fixture = withCurrentSession(timeGroupFixture(), 'wm')
   const c = timeGroupHarness({
     fixture,
-    config: { timeGroupsMode: 'all', animations: false },
+    config: { timeGroupsMode: 'all', animations: false, timeGroupsCollapsible: true },
     view: {
       viewMode: 'grouped',
       workspaceId: null,
@@ -2574,6 +2681,7 @@ test('Session time dropdown modes control rows, pins, dock rows, and tooltips in
   try {
     const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
     assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), false)
+    assert.equal(wt.classList.contains('is-compact-row'), false, 'always-show keeps the two-line row with concrete time')
     assert.ok(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'))
     assert.equal(wt.getAttribute('title'), null)
     const wp = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
@@ -2596,7 +2704,8 @@ test('Session time dropdown modes control rows, pins, dock rows, and tooltips in
     const wt = document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wt"]')
     assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), true)
     assert.equal(wt.getAttribute('title'), null)
-    assert.equal(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'), false)
+    assert.ok(wt.classList.contains('is-compact-row'))
+    assert.equal(wt.querySelector('.dsh-sc-row-meta'), null)
     assert.equal(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]').hasAttribute('data-dsh-sc-time-hidden'), true)
     const gt = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
     assert.equal(gt.hasAttribute('data-dsh-sc-time-hidden'), true)
@@ -2774,12 +2883,12 @@ test('settings tabs update grouping/time-display controls live, hide children wi
   }
   try {
     assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'list')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'recent-single')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
     assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
-    assert.ok(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]'))
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'false')
 
     await toggleSwitch('timeGroupsCollapsible')
-    assert.equal(form.getSnapshot().user.timeGroupsCollapsible, false)
+    assert.equal(form.getSnapshot().user.timeGroupsCollapsible, true)
     await changeSelect('timeGroupsMode', 'off')
     assert.equal(form.getSnapshot().user.timeGroupsMode, 'off')
     assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]'), null)
@@ -2787,7 +2896,7 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     assert.equal(form.getSnapshot().user.timeGroupsMode, 'all')
     const collapsibleAgain = document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]')
     assert.ok(collapsibleAgain, 'child returns when grouping is re-enabled')
-    assert.equal(collapsibleAgain.querySelector('[role="switch"]').getAttribute('aria-checked'), 'false', 'hidden child preference is preserved')
+    assert.equal(collapsibleAgain.querySelector('[role="switch"]').getAttribute('aria-checked'), 'true', 'hidden child preference is preserved')
     await changeSelect('sessionTimeDisplay', 'hover')
     assert.equal(form.getSnapshot().user.sessionTimeDisplay, 'hover')
     assert.equal(form.getSnapshot().user.timeGroupsMode, 'all', 'time display changes independently of grouping')
@@ -2831,9 +2940,9 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     assert.ok(document.querySelector('[role="status"]').textContent.includes('已恢复默认设置'))
     assert.equal(view.getSnapshot().sidebarMode, 'enhanced', 'reset does not switch sidebar mode')
     await openCategory('会话列表')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'recent-single')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
     assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'true')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'false')
   } finally {
     await unmount(root)
     container.remove()
@@ -2842,7 +2951,7 @@ test('settings tabs update grouping/time-display controls live, hide children wi
 
 test('SessionControlRuntime applies grouping, session-time, and search changes from the shared form immediately', async () => {
   setupDom({ header: false })
-  const form = statefulForm()
+  const form = statefulForm({ timeGroupsMode: 'recent-single' })
   const c = createHarness({ ...timeGroupFixture(), form, liveConfig: true })
   const host = document.getElementById('native-parent').nextElementSibling
   const root = await mountAtFixedNow(c.element, host)
@@ -2850,7 +2959,7 @@ test('SessionControlRuntime applies grouping, session-time, and search changes f
     await act(async () => {
       c.stores.view.set({ ...c.stores.view.getSnapshot(), viewMode: 'grouped', workspaceId: null })
     })
-    assert.equal(document.querySelector('.dsh-sc-time-group'), null, 'default recent-single does not group the All workspaces project view')
+    assert.equal(document.querySelector('.dsh-sc-time-group'), null, 'explicit recent-single does not group the All workspaces project view')
     await act(async () => { form.set('timeGroupsMode', 'all'); await Promise.resolve() })
     await flush(10)
     assert.ok(document.querySelector('[data-dsh-sc-workspace-time-groups] .dsh-sc-time-group'), 'switching to All views takes effect without remount')

@@ -23,7 +23,7 @@ export const Config = z.object({
   showCounts: bool(true, 'Show status counts beside filters and in the dock.'),
   showViewSwitch: bool(true, 'Offer grouped-by-workspace and flat session views in the More menu.'),
   showSortMenu: bool(true, 'Offer last-updated, last-visited, and created-time sorting in the More menu.'),
-  timeGroupsMode: text('recent-single', 'Local time grouping mode: off, recent, recent-single, or all views. Legacy timeGroupsRecent/timeGroupsSingle preferences are honored until this field is explicitly set.'),
+  timeGroupsMode: text('all', 'Local time grouping mode: off, recent, recent-single, or all views (default). Explicit legacy timeGroupsRecent/timeGroupsSingle preferences remain honored until this field is explicitly set.'),
   sessionTimeDisplay: text('smart', 'Session row time display: smart (hide repeated time inside time groups), always, never, or hover. Legacy showUpdatedAt/timeGroupsHideRowTime preferences are honored until this field is explicitly set.'),
   sessionSearch: bool(true, 'Offer the local session search button and field in the sidebar toolbar.'),
   stableOrder: bool(true, 'Keep established row order stable when timestamps change in the background; sort changes, filters, search, workspace switches, and main-view navigation establish a new order.'),
@@ -31,7 +31,7 @@ export const Config = z.object({
   // Legacy time-group toggles remain accepted for lossless normalization/migration, but the settings page uses timeGroupsMode.
   timeGroupsRecent: bool(true, 'Group sessions by Today, Yesterday, This week, This month, and Earlier in the all-workspaces Recent view.'),
   timeGroupsSingle: bool(true, 'Group sessions by Today, Yesterday, This week, This month, and Earlier in the single-workspace list.'),
-  timeGroupsCollapsible: bool(true, 'Allow time group headings to collapse and expand independently while time grouping is enabled.'),
+  timeGroupsCollapsible: bool(false, 'Show a lightweight fold control on time group headings while time grouping is enabled. Off by default so headings stay clean.'),
   // Legacy time-display toggle; sessionTimeDisplay supersedes it after explicit selection.
   timeGroupsHideRowTime: bool(true, 'Legacy hide-repeated-row-times preference; superseded by sessionTimeDisplay when explicitly set.'),
   locateCurrentSession: bool(true, 'Show the locate-current-session button in the workspace toolbar.'),

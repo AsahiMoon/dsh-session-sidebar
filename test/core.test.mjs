@@ -97,10 +97,11 @@ test('manifest exposes one native settings section and the expected config field
   for (const key of ['locateCurrentSession', 'locateSwitchWorkspace', 'locateExpandCollapsed']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
   }
-  for (const key of ['timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsCollapsible', 'timeGroupsHideRowTime']) {
-    assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
-  }
-  assert.equal(core.DEFAULTS.timeGroupsMode, 'recent-single')
+for (const key of ['timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime']) {
+  assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
+}
+assert.equal(core.DEFAULTS.timeGroupsMode, 'all')
+assert.equal(core.DEFAULTS.timeGroupsCollapsible, false, 'time-group labels show no fold arrows by default')
   assert.equal(core.DEFAULTS.sessionTimeDisplay, 'smart')
   for (const key of ['sessionSearch', 'stableOrder', 'rememberScroll']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
@@ -845,10 +846,15 @@ test('updated, visited, and created sort bases drive both row order and time buc
 
 test('time grouping mode covers off, recent, recent-single, single, and all views', () => {
   const defaults = core.normalizeConfig({})
-  assert.equal(defaults.timeGroupsMode, 'recent-single')
+  assert.equal(defaults.timeGroupsMode, 'all')
+  assert.equal(defaults.timeGroupsCollapsible, false)
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, defaults), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, defaults), true)
-  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, defaults), false, 'all-workspaces project grouping is unchanged')
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, defaults), true, 'new default groups within every workspace')
+  const recentSingle = core.normalizeConfig({ timeGroupsMode: 'recent-single' }, { timeGroupsMode: 'recent-single' })
+  assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, recentSingle), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, recentSingle), true)
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, recentSingle), false)
   const all = core.normalizeConfig({ timeGroupsMode: 'all' }, { timeGroupsMode: 'all' })
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
@@ -882,12 +888,22 @@ test('time grouping mode covers off, recent, recent-single, single, and all view
 
 test('legacy time-group booleans migrate losslessly until the new dropdown is explicitly set', () => {
   const derive = legacy => core.normalizeConfig({ ...core.DEFAULTS, timeGroupsRecent: legacy.recent, timeGroupsSingle: legacy.single, timeGroupsMode: core.DEFAULTS.timeGroupsMode })
-  assert.equal(derive({ recent: true, single: true }).timeGroupsMode, 'recent-single')
   assert.equal(derive({ recent: false, single: false }).timeGroupsMode, 'off')
   assert.equal(derive({ recent: true, single: false }).timeGroupsMode, 'recent')
   assert.equal(derive({ recent: false, single: true }).timeGroupsMode, 'single', 'legacy single-only remains supported internally')
   assert.equal(derive({ recent: false, single: true }).timeGroupsRecent, false, 'legacy values stay inspectable')
   assert.equal(derive({ recent: false, single: true }).timeGroupsSingle, true)
+  const explicitLegacyDefaults = core.normalizeConfig(
+    { ...core.DEFAULTS, timeGroupsRecent: true, timeGroupsSingle: true },
+    { timeGroupsRecent: true, timeGroupsSingle: true },
+  )
+  assert.equal(explicitLegacyDefaults.timeGroupsMode, 'recent-single', 'explicit old defaults are preserved, not overwritten by the new default')
+  assert.equal(core.normalizeConfig({}).timeGroupsMode, 'all', 'fresh configuration uses the new default')
+  const keepExplicitNew = core.normalizeConfig(
+    { ...core.DEFAULTS, timeGroupsRecent: false, timeGroupsSingle: false, timeGroupsMode: 'recent-single' },
+    { timeGroupsMode: 'recent-single', timeGroupsRecent: false, timeGroupsSingle: false },
+  )
+  assert.equal(keepExplicitNew.timeGroupsMode, 'recent-single', 'an explicit 0.13 choice survives the default change')
   const explicit = core.normalizeConfig({
     ...core.DEFAULTS,
     timeGroupsRecent: false,

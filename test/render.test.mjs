@@ -139,13 +139,13 @@ test('settings page renders compact top master, four category tabs, list control
     '启用工作区区域折叠', '启用独立工作区折叠', '启用功能区域折叠', '启用插件区域折叠',
     '启用置顶区域折叠', '启用进行中会话坞折叠', '记住折叠状态',
   ]) assert.ok(html.includes(text), `missing ${text}`)
-  for (const option of ['关闭', '仅最近会话视图', '最近会话及单独工作区', '所有视图']) {
+  for (const option of ['关闭', '仅最近会话', '最近会话及单独工作区', '所有视图']) {
     assert.ok(html.includes(`>${option}</option>`), `missing time group option ${option}`)
   }
   for (const option of ['智能显示', '始终显示', '始终隐藏', '悬停显示']) {
     assert.ok(html.includes(`>${option}</option>`), `missing session time option ${option}`)
   }
-  assert.ok(html.includes('<option value="recent-single" selected="">最近会话及单独工作区</option>'))
+  assert.ok(html.includes('<option value="all" selected="">所有视图</option>'))
   assert.ok(html.includes('<option value="smart" selected="">智能显示</option>'))
   assert.ok(html.includes('data-dsh-sc-settings-master'))
   assert.ok(html.includes('data-dsh-sc-sidebar-mode="enhanced"'))
@@ -182,8 +182,8 @@ test('settings page renders compact top master, four category tabs, list control
 })
 
 test('settings children follow parent switches and restore when parent returns', () => {
-  const renderSettings = (overrides, initialCategory) => renderToStaticMarkup(React.createElement(core.SettingsPage, {
-    form: fakeForm({ ...core.DEFAULTS, ...overrides }, {}),
+  const renderSettings = (overrides, initialCategory, user = {}) => renderToStaticMarkup(React.createElement(core.SettingsPage, {
+    form: fakeForm({ ...core.DEFAULTS, ...overrides }, user),
     locale: null,
     stores: { view: core.createStore(null, { sidebarMode: 'enhanced' }) },
     initialCategory,
@@ -193,11 +193,11 @@ test('settings children follow parent switches and restore when parent returns',
   assert.ok(!listOff.includes('data-dsh-sc-setting="showCounts"'))
   const listOn = renderSettings({ showFilters: true }, 'list')
   assert.ok(listOn.includes('data-dsh-sc-setting="showCounts"'))
-  const groupingOff = renderSettings({ timeGroupsRecent: false, timeGroupsSingle: false }, 'list')
+  const groupingOff = renderSettings({ timeGroupsMode: 'off' }, 'list', { timeGroupsMode: 'off' })
   assert.ok(groupingOff.includes('data-dsh-sc-setting="timeGroupsMode"'))
   assert.ok(!groupingOff.includes('data-dsh-sc-setting="timeGroupsCollapsible"'), 'collapsible time groups hide when grouping is off')
   assert.ok(groupingOff.includes('data-dsh-sc-setting="sessionTimeDisplay"'), 'session time remains independently configurable when grouping is off')
-  const groupingOn = renderSettings({ timeGroupsRecent: true, timeGroupsSingle: true }, 'list')
+  const groupingOn = renderSettings({}, 'list')
   assert.ok(groupingOn.includes('data-dsh-sc-setting="timeGroupsCollapsible"'))
 
   const pinsOff = renderSettings({ pinSessions: false }, 'pins')
@@ -450,7 +450,7 @@ test('workspace pin mode has no global pinned area and keeps pinned rows first i
   assert.ok(!html.includes('dsh-sc-pinned-section'))
   assert.ok(html.includes('dsh-sc-pinned-item'))
   assert.ok(html.includes('draggable="true"'))
-  assert.ok(html.indexOf('title="Pinned"') < html.indexOf('title="Beta"'))
+  assert.ok(html.indexOf('data-session-id="pinned-row"') < html.indexOf('data-session-id="normal-row"'))
 })
 
 test('collapse settings remove fold controls and force collapsed regions open', () => {

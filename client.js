@@ -55,10 +55,10 @@ window.__ModuleLoader__.load({
       showCounts: true,
       showViewSwitch: true,
       showSortMenu: true,
-      timeGroupsMode: 'recent-single',
+      timeGroupsMode: 'all',
       timeGroupsRecent: true,
       timeGroupsSingle: true,
-      timeGroupsCollapsible: true,
+      timeGroupsCollapsible: false,
       sessionTimeDisplay: 'smart',
       timeGroupsHideRowTime: true,
       sessionSearch: true,
@@ -316,7 +316,7 @@ window.__ModuleLoader__.load({
         'setting.timeGroupsMode': '时间分组',
         'setting.timeGroupsModeDesc': '按本地时间将普通会话分组；全局置顶独立，工作区内置顶固定在对应列表顶部。',
         'setting.timeGroupsModeOff': '关闭',
-        'setting.timeGroupsModeRecent': '仅最近会话视图',
+        'setting.timeGroupsModeRecent': '仅最近会话',
         'setting.timeGroupsModeRecentSingle': '最近会话及单独工作区',
         'setting.timeGroupsModeAll': '所有视图',
         'setting.timeGroupsModeLegacySingle': '仅单独工作区（旧版）',
@@ -931,6 +931,18 @@ window.__ModuleLoader__.load({
       return 'off'
     }
 
+    function hasExplicitLegacyTimeGroupPreference(raw, user) {
+      if (user && typeof user === 'object') {
+        return Object.prototype.hasOwnProperty.call(user, 'timeGroupsRecent')
+          || Object.prototype.hasOwnProperty.call(user, 'timeGroupsSingle')
+      }
+      if (!raw || typeof raw !== 'object') return false
+      const hasRecent = Object.prototype.hasOwnProperty.call(raw, 'timeGroupsRecent')
+      const hasSingle = Object.prototype.hasOwnProperty.call(raw, 'timeGroupsSingle')
+      if (!hasRecent && !hasSingle) return false
+      return raw.timeGroupsRecent !== DEFAULTS.timeGroupsRecent || raw.timeGroupsSingle !== DEFAULTS.timeGroupsSingle
+    }
+
     function resolvedTimeGroupsMode(config) {
       if (TIME_GROUPS_MODES.includes(config?.timeGroupsMode)) return config.timeGroupsMode
       return legacyTimeGroupsMode(config || {})
@@ -965,8 +977,14 @@ window.__ModuleLoader__.load({
       if (hasExplicitNewField(raw, user, 'timeGroupsMode') && TIME_GROUPS_MODES.includes(raw.timeGroupsMode)) {
         next.timeGroupsMode = raw.timeGroupsMode
       }
-      else {
+      else if (hasExplicitLegacyTimeGroupPreference(raw, user)) {
         next.timeGroupsMode = legacyTimeGroupsMode(next)
+      }
+      else if (TIME_GROUPS_MODES.includes(raw.timeGroupsMode)) {
+        next.timeGroupsMode = raw.timeGroupsMode
+      }
+      else {
+        next.timeGroupsMode = DEFAULTS.timeGroupsMode
       }
       if (hasExplicitNewField(raw, user, 'sessionTimeDisplay') && SESSION_TIME_DISPLAY_MODES.includes(raw.sessionTimeDisplay)) {
         next.sessionTimeDisplay = raw.sessionTimeDisplay
@@ -2584,14 +2602,23 @@ window.__ModuleLoader__.load({
         else if (id.startsWith('folder:')) onMove(row.id, id === 'folder:none' ? null : id.slice(7))
       }
       const metaParts = []
-      if (showWorkspace && row.workspaceName) metaParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
       const timeDisplay = rowTimeDisplayFor(config, inTimeGroup)
       const showRowTime = Boolean(row.updatedAt && timeDisplay === 'show')
       const hideRowTime = Boolean(row.updatedAt && !showRowTime)
       const timeTooltipEnabled = timeDisplay === 'smart-hidden' || timeDisplay === 'hover'
       const updatedHint = row.updatedAt && timeTooltipEnabled ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : ''
-      if (showRowTime) metaParts.push(h('span', { key: 'time' }, formatRelativeTime(row.updatedAt, now, t)))
-      if (row.folderName) metaParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder', title: row.folderName }, row.folderName))
+      const compactRow = Boolean(inTimeGroup && timeDisplay !== 'show')
+      const showWorkspaceMeta = Boolean(showWorkspace && row.workspaceName && (row.pinnedSession === true || config.showWorkspaceName !== false))
+      if (!compactRow) {
+        if (showWorkspaceMeta) metaParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
+        if (showRowTime) metaParts.push(h('span', { key: 'time' }, formatRelativeTime(row.updatedAt, now, t)))
+        if (row.folderName) metaParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder', title: row.folderName }, row.folderName))
+      }
+      const compactInlineParts = []
+      if (compactRow) {
+        if (showWorkspaceMeta) compactInlineParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws-inline', title: row.workspaceName }, row.workspaceName))
+        if (row.folderName) compactInlineParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder-inline', title: row.folderName }, row.folderName))
+      }
       const meta = []
       for (const part of metaParts) {
         if (meta.length > 0) meta.push(h('span', { key: `sep-${part.key}`, className: 'dsh-sc-meta-sep', 'aria-hidden': true }, '·'))
@@ -2613,7 +2640,8 @@ window.__ModuleLoader__.load({
       ) : null
       return h('div', {
         className: 'dsh-sc-row' + (current ? ' is-current' : '') + (selected ? ' is-selected' : '')
-          + (located ? ' is-located' : '') + (row.state.tone !== 'idle' ? ` is-${row.state.tone}` : ''),
+          + (located ? ' is-located' : '') + (row.state.tone !== 'idle' ? ` is-${row.state.tone}` : '')
+          + (compactRow ? ' is-compact-row' : ''),
         role: 'group',
         'data-session-id': row.id,
         title: updatedHint || undefined,
@@ -2642,13 +2670,16 @@ window.__ModuleLoader__.load({
           },
         },
           h('span', { className: `dsh-sc-dot dsh-sc-dot--${row.state.tone}`, 'aria-hidden': true }),
-          h('span', { className: 'dsh-sc-row-main' },
+          h('span', { className: 'dsh-sc-row-main' + (compactRow ? ' is-compact' : '') },
             h('span', { className: 'dsh-sc-row-title', title: updatedHint ? `${row.title}\n${updatedHint}` : row.title }, row.title),
-            meta.length > 0 || stateNode ? h('span', { className: 'dsh-sc-row-sub' },
-              h('span', { className: 'dsh-sc-row-meta', title: updatedHint || undefined }, meta),
-              stateNode,
-            ) : null,
+            compactRow
+              ? compactInlineParts
+              : (meta.length > 0 || stateNode ? h('span', { className: 'dsh-sc-row-sub' },
+                h('span', { className: 'dsh-sc-row-meta', title: updatedHint || undefined }, meta),
+                stateNode,
+              ) : null),
           ),
+          compactRow ? stateNode : null,
         ),
         h('div', { className: 'dsh-sc-row-actions' },
           config.pinSessions && allowPin ? h('button', {
@@ -3286,7 +3317,7 @@ window.__ModuleLoader__.load({
         view.pinnedOrder,
       )
       const timeGroupingEnabled = timeGroupingForView(view, config)
-      const timeGroupsCollapsibleEnabled = config.timeGroupsCollapsible !== false
+      const timeGroupsCollapsibleEnabled = config.timeGroupsCollapsible === true
       const ordinaryListedRows = listedRows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
       const pinNavFor = (row) => {
         if (row.pinnedSession !== true) return null
@@ -3566,18 +3597,19 @@ window.__ModuleLoader__.load({
               timeGroupsCollapsibleEnabled
                 ? h('button', {
                   type: 'button',
-                  className: 'dsh-sc-time-head',
+                  className: 'dsh-sc-time-head has-toggle',
                   'aria-expanded': !collapsed,
                   'aria-label': actionLabel,
                   title: actionLabel,
                   onClick: () => actions.toggleTimeGroup?.(group.key),
                 },
-                  renderChevron(collapsed, 11),
+                  renderChevron(collapsed, 12),
                   h('span', { className: 'dsh-sc-time-title' }, title),
+                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 )
                 : h('div', { className: 'dsh-sc-time-head is-static' },
-                  h('span', { className: 'dsh-sc-time-chevron-spacer', 'aria-hidden': true }),
                   h('span', { className: 'dsh-sc-time-title' }, title),
+                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 ),
               h(CollapseWrap, { collapsed },
                 h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
@@ -3874,7 +3906,7 @@ window.__ModuleLoader__.load({
                               }, pinnedInGroup.map(row => renderPinnedRow(row, 'workspace', group.type !== 'workspace')))
                               : null,
                             h(Fragment, { key: 'time-groups' },
-                              renderTimeGroupsFor(ordinaryInGroup, group.type !== 'workspace', true),
+                              renderTimeGroupsFor(ordinaryInGroup, false, true),
                             ),
                           ]
                         })(),
@@ -4550,7 +4582,7 @@ window.__ModuleLoader__.load({
         stores.view.set({ ...current, collapsed })
       }
       const toggleTimeGroup = (key) => {
-        if (config.timeGroupsCollapsible === false || !key) return
+        if (config.timeGroupsCollapsible !== true || !key) return
         const current = stores.view.getSnapshot()
         const collapsed = { ...(current.collapsed || {}) }
         if (collapsed[key]) delete collapsed[key]
@@ -4880,7 +4912,7 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(key)
                   delay = Math.max(delay, collapseDelay)
                 }
-                if (timeGroupingForView({ viewMode: 'grouped', workspaceId: targetWorkspaceId }, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+                if (timeGroupingForView({ viewMode: 'grouped', workspaceId: targetWorkspaceId }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
                   const targetSort = sortByForView({ ...current, viewMode: 'grouped', workspaceId: targetWorkspaceId })
                   timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                 }
@@ -4897,7 +4929,7 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(targetGroupKey)
                   delay = Math.max(delay, collapseDelay)
                 }
-                if (timeGroupingForView({ viewMode: restore, workspaceId: null }, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+                if (timeGroupingForView({ viewMode: restore, workspaceId: null }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
                   const targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
                   timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                 }
@@ -4910,7 +4942,7 @@ window.__ModuleLoader__.load({
                 collapsedKeys.push(key)
                 delay = Math.max(delay, collapseDelay)
               }
-              if (timeGroupingForView({ viewMode: 'grouped', workspaceId: singleId }, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+              if (timeGroupingForView({ viewMode: 'grouped', workspaceId: singleId }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
                 timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
               }
             }
@@ -4926,7 +4958,7 @@ window.__ModuleLoader__.load({
               collapsedKeys.push(targetGroupKey)
               delay = Math.max(delay, collapseDelay)
             }
-            if (timeGroupingForView(current, config) && config.timeGroupsCollapsible !== false && !targetIsWorkspacePin) {
+            if (timeGroupingForView(current, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
               timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
             }
           }
@@ -5302,6 +5334,9 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-section-head { flex: 1 1 auto; text-align: left; }
 .dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; padding: 0; text-align: left; }
 .dsh-sc-section-title, .dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-group-head { min-height: 28px; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }
+.dsh-sc-group-head .dsh-sc-group-toggle { gap: 5px; }
+.dsh-sc-group-head .dsh-sc-group-title { color: var(--dsw-alias-label-primary); }
 .dsh-sc-count { flex: none; color: var(--dsh-sc-secondary); font-size: 10px; font-variant-numeric: tabular-nums; }
 .dsh-sc-status-hints { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--dsh-sc-secondary); font-size: 10px; font-variant-numeric: tabular-nums; overflow: hidden; }
 .dsh-sc-status-hint { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
@@ -5315,22 +5350,24 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-plus { display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; font-weight: 500; }
 .dsh-sc-rows { display: flex; flex-direction: column; gap: 1px; }
 .dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.dsh-sc-time-groups { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.dsh-sc-time-group { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-sc-time-groups { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 14px; }
 .dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.dsh-sc-time-groups.is-nested { gap: 2px; margin-top: 1px; }
-.dsh-sc-time-groups.is-nested .dsh-sc-time-head { min-height: 20px; font-size: 10px; line-height: 15px; letter-spacing: .08px; }
+.dsh-sc-time-groups.is-nested { gap: 0; margin-top: 0; }
+.dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 12px; }
+.dsh-sc-time-groups.is-nested .dsh-sc-time-head { min-height: 20px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: .02px; }
 .dsh-sc-time-head {
-  display: flex; align-items: center; gap: 3px; width: 100%; min-height: 22px; margin: 0; padding: 0 7px;
-  border: 0; border-radius: 6px; background: transparent;
-  color: var(--dsh-sc-tertiary); font: inherit; font-size: 10.5px; font-weight: 500; line-height: 16px; letter-spacing: .12px;
-  text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 5px; padding: 0 7px 0 21px;
+  border: 0; border-radius: 0; background: transparent;
+  color: var(--dsh-sc-secondary); font: inherit; font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: .02px;
+  text-align: left; cursor: default;
 }
+.dsh-sc-time-head.has-toggle { padding-left: 7px; cursor: pointer; }
 .dsh-sc-time-head.is-static { cursor: default; }
-.dsh-sc-time-head .dsh-sc-chevron { flex: none; opacity: .82; }
-.dsh-sc-time-chevron-spacer { display: inline-block; flex: none; width: 11px; height: 11px; }
-.dsh-sc-time-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.dsh-sc-time-head:hover { color: var(--dsh-sc-secondary); }
+.dsh-sc-time-head.has-toggle .dsh-sc-chevron { flex: none; opacity: .72; }
+.dsh-sc-time-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-time-rule { flex: 1 1 auto; min-width: 10px; height: 1px; background: color-mix(in srgb, var(--dsw-alias-border-l1) 78%, transparent); }
+button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary); }
 .dsh-sc-pinned-section { min-width: 0; }
 .dsh-sc-pinned-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; }
 .dsh-sc-pinned-item { display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }
@@ -5596,6 +5633,20 @@ button.dsh-sc-time-head:hover { color: var(--dsh-sc-secondary); }
 .dsh-sc-compact .dsh-sc-row-meta, .dsh-sc-compact .dsh-sc-row-state { font-size: 11px; line-height: 14px; }
 .dsh-sc-compact .dsh-sc-dock-row { padding-block: 3px; }
 .dsh-sc-compact .dsh-sc-dock-row-title { font-size: 11px; }
+.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 7px; }
+.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 30px; padding: 3px 7px; }
+.dsh-sc-row.is-compact-row .dsh-sc-row-open { align-items: center; }
+.dsh-sc-row.is-compact-row .dsh-sc-row-open .dsh-sc-dot { margin-top: 0; }
+.dsh-sc-row.is-compact-row .dsh-sc-row-main.is-compact { flex-direction: row; align-items: center; gap: 6px; }
+.dsh-sc-row.is-compact-row .dsh-sc-row-title { flex: 0 1 auto; min-width: 0; line-height: 18px; }
+.dsh-sc-row-ws-inline, .dsh-sc-row-folder-inline {
+  flex: 0 1 auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; font-weight: 400;
+}
+.dsh-sc-row.is-compact-row .dsh-sc-row-state { flex: none; max-width: 36%; margin-left: 2px; font-size: 11px; line-height: 15px; }
+@media (hover: hover) and (pointer: fine) {
+  .dsh-sc-row.is-compact-row .dsh-sc-row-actions { top: 50%; bottom: auto; transform: translateY(-50%); }
+}
 .dsh-sc-no-anim *, .dsh-sc-no-anim *::before, .dsh-sc-no-anim *::after { animation: none !important; transition: none !important; }
 html[data-dsh-sc-animations="off"] .dsh-sc-collapse,
 html[data-dsh-sc-animations="off"] .dsh-sc-chevron,
