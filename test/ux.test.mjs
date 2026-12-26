@@ -443,6 +443,8 @@ test('CSS keeps touch actions visible, hidden actions inert, and compact numbers
   assert.ok(visualCSS.includes('--dsh-sc-row-outline: color-mix(in srgb, var(--dsw-alias-border-l1) 28%, transparent);'))
   assert.ok(visualCSS.includes('.dsh-sc-pinned-section .dsh-sc-row, .dsh-sc-pinned-item .dsh-sc-row {'))
   assert.ok(visualCSS.includes('linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, var(--dsw-alias-bg-layer-1))'))
+  assert.ok(visualCSS.includes('.dsh-sc-dimension-chip {') && visualCSS.includes('.dsh-sc-dimension-chip.is-active {'))
+  assert.ok(visualCSS.includes(".dsh-sc-dimension-chip.is-active::before {") && visualCSS.includes("content: '✓';"))
 })
 
 test('session row markup places title alone, state on the right of the meta line, and actions outside the open control', () => {
@@ -2227,9 +2229,9 @@ test('grouped rows hide repeated updated time while hover keeps exact time; pins
     assert.ok(row.querySelector('.dsh-sc-row-state'), 'status label stays visible on the compact row')
     assert.ok(row.querySelector('.dsh-sc-row-actions'), 'pin and menu actions stay outside the open control')
     const heading = row.closest('.dsh-sc-time-group').querySelector('.dsh-sc-time-head')
-    assert.ok(heading.classList.contains('is-static'))
-    assert.equal(heading.querySelector('.dsh-sc-chevron'), null, 'default time headings show no fold arrow')
-    assert.equal(row.closest('.dsh-sc-time-group').querySelector('button.dsh-sc-time-head'), null)
+    assert.ok(heading.classList.contains('has-toggle'), 'time headings are collapsible by default')
+    assert.ok(heading.querySelector('.dsh-sc-chevron'), 'default headings expose a light fold arrow')
+    assert.equal(heading.getAttribute('aria-expanded'), 'true')
     assert.ok(heading.querySelector('.dsh-sc-time-rule'), 'time heading includes a light trailing divider')
 
     const topPinned = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
@@ -2891,10 +2893,10 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'list')
     assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
     assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'false')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'true')
 
     await toggleSwitch('timeGroupsCollapsible')
-    assert.equal(form.getSnapshot().user.timeGroupsCollapsible, true)
+    assert.equal(form.getSnapshot().user.timeGroupsCollapsible, false)
     await changeSelect('timeGroupsMode', 'off')
     assert.equal(form.getSnapshot().user.timeGroupsMode, 'off')
     assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]'), null)
@@ -2902,7 +2904,7 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     assert.equal(form.getSnapshot().user.timeGroupsMode, 'all')
     const collapsibleAgain = document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]')
     assert.ok(collapsibleAgain, 'child returns when grouping is re-enabled')
-    assert.equal(collapsibleAgain.querySelector('[role="switch"]').getAttribute('aria-checked'), 'true', 'hidden child preference is preserved')
+    assert.equal(collapsibleAgain.querySelector('[role="switch"]').getAttribute('aria-checked'), 'false', 'hidden child preference is preserved')
     await changeSelect('sessionTimeDisplay', 'hover')
     assert.equal(form.getSnapshot().user.sessionTimeDisplay, 'hover')
     assert.equal(form.getSnapshot().user.timeGroupsMode, 'all', 'time display changes independently of grouping')
@@ -2948,7 +2950,7 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     await openCategory('会话列表')
     assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
     assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'false')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'true')
   } finally {
     await unmount(root)
     container.remove()
@@ -3029,5 +3031,177 @@ test('legacy stored time switches display as migrated dropdown values and can be
   } finally {
     await unmount(root)
     container.remove()
+  }
+})
+
+test('time-dimension chips toggle independently, keep at least one active, hide with grouping, and reset', async () => {
+  setupDom({ header: false })
+  const form = statefulForm()
+  const view = core.createStore(null, { sidebarMode: 'enhanced' })
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  await act(async () => {
+    root.render(React.createElement(core.SettingsPage, { form, locale: null, stores: { view } }))
+  })
+  const chips = () => Array.from(document.querySelectorAll('[data-dsh-sc-setting="timeGroupDimensions"] .dsh-sc-dimension-chip'))
+  const chip = label => chips().find(button => button.textContent === label)
+  const clickChip = async label => {
+    const target = chip(label)
+    assert.ok(target, `chip ${label}`)
+    await act(async () => { click(target); await Promise.resolve() })
+    await flush(0)
+  }
+  const changeSelect = async (key, value) => {
+    await act(async () => { selectValue(document.querySelector(`[data-dsh-sc-setting="${key}"] select`), value); await Promise.resolve() })
+    await flush(0)
+  }
+  try {
+    assert.deepEqual(chips().map(button => button.textContent), ['今天', '昨天', '本周', '本月', '更早'])
+    assert.ok(chips().every(button => button.getAttribute('aria-pressed') === 'true'))
+    await clickChip('昨天')
+    await clickChip('本周')
+    await clickChip('本月')
+    await clickChip('更早')
+    assert.equal(form.getSnapshot().user.timeGroupYesterday, false)
+    assert.equal(form.getSnapshot().user.timeGroupWeek, false)
+    assert.equal(form.getSnapshot().user.timeGroupMonth, false)
+    assert.equal(form.getSnapshot().user.timeGroupEarlier, false)
+    assert.deepEqual(chips().map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false', 'false'])
+    assert.equal(chip('今天').getAttribute('aria-disabled'), 'true')
+    assert.ok(chip('今天').getAttribute('title').includes('至少保留一个'))
+    await clickChip('今天')
+    assert.equal(chip('今天').getAttribute('aria-pressed'), 'true', 'the last active dimension cannot be turned off')
+    await clickChip('昨天')
+    assert.equal(chip('昨天').getAttribute('aria-pressed'), 'true')
+    assert.equal(chip('今天').getAttribute('aria-disabled'), null)
+
+    await changeSelect('timeGroupsMode', 'off')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupDimensions"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"]'), null)
+    await changeSelect('timeGroupsMode', 'recent')
+    assert.deepEqual(chips().map(button => button.getAttribute('aria-pressed')), ['true', 'true', 'false', 'false', 'false'], 'dimension states survive hiding with the parent')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'true')
+
+    const tabs = document.querySelector('[data-segmented="设置分类"]')
+    const advancedTab = Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === '高级')
+    await act(async () => { click(advancedTab) })
+    await flush(0)
+    await act(async () => { click(document.querySelector('[data-dsh-sc-setting="reset"] button')); await Promise.resolve() })
+    await flush(0)
+    await act(async () => { click(Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === '会话列表')) })
+    await flush(0)
+    assert.ok(chips().every(button => button.getAttribute('aria-pressed') === 'true'), 'restore defaults enables every time dimension')
+  } finally {
+    await unmount(root)
+    container.remove()
+  }
+})
+
+test('enabled time dimensions filter ordinary rows in each grouped view while pins stay independent', async () => {
+  setupDom({ header: false })
+  const onlyToday = {
+    timeGroupToday: true,
+    timeGroupYesterday: false,
+    timeGroupWeek: false,
+    timeGroupMonth: false,
+    timeGroupEarlier: false,
+  }
+  let c = timeGroupHarness({ config: onlyToday })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.deepEqual(timeGroupIds(), [['today', ['wt']]])
+    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'), 'workspace pin remains at the top')
+    assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="wp"]'), null)
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'), 'global pinned area is independent')
+    assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="gt"]'), null)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: onlyToday, view: { viewMode: 'flat', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.deepEqual(timeGroupIds(), [['today', ['wt']]])
+    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'))
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: onlyToday, view: { viewMode: 'grouped', workspaceId: null } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    const headings = Array.from(document.querySelectorAll('.dsh-sc-group-head'))
+    assert.equal(headings.length, 1, 'a workspace with no enabled-bucket rows and no pins is omitted')
+    assert.ok(headings[0].textContent.includes('One'))
+    const w1 = headings[0].closest('.dsh-sc-section')
+    assert.deepEqual(Array.from(w1.querySelectorAll('.dsh-sc-time-group')).map(group => [
+      group.getAttribute('data-dsh-sc-time-group'),
+      Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')),
+    ]), [['today', ['wt']]])
+    assert.ok(w1.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'))
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  c = timeGroupHarness({ config: { ...onlyToday, timeGroupsMode: 'recent' } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-time-group'), null)
+    assert.deepEqual(
+      Array.from(document.querySelectorAll('.dsh-sc-single-workspace-rows .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      ['wt', 'wy', 'ww', 'wm', 'we'],
+      'disabled dimensions only filter views where time grouping is active',
+    )
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('Locate reports a disabled time dimension while global pins remain locatable', async () => {
+  setupDom({ header: false })
+  let fixture = withCurrentSession(timeGroupFixture(), 'wm')
+  let c = timeGroupHarness({ fixture, config: { animations: false, timeGroupMonth: false } })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="wm"]'), null)
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const toast = document.querySelector('[data-toast]')
+    assert.ok(toast && toast.textContent.includes('当前会话所在的时间维度已关闭'))
+    assert.equal(document.querySelector('.dsh-sc-row.is-located'), null)
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:month'], undefined)
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  fixture = withCurrentSession(timeGroupFixture(), 'gt')
+  c = timeGroupHarness({
+    fixture,
+    config: {
+      animations: false, timeGroupToday: false, timeGroupYesterday: false, timeGroupWeek: false,
+      timeGroupMonth: false, timeGroupEarlier: false,
+    },
+  })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(30)
+    const target = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
+    assert.ok(target.classList.contains('is-located'), 'global pins are unaffected by disabled time dimensions')
+  } finally {
+    await unmount(root)
   }
 })

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Control",
-    "description": "A compact daily sidebar for sessions, with one-click native-sidebar fallback, quick local search, current-session locator, configurable local time grouping and independent session-time display (including nested workspace groups), unified status filtering, independent workspace folding, global and workspace pins with safe undo, a compact four-category settings page, and a right-click stop-session action.",
+    "description": "A compact daily sidebar for sessions, with one-click native-sidebar fallback, quick local search, current-session locator, configurable local time grouping with selectable dimensions, collapsible headings, and independent session-time display (including nested workspace groups), unified status filtering, independent workspace folding, global and workspace pins with safe undo, a compact four-category settings page, and a right-click stop-session action.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -135,7 +135,7 @@ test('settings page renders compact top master, four category tabs, list control
   for (const text of [
     'Session Control', '插件总开关', '会话列表', '置顶', '快捷操作', '高级',
     '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '紧凑显示', '快捷视图切换', '快捷排序菜单',
-    '显示所属工作区', '状态筛选栏', '筛选栏数量统计', '时间分组', '允许折叠时间分组', '会话时间',
+    '显示所属工作区', '状态筛选栏', '筛选栏数量统计', '时间分组', '时间维度', '今天', '昨天', '本周', '本月', '更早', '允许折叠时间分组', '会话时间',
     '启用工作区区域折叠', '启用独立工作区折叠', '启用功能区域折叠', '启用插件区域折叠',
     '启用置顶区域折叠', '启用进行中会话坞折叠', '记住折叠状态',
   ]) assert.ok(html.includes(text), `missing ${text}`)
@@ -196,9 +196,11 @@ test('settings children follow parent switches and restore when parent returns',
   const groupingOff = renderSettings({ timeGroupsMode: 'off' }, 'list', { timeGroupsMode: 'off' })
   assert.ok(groupingOff.includes('data-dsh-sc-setting="timeGroupsMode"'))
   assert.ok(!groupingOff.includes('data-dsh-sc-setting="timeGroupsCollapsible"'), 'collapsible time groups hide when grouping is off')
+  assert.ok(!groupingOff.includes('data-dsh-sc-setting="timeGroupDimensions"'), 'dimension toggles hide when grouping is off')
   assert.ok(groupingOff.includes('data-dsh-sc-setting="sessionTimeDisplay"'), 'session time remains independently configurable when grouping is off')
   const groupingOn = renderSettings({}, 'list')
   assert.ok(groupingOn.includes('data-dsh-sc-setting="timeGroupsCollapsible"'))
+  assert.ok(groupingOn.includes('data-dsh-sc-setting="timeGroupDimensions"'))
 
   const pinsOff = renderSettings({ pinSessions: false }, 'pins')
   assert.ok(pinsOff.includes('data-dsh-sc-setting="pinSessions"'))

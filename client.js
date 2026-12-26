@@ -58,7 +58,12 @@ window.__ModuleLoader__.load({
       timeGroupsMode: 'all',
       timeGroupsRecent: true,
       timeGroupsSingle: true,
-      timeGroupsCollapsible: false,
+      timeGroupsCollapsible: true,
+      timeGroupToday: true,
+      timeGroupYesterday: true,
+      timeGroupWeek: true,
+      timeGroupMonth: true,
+      timeGroupEarlier: true,
       sessionTimeDisplay: 'smart',
       timeGroupsHideRowTime: true,
       sessionSearch: true,
@@ -97,6 +102,14 @@ window.__ModuleLoader__.load({
     const PIN_MAX_HEIGHTS = Object.freeze(['auto', '120', '180', '260'])
     const TIME_GROUPS_MODES = Object.freeze(['off', 'recent', 'recent-single', 'single', 'all'])
     const TIME_GROUPS_MODE_OPTIONS = Object.freeze(['off', 'recent', 'recent-single', 'all'])
+    const TIME_GROUP_DIMENSIONS = Object.freeze([
+      { bucket: 'today', key: 'timeGroupToday', titleKey: 'timeGroup.today' },
+      { bucket: 'yesterday', key: 'timeGroupYesterday', titleKey: 'timeGroup.yesterday' },
+      { bucket: 'week', key: 'timeGroupWeek', titleKey: 'timeGroup.week' },
+      { bucket: 'month', key: 'timeGroupMonth', titleKey: 'timeGroup.month' },
+      { bucket: 'earlier', key: 'timeGroupEarlier', titleKey: 'timeGroup.earlier' },
+    ])
+    const TIME_DIMENSION_KEYS = Object.freeze(Object.fromEntries(TIME_GROUP_DIMENSIONS.map(item => [item.bucket, item.key])))
     const SESSION_TIME_DISPLAY_MODES = Object.freeze(['smart', 'always', 'never', 'hover'])
     const PIN_MAX_HEIGHT_CSS = Object.freeze({
       auto: 'min(32vh, 220px)',
@@ -144,6 +157,11 @@ window.__ModuleLoader__.load({
               { value: 'all', labelKey: 'setting.timeGroupsModeAll' },
             ],
             legacyOption: { value: 'single', labelKey: 'setting.timeGroupsModeLegacySingle' },
+          },
+          {
+            key: 'timeGroupDimensions', special: 'timeGroupDimensions',
+            labelKey: 'setting.timeGroupDimensions', descKey: 'setting.timeGroupDimensionsDesc',
+            child: true, visible: config => config.timeGroupsMode !== 'off',
           },
           {
             key: 'timeGroupsCollapsible', labelKey: 'setting.timeGroupsCollapsible', descKey: 'setting.timeGroupsCollapsibleDesc',
@@ -270,7 +288,8 @@ window.__ModuleLoader__.load({
     const SETTINGS_GROUPS = SETTINGS_CATEGORIES
     const CONFIG_FIELDS = Object.freeze([
       SETTINGS_MASTER_ITEM,
-      ...SETTINGS_CATEGORIES.flatMap(group => group.items.filter(item => item.key !== 'sidebarMode')),
+      ...SETTINGS_CATEGORIES.flatMap(group => group.items.filter(item => item.key !== 'sidebarMode' && !item.special)),
+      ...TIME_GROUP_DIMENSIONS.map(item => ({ key: item.key })),
       ...HIDDEN_CONFIG_KEYS.map(key => ({ key })),
     ])
 
@@ -320,6 +339,9 @@ window.__ModuleLoader__.load({
         'setting.timeGroupsModeRecentSingle': '最近会话及单独工作区',
         'setting.timeGroupsModeAll': '所有视图',
         'setting.timeGroupsModeLegacySingle': '仅单独工作区（旧版）',
+        'setting.timeGroupDimensions': '时间维度',
+        'setting.timeGroupDimensionsDesc': '选择参与时间分组的区间；关闭的区间不会显示其中的普通会话，置顶会话不受影响。至少保留一个维度。',
+        'setting.timeGroupDimensionsKeepOne': '至少保留一个时间维度',
         'setting.sessionTimeDisplay': '会话时间',
         'setting.sessionTimeDisplayDesc': '智能模式在时间分组内隐藏重复时间并保留悬停提示；其他模式可独立于时间分组设置。',
         'setting.sessionTimeSmart': '智能显示',
@@ -344,6 +366,7 @@ window.__ModuleLoader__.load({
         'locate.label': '定位当前会话',
         'toast.locateBlockedWorkspace': '当前会话在其他工作区；已关闭定位时自动切换工作区。',
         'toast.locateBlockedCollapsed': '目标会话位于折叠区域；已关闭定位时自动展开。',
+        'toast.locateBlockedTimeDimension': '当前会话所在的时间维度已关闭；请在会话列表设置中启用。',
         'toast.locateNotFound': '未找到当前会话的位置。',
         'setting.showWorkspaceName': '显示所属工作区',
         'setting.showWorkspaceNameDesc': '在会话行与会话坞行中显示所属工作区。',
@@ -631,6 +654,9 @@ window.__ModuleLoader__.load({
         'setting.timeGroupsModeRecentSingle': 'Recent and single workspace',
         'setting.timeGroupsModeAll': 'All views',
         'setting.timeGroupsModeLegacySingle': 'Single workspace only (legacy)',
+        'setting.timeGroupDimensions': 'Time dimensions',
+        'setting.timeGroupDimensionsDesc': 'Choose which buckets participate in time grouping. Ordinary sessions in disabled buckets are hidden; pinned sessions are unaffected. Keep at least one bucket.',
+        'setting.timeGroupDimensionsKeepOne': 'Keep at least one time dimension',
         'setting.sessionTimeDisplay': 'Session time',
         'setting.sessionTimeDisplayDesc': 'Smart hides repeated time inside time groups and keeps a hover hint; other modes are independent of time grouping.',
         'setting.sessionTimeSmart': 'Smart',
@@ -655,6 +681,7 @@ window.__ModuleLoader__.load({
         'locate.label': 'Locate current session',
         'toast.locateBlockedWorkspace': 'The current session is in another workspace; automatic workspace switching is off.',
         'toast.locateBlockedCollapsed': 'The target session is inside a collapsed region; automatic expansion is off.',
+        'toast.locateBlockedTimeDimension': 'The current session is in a disabled time dimension. Enable it in Session list settings first.',
         'toast.locateNotFound': 'Could not find the current session.',
         'setting.showWorkspaceName': 'Show owning workspace',
         'setting.showWorkspaceNameDesc': 'Show the owning workspace on session and dock rows.',
@@ -1199,6 +1226,20 @@ window.__ModuleLoader__.load({
           rows: buckets.get(bucket),
         }))
         .filter(group => group.rows.length > 0)
+    }
+
+    function isTimeDimensionEnabled(bucket, config) {
+      const key = TIME_DIMENSION_KEYS[bucket]
+      return Boolean(key) && config?.[key] !== false
+    }
+
+    function rowTimeDimensionEnabled(row, sortBy, now, config) {
+      const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now)
+      return isTimeDimensionEnabled(bucket, config)
+    }
+
+    function timeDimensionSignature(config) {
+      return TIME_GROUP_DIMENSIONS.map(item => config?.[item.key] === false ? '0' : '1').join('')
     }
 
     function formatExactTime(timestamp) {
@@ -2159,6 +2200,47 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function TimeDimensionToggles({ item, config, disabled, pending, t, onToggle }) {
+      const label = t(item.labelKey)
+      const description = t(item.descKey)
+      const activeKeys = TIME_GROUP_DIMENSIONS.filter(dimension => config[dimension.key] !== false)
+      return h('div', {
+        className: 'dsh-sc-setting-row dsh-sc-setting-dimensions is-child',
+        'data-dsh-sc-setting': item.key,
+        title: description || undefined,
+      },
+        h('div', { className: 'dsh-sc-setting-copy' },
+          h('div', { className: 'dsh-sc-setting-label', title: description || undefined }, label),
+        ),
+        h('div', {
+          className: 'dsh-sc-setting-action dsh-sc-dimension-toggles',
+          role: 'group',
+          'aria-label': label,
+        },
+          TIME_GROUP_DIMENSIONS.map(dimension => {
+            const active = config[dimension.key] !== false
+            const lastActive = active && activeKeys.length === 1
+            const text = t(dimension.titleKey)
+            const busy = disabled || Boolean(pending && pending.has(dimension.key))
+            return h('button', {
+              key: dimension.key,
+              type: 'button',
+              className: 'dsh-sc-dimension-chip' + (active ? ' is-active' : ''),
+              'aria-pressed': active,
+              'aria-label': text,
+              'aria-disabled': lastActive ? 'true' : undefined,
+              title: lastActive ? t('setting.timeGroupDimensionsKeepOne') : text,
+              disabled: busy,
+              onClick: () => {
+                if (lastActive || busy) return
+                onToggle(dimension.key, !active)
+              },
+            }, text)
+          }),
+        ),
+      )
+    }
+
     function SettingsSelect({ id, value, options, disabled, label, onChange }) {
       return h('span', { className: 'dsh-sc-settings-select-wrap' },
         h('select', {
@@ -2344,6 +2426,17 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-sc-settings-card' },
             visibleItems.map(item => {
               if (item.special === 'sidebarMode') return sidebarModeRow
+              if (item.special === 'timeGroupDimensions') {
+                return h(TimeDimensionToggles, {
+                  key: item.key,
+                  item,
+                  config,
+                  disabled: !snapshot.writable,
+                  pending,
+                  t,
+                  onToggle: (key, next) => { void setField(key, next) },
+                })
+              }
               return h(SettingsRow, {
                 key: item.key,
                 item,
@@ -4224,12 +4317,15 @@ window.__ModuleLoader__.load({
         filter: view.filter,
         sortBy: activeSortBy,
       }), [view.viewMode, view.workspaceId, view.filter, activeSortBy])
-      const naturalDerived = useMemo(
-        () => selectRows(searchedRows, selectionView, config, view.pinnedOrder),
-        [searchedRows, selectionView, config, view.pinnedOrder],
-      )
+      const naturalDerived = useMemo(() => {
+        const selected = selectRows(searchedRows, selectionView, config, view.pinnedOrder)
+        if (!timeGroupingForView(selectionView, config)) return selected
+        const rows = selected.rows.filter(row => row.pinnedSession === true
+          || rowTimeDimensionEnabled(row, selectionView.sortBy, now, config))
+        return { ...selected, rows, rest: rows.filter(row => row.pinnedSession !== true) }
+      }, [searchedRows, selectionView, config, view.pinnedOrder, now])
       const currentVisitedAt = currentSessionId ? (visited?.seen?.[currentSessionId] || '') : ''
-      const stableOrderKey = `${scrollScope}|${activeSortBy}|${view.filter}|${normalizeSearchQuery(searchQuery)}|${currentSessionId || ''}|${currentVisitedAt}`
+      const stableOrderKey = `${scrollScope}|${activeSortBy}|${view.filter}|${normalizeSearchQuery(searchQuery)}|${currentSessionId || ''}|${currentVisitedAt}|${timeDimensionSignature(config)}`
       const derived = useMemo(() => {
         if (config.stableOrder === false) return naturalDerived
         const previous = stableOrderRef.current.get(stableOrderKey) || []
@@ -4887,6 +4983,27 @@ window.__ModuleLoader__.load({
         const blocked = (key) => {
           showToast(t(key))
           return false
+        }
+        if (!globalPin && !targetIsWorkspacePin) {
+          const singleId = singleWorkspaceIdFor(current)
+          let targetView = current
+          let targetSort = activeSortBy
+          if (singleId) {
+            const targetWorkspaceId = targetRow.workspaceId || null
+            if (targetWorkspaceId && targetWorkspaceId !== singleId) {
+              targetView = { viewMode: 'grouped', workspaceId: targetWorkspaceId }
+              targetSort = sortByForView({ ...current, viewMode: 'grouped', workspaceId: targetWorkspaceId })
+            }
+            else if (!targetWorkspaceId) {
+              const restore = current.allViewMode === 'flat' ? 'flat' : 'grouped'
+              targetView = { viewMode: restore, workspaceId: null }
+              targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
+            }
+          }
+          if (timeGroupingForView(targetView, config)
+            && !rowTimeDimensionEnabled(targetRow, targetSort, now, config)) {
+            return blocked('toast.locateBlockedTimeDimension')
+          }
         }
 
         if (globalPin) {
@@ -5611,6 +5728,32 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-settings-select:disabled { opacity: .5; cursor: default; }
 .dsh-sc-settings-select-chevron { position: absolute; right: 8px; display: inline-flex; pointer-events: none; color: var(--dsw-alias-label-secondary); }
 .dsh-sc-settings-select option { background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); }
+.dsh-sc-setting-dimensions { align-items: center; gap: 10px; }
+.dsh-sc-dimension-toggles { flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 72%; }
+.dsh-sc-dimension-chip {
+  display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 86%, transparent); border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 40%, transparent);
+  color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 1; font-weight: 500;
+  white-space: nowrap; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.dsh-sc-dimension-chip:hover {
+  color: var(--dsw-alias-label-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, var(--dsw-alias-border-l1));
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 56%, transparent);
+}
+.dsh-sc-dimension-chip.is-active {
+  color: var(--dsw-alias-label-primary); font-weight: 600;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 48%, var(--dsw-alias-border-l1));
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 54%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
+}
+.dsh-sc-dimension-chip.is-active::before {
+  content: '✓'; margin-right: 3px; color: var(--dsw-alias-state-business-primary); font-size: 9px; line-height: 1; font-weight: 700;
+}
+.dsh-sc-dimension-chip:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+.dsh-sc-dimension-chip:disabled { opacity: .45; cursor: default; }
+.dsh-sc-dimension-chip[aria-disabled="true"] { cursor: default; }
 .dsh-sc-setting-reset { min-height: 42px; }
 .dsh-sc-note { padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dsh-sc-error { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); color: var(--dsw-alias-state-error-primary); font-size: 12px; }
@@ -6082,6 +6225,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         TIME_GROUP_BUCKETS,
         TIME_GROUPS_MODES,
         TIME_GROUPS_MODE_OPTIONS,
+        TIME_GROUP_DIMENSIONS,
         SESSION_TIME_DISPLAY_MODES,
         SETTINGS_GROUPS,
         SETTINGS_CATEGORIES,
@@ -6107,6 +6251,9 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         localTimeGroupBounds,
         timeGroupForTimestamp,
         buildTimeGroups,
+        isTimeDimensionEnabled,
+        rowTimeDimensionEnabled,
+        timeDimensionSignature,
         formatExactTime,
         workspaceScrollKey,
         singleWorkspaceCollapseKey,

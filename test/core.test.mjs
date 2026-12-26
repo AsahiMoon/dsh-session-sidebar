@@ -82,7 +82,7 @@ test('manifest exposes one native settings section and the expected config field
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
     'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 43)
+  assert.equal(core.CONFIG_FIELDS.length, 48)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -101,7 +101,10 @@ for (const key of ['timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTim
   assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
 }
 assert.equal(core.DEFAULTS.timeGroupsMode, 'all')
-assert.equal(core.DEFAULTS.timeGroupsCollapsible, false, 'time-group labels show no fold arrows by default')
+  assert.equal(core.DEFAULTS.timeGroupsCollapsible, true, 'time-group labels are collapsible by default')
+  for (const dimension of ['timeGroupToday', 'timeGroupYesterday', 'timeGroupWeek', 'timeGroupMonth', 'timeGroupEarlier']) {
+    assert.equal(core.DEFAULTS[dimension], true, `${dimension} defaults on`)
+  }
   assert.equal(core.DEFAULTS.sessionTimeDisplay, 'smart')
   for (const key of ['sessionSearch', 'stableOrder', 'rememberScroll']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
@@ -847,7 +850,7 @@ test('updated, visited, and created sort bases drive both row order and time buc
 test('time grouping mode covers off, recent, recent-single, single, and all views', () => {
   const defaults = core.normalizeConfig({})
   assert.equal(defaults.timeGroupsMode, 'all')
-  assert.equal(defaults.timeGroupsCollapsible, false)
+  assert.equal(defaults.timeGroupsCollapsible, true)
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, defaults), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, defaults), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, defaults), true, 'new default groups within every workspace')
@@ -915,6 +918,30 @@ test('legacy time-group booleans migrate losslessly until the new dropdown is ex
   assert.equal(core.resolvedTimeGroupsMode({ timeGroupsRecent: false, timeGroupsSingle: false }), 'off')
 })
 
+test('time dimensions can be enabled independently and produce a stable signature', () => {
+  assert.deepEqual(core.TIME_GROUP_DIMENSIONS.map(item => item.bucket), ['today', 'yesterday', 'week', 'month', 'earlier'])
+  assert.deepEqual(core.TIME_GROUP_DIMENSIONS.map(item => item.key), [
+    'timeGroupToday', 'timeGroupYesterday', 'timeGroupWeek', 'timeGroupMonth', 'timeGroupEarlier',
+  ])
+  const onlyToday = core.normalizeConfig({
+    timeGroupYesterday: false,
+    timeGroupWeek: false,
+    timeGroupMonth: false,
+    timeGroupEarlier: false,
+  })
+  for (const bucket of ['today', 'yesterday', 'week', 'month', 'earlier']) {
+    assert.equal(core.isTimeDimensionEnabled(bucket, onlyToday), bucket === 'today', bucket)
+  }
+  assert.equal(core.timeDimensionSignature(onlyToday), '10000')
+  assert.equal(core.timeDimensionSignature(core.normalizeConfig({})), '11111')
+  const now = new Date(2026, 5, 17, 12).getTime()
+  const todayRow = { id: 't', updatedAt: new Date(2026, 5, 17, 9).getTime() }
+  const monthRow = { id: 'm', updatedAt: new Date(2026, 5, 10, 9).getTime() }
+  assert.equal(core.rowTimeDimensionEnabled(todayRow, 'updated', now, onlyToday), true)
+  assert.equal(core.rowTimeDimensionEnabled(monthRow, 'updated', now, onlyToday), false)
+  assert.equal(core.rowTimeDimensionEnabled({ ...monthRow, visitedAt: now }, 'visited', now, onlyToday), true)
+})
+
 test('session time displays merge legacy switches and resolve per row context', () => {
   assert.deepEqual(core.SESSION_TIME_DISPLAY_MODES, ['smart', 'always', 'never', 'hover'])
   const smart = core.normalizeConfig({})
@@ -946,6 +973,6 @@ test('settings categories cover every config field once with the four requested 
     assert.ok(!publicKeys.includes(hidden), `${hidden} is a legacy field hidden from the redesigned page`)
   }
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
-  assert.equal(core.CONFIG_FIELDS.length, 43)
+  assert.equal(core.CONFIG_FIELDS.length, 48)
   assert.deepEqual(core.TIME_GROUPS_MODE_OPTIONS, ['off', 'recent', 'recent-single', 'all'])
 })
