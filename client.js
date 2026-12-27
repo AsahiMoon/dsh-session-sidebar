@@ -4388,6 +4388,9 @@ window.__ModuleLoader__.load({
             className: 'dsh-sc-group-leading',
             'aria-hidden': true,
           },
+            collapseIndividualEnabled
+              ? renderChevron(collapsed, 12, 'group-chevron')
+              : h('span', { key: 'group-arrow-placeholder', className: 'dsh-sc-group-arrow-placeholder' }),
             h('span', { className: 'dsh-sc-group-folder' }, h(GroupFolderIcon, { size: 16 })),
           ),
           h('span', { key: 'title', className: 'dsh-sc-group-title', title: group.title }, group.title),
@@ -4413,7 +4416,7 @@ window.__ModuleLoader__.load({
           },
             collapseIndividualEnabled ? h('button', {
               type: 'button',
-              className: 'dsh-sc-group-toggle',
+              className: 'dsh-sc-group-toggle ' + (collapsed ? 'is-collapsed' : 'is-expanded'),
               'aria-expanded': !collapsed,
               onClick: () => {
                 if (!collapsed && collapseIndividualEnabled) {
@@ -6503,13 +6506,19 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 }
 .dsh-sc-section-head.is-static, .dsh-sc-group-toggle.is-static { cursor: default; }
 .dsh-sc-section-head { flex: 1 1 auto; text-align: left; padding: 0 12px; }
-.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 8px 0 12px; text-align: left; border-radius: 6px; }
+.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 8px; text-align: left; border-radius: 6px; }
 .dsh-sc-section-title, .dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 15px; font-weight: 500; gap: 0; }
 .dsh-sc-group-head .dsh-sc-group-title { color: var(--dsw-alias-label-primary); }
-.dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 20px; color: var(--dsh-sc-secondary); }
+.dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; gap: 4px; width: 32px; height: 20px; color: var(--dsh-sc-secondary); }
+.dsh-sc-group-leading .dsh-sc-chevron { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 12px; height: 12px; opacity: .72; color: var(--dsh-sc-secondary); }
+.dsh-sc-group-arrow-placeholder { display: inline-block; flex: none; width: 12px; height: 12px; }
 .dsh-sc-group-folder { display: inline-flex; align-items: center; justify-content: center; }
 .dsh-sc-group-folder > svg { display: block; flex: none; }
+.dsh-sc-group-toggle.is-collapsed .dsh-sc-group-title { font-weight: 400; }
+.dsh-sc-group-toggle.is-collapsed .dsh-sc-group-folder { color: var(--dsh-sc-secondary); }
+.dsh-sc-group-toggle.is-expanded .dsh-sc-group-title { font-weight: 500; }
+.dsh-sc-group-toggle.is-expanded .dsh-sc-group-folder { color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 62%, var(--dsh-sc-secondary)); }
 .dsh-sc-count { flex: none; margin-left: 4px; text-align: right; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .dsh-sc-status-hints { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--dsh-sc-secondary); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; }
 .dsh-sc-status-hint { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
@@ -6539,9 +6548,16 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 12px; }
-.dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 0; }
-.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 46px; }
-.dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 46px; }
+.dsh-sc-workspace-group-body { position: relative; display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 0; }
+.dsh-sc-workspace-group-body::before {
+  content: ''; position: absolute; left: 34px; top: 2px; bottom: 4px; width: 1px; z-index: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent);
+}
+.dsh-sc-workspace-group-body:empty::before { display: none; }
+.dsh-sc-collapse.is-collapsed .dsh-sc-workspace-group-body::before { display: none; }
+.dsh-sc-workspace-group-body > * { position: relative; z-index: 1; }
+.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 58px; }
+.dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 58px; }
 .dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; }
 .dsh-sc-workspace-children > .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 0; }
 .dsh-sc-workspace-group-body > .dsh-sc-rows + .dsh-sc-workspace-children { margin-top: 2px; }
@@ -6910,9 +6926,9 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-compact .dsh-sc-group-actions { height: 30px; }
 .dsh-sc-compact .dsh-sc-time-group, .dsh-sc-compact .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 10px; }
 .dsh-sc-compact .dsh-sc-show-more { min-height: 26px; margin: 2px 0 2px 32px; }
-.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 44px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 56px; }
 .dsh-sc-compact .dsh-sc-row { min-height: 30px; padding: 0 8px 0 32px; }
-.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 44px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 56px; }
 .dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
 .dsh-sc-compact .dsh-sc-row-title { font-size: 14px; line-height: 19px; }
 .dsh-sc-compact .dsh-sc-rename-input { height: 24px; font-size: 14px; line-height: 19px; }
