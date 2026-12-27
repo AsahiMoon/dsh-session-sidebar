@@ -72,6 +72,7 @@ const primitives = {
     : null,
   Toast: ({ text }) => React.createElement('div', { 'data-toast': text }, text),
   IconArchiveOutlineRegular: icon('archive'),
+  IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
   IconCheckOutlineRegular: icon('check'),
   IconChevronDownOutlineRegular: icon('chevron-down'),
