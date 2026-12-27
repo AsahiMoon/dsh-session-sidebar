@@ -481,6 +481,8 @@ test('CSS keeps rows regular-weight and flat, actions hover-only, and time headi
   assert.ok(visualCSS.includes('.dsh-sc-group-action { width: 22px; height: 22px;') && visualCSS.includes('opacity: 0; pointer-events: none;'))
   assert.ok(visualCSS.includes('.dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 18px; color: var(--dsw-alias-state-business-primary); }'))
   assert.ok(visualCSS.includes('.dsh-sc-topbar-hover-action { opacity: 0; pointer-events: none;'))
+  assert.ok(visualCSS.includes('.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle {') && visualCSS.includes('position: absolute; left: 2px; top: 50%;'), 'the fold button sits inside the workspace menu footprint over the folder icon')
+  assert.ok(visualCSS.includes('.dsh-sc-folder-fold .dsh-sc-chevron { position: absolute; right: -1px; bottom: -2px;') && visualCSS.includes('height: 30px; padding: 0 5px 0 30px;'), 'the folder glyph and compact fold chevron overlap in one reserved icon slot')
   assert.ok(!visualCSS.includes('.dsh-sc-row.is-compact-row .dsh-sc-row-open { box-sizing: border-box; padding-right: 50px; }'), 'compact rows give their full width to the title instead of permanently reserving action space')
   assert.ok(visualCSS.includes('.dsh-sc-dock-count--running { color: var(--dsw-alias-state-success-primary); }') && !visualCSS.includes('background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)'), 'dock counts are calm status text without pill backgrounds')
   assert.ok(visualCSS.includes('.dsh-sc-compact .dsh-sc-group-head { min-height: 32px; font-size: 14px; }') && visualCSS.includes('.dsh-sc-sidebar.dsh-sc-compact { gap: 3px; padding: 4px 10px 8px; }'), 'compact density keeps a slightly smaller one-step-larger hierarchy with tighter workspace rows, spacing and padding')
@@ -1226,6 +1228,47 @@ test('single-workspace top fold collapses only its own filters and list while ke
     assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
     assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle').getAttribute('aria-expanded'), 'true')
     assert.ok(document.querySelector('.dsh-sc-filters'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('workspace folder and fold controls share one overlapped visual button', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ view: { viewMode: 'grouped', workspaceId: null } })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(c.element, host)
+  try {
+    const topbar = document.querySelector('.dsh-sc-topbar')
+    const menu = topbar.querySelector('.dsh-sc-workspace-menu')
+    const overlay = menu.querySelector(':scope > .dsh-sc-workspace-collapse-toggle')
+    assert.ok(overlay, 'the fold control lives inside the workspace selector footprint')
+    assert.equal(topbar.querySelector(':scope > .dsh-sc-workspace-collapse-toggle'), null, 'no second standalone fold button remains to the left')
+    assert.ok(overlay.querySelector('.dsh-sc-folder-fold [data-icon="folder-open"]'), 'the overlapped control contains the folder glyph')
+    assert.ok(overlay.querySelector('.dsh-sc-folder-fold [data-icon="chevron-down"]'), 'the fold chevron is layered over the folder glyph')
+    const workspaceButton = menu.querySelector('.dsh-sc-workspace-btn')
+    assert.equal(workspaceButton.querySelector('[data-icon="folder-open"]'), null, 'the folder glyph is not duplicated inside the workspace menu button')
+    assert.equal(workspaceButton.querySelectorAll('[data-icon="chevron-down"]').length, 1, 'the name area keeps only its workspace-menu chevron')
+    assert.equal(topbar.querySelectorAll('[data-icon="folder-open"]').length, 1, 'the toolbar has one visual folder button')
+    await act(async () => { click(workspaceButton) })
+    assert.ok(menu.querySelector('[role="menu"]'), 'clicking the name area still opens the workspace menu')
+    await act(async () => { click(workspaceButton) })
+    await act(async () => { click(overlay) })
+    await flush(5)
+    assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, true, 'clicking the overlapped icon still folds the whole workspace range')
+    assert.equal(overlay.getAttribute('aria-expanded'), 'false')
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  const c2 = createHarness({ config: { collapseWorkspaces: false } })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mount(c2.element, host)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle'), null)
+    assert.ok(document.querySelector('.dsh-sc-workspace-menu > .dsh-sc-workspace-folder-static [data-icon="folder-open"]'), 'disabling region folding leaves the same single folder icon footprint')
+    assert.equal(document.querySelector('.dsh-sc-workspace-btn [data-icon="folder-open"]'), null)
   } finally {
     await unmount(root)
   }

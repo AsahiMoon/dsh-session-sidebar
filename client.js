@@ -4239,6 +4239,7 @@ window.__ModuleLoader__.load({
           ),
         ) : null,
         h('div', { className: 'dsh-sc-topbar' },
+          h('div', { className: 'dsh-sc-workspace-menu' },
           collapseWorkspacesEnabled ? h('button', {
             type: 'button',
             className: 'dsh-sc-icon-btn dsh-sc-workspace-collapse-toggle',
@@ -4253,8 +4254,10 @@ window.__ModuleLoader__.load({
               if (singleWorkspace) actions.toggleSingleWorkspaceCollapse?.(currentWorkspace?.workspaceId || view.workspaceId)
               else actions.toggleWorkspaces()
             },
-          }, renderChevron(topCollapsed, 12)) : null,
-          h('div', { className: 'dsh-sc-workspace-menu' },
+          }, h('span', { className: 'dsh-sc-folder-fold', 'aria-hidden': true },
+            h(IconFolderOpenRegular, { size: 15 }),
+            renderChevron(topCollapsed, 9, 'fold-chevron'),
+          )) : h('span', { className: 'dsh-sc-workspace-folder-static', 'aria-hidden': true }, h(IconFolderOpenRegular, { size: 15 })),
           h(Menu, {
             open: workspaceMenuOpen,
             onClose: () => setWorkspaceMenuOpen(false),
@@ -4267,7 +4270,6 @@ window.__ModuleLoader__.load({
               'aria-expanded': workspaceMenuOpen,
               onClick: () => setWorkspaceMenuOpen(value => !value),
             },
-              h(IconFolderOpenRegular, { size: 14 }),
               h('span', { className: 'dsh-sc-workspace-name' }, currentWorkspace ? workspaceTitle(currentWorkspace, t) : t('workspace.all')),
               h(IconChevronDownOutlineRegular, { size: 14 }),
             ),
@@ -5806,11 +5808,25 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
   border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, transparent);
 }
 .dsh-sc-topbar { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 34px; padding: 0 1px; }
-.dsh-sc-topbar > .dsh-sc-workspace-collapse-toggle { width: 24px; justify-content: center; }
-.dsh-sc-workspace-menu { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
+.dsh-sc-workspace-menu { position: relative; display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
+.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle {
+  position: absolute; left: 2px; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 26px; height: 28px; padding: 0; background: transparent; color: var(--dsh-sc-secondary);
+}
+.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:hover { background: transparent; color: var(--dsh-sc-secondary); }
+.dsh-sc-workspace-menu:has(> .dsh-sc-workspace-collapse-toggle:hover) .dsh-sc-workspace-btn,
+.dsh-sc-workspace-menu:has(> .dsh-sc-workspace-collapse-toggle:focus-visible) .dsh-sc-workspace-btn { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-sc-workspace-folder-static {
+  position: absolute; left: 2px; top: 50%; transform: translateY(-50%); z-index: 1;
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 28px;
+  color: var(--dsh-sc-secondary); pointer-events: none;
+}
+.dsh-sc-folder-fold { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; color: var(--dsh-sc-secondary); }
+.dsh-sc-folder-fold > svg:first-child { flex: none; }
+.dsh-sc-folder-fold .dsh-sc-chevron { position: absolute; right: -1px; bottom: -2px; width: 9px; height: 9px; opacity: .9; color: var(--dsw-alias-label-primary); }
 .dsh-sc-workspace-btn {
   display: flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
-  height: 30px; padding: 0 5px; border: 0; border-radius: 6px; gap: 4px;
+  height: 30px; padding: 0 5px 0 30px; border: 0; border-radius: 6px; gap: 4px;
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .dsh-sc-workspace-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
@@ -6309,7 +6325,9 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-row.is-compact-row .dsh-sc-row-title { flex: 1 1 auto; min-width: 0; line-height: 20px; }
 .dsh-sc-sidebar.dsh-sc-compact { gap: 3px; padding: 4px 10px 8px; }
 .dsh-sc-compact .dsh-sc-topbar { gap: 2px; min-height: 30px; }
-.dsh-sc-compact .dsh-sc-workspace-btn { height: 26px; }
+.dsh-sc-compact .dsh-sc-workspace-btn { height: 26px; padding-left: 27px; }
+.dsh-sc-compact .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle,
+.dsh-sc-compact .dsh-sc-workspace-folder-static { width: 24px; height: 26px; }
 .dsh-sc-compact .dsh-sc-workspace-name { font-size: 14px; }
 .dsh-sc-compact .dsh-sc-scope-hints { gap: 6px; font-size: 11px; }
 .dsh-sc-compact .dsh-sc-topbar-actions { gap: 2px; }
