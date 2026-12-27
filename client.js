@@ -1185,6 +1185,10 @@ window.__ModuleLoader__.load({
       return `time-group:${bucket}`
     }
 
+    function workspaceTimeGroupCollapseKey(groupKey, bucket) {
+      return `${timeGroupCollapseKey(bucket)}:${groupKey}`
+    }
+
     function timeGroupingForView(view, config) {
       if (!view || !config) return false
       const mode = resolvedTimeGroupsMode(config)
@@ -1196,12 +1200,7 @@ window.__ModuleLoader__.load({
     }
 
     function sessionTimeGroupingForView(view, config) {
-      if (!view || !config) return false
-      const mode = resolvedTimeGroupsMode(config)
-      if (mode === 'off') return false
-      if (view.viewMode === 'flat') return mode === 'recent' || mode === 'recent-single' || mode === 'all'
-      if (view.viewMode === 'grouped' && view.workspaceId) return mode === 'recent-single' || mode === 'single' || mode === 'all'
-      return false
+      return timeGroupingForView(view, config)
     }
 
     function localTimeGroupBounds(now) {
@@ -3766,7 +3765,7 @@ window.__ModuleLoader__.load({
           'data-dsh-sc-time-pinned': 'workspace',
         }, workspacePinnedRows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
         : null
-      const renderTimeGroupsFor = (rows, showWorkspace, nested = false) => {
+      const renderTimeGroupsFor = (rows, showWorkspace, nested = false, scopeKey = null) => {
         const timeGroupList = buildTimeGroups(rows || [], activeSortBy, now)
         return timeGroupList.length > 0
           ? h('div', {
@@ -3775,10 +3774,11 @@ window.__ModuleLoader__.load({
             'data-dsh-sc-time-groups-nested': nested ? '' : undefined,
           }, timeGroupList.map(group => {
             const title = t(group.titleKey)
-            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[group.key])
+            const collapseKey = scopeKey ? workspaceTimeGroupCollapseKey(scopeKey, group.bucket) : group.key
+            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[collapseKey])
             const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
             return h('section', {
-              key: group.key,
+              key: group.bucket,
               className: 'dsh-sc-time-group',
               'data-dsh-sc-time-group': group.bucket,
               'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
@@ -3790,16 +3790,14 @@ window.__ModuleLoader__.load({
                   'aria-expanded': !collapsed,
                   'aria-label': actionLabel,
                   title: actionLabel,
-                  onClick: () => actions.toggleTimeGroup?.(group.key),
+                  onClick: () => actions.toggleTimeGroup?.(collapseKey),
                 },
                   renderChevron(collapsed, 12),
                   h('span', { className: 'dsh-sc-time-title' }, title),
                   collapsed ? renderCountNumber(group.rows.length, 'dsh-sc-time-count', `${title} ${group.rows.length}`) : null,
-                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 )
                 : h('div', { className: 'dsh-sc-time-head is-static' },
                   h('span', { className: 'dsh-sc-time-title' }, title),
-                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 ),
               h(CollapseWrap, { collapsed },
                 h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
@@ -3842,27 +3840,25 @@ window.__ModuleLoader__.load({
             },
           }, t('row.showMoreSessions', { count: remainingOrdinaryRows }))
           : null
-        const ordinaryContent = [...visibleOrdinaryRows.map(renderGroupRow), showMoreButton]
-        let bodyContent = null
-        if (childGroups.length > 0) {
-          bodyContent = [
-            pinnedRowsInGroup.length > 0
-              ? h('div', { key: 'pinned', className: 'dsh-sc-rows' }, pinnedRowsInGroup.map(renderGroupRow))
-              : null,
-            h('div', {
+        const ordinaryContent = timeGroupingEnabled
+          ? renderTimeGroupsFor(visibleOrdinaryRows, false, true, group.key)
+          : visibleOrdinaryRows.length > 0
+            ? h('div', { className: 'dsh-sc-rows' }, visibleOrdinaryRows.map(renderGroupRow))
+            : null
+        const bodyContent = [
+          pinnedRowsInGroup.length > 0
+            ? h('div', { key: 'pinned', className: 'dsh-sc-rows', 'data-dsh-sc-time-pinned': 'workspace' }, pinnedRowsInGroup.map(renderGroupRow))
+            : null,
+          childGroups.length > 0
+            ? h('div', {
               key: 'children',
               className: 'dsh-sc-workspace-children',
               'data-dsh-sc-workspace-children': '',
-            }, childGroups.map(child => renderGroupSection(child))),
-            ordinaryContent.some(Boolean)
-              ? h('div', { key: 'rows', className: 'dsh-sc-rows' }, ordinaryContent)
-              : null,
-          ]
-        }
-        else {
-          const flatContent = [...pinnedRowsInGroup.map(renderGroupRow), ...ordinaryContent]
-          bodyContent = flatContent.some(Boolean) ? h('div', { className: 'dsh-sc-rows' }, flatContent) : null
-        }
+            }, childGroups.map(child => renderGroupSection(child)))
+            : null,
+          ordinaryContent ? h(Fragment, { key: 'ordinary' }, ordinaryContent) : null,
+          showMoreButton,
+        ]
         const headerContent = [
           collapseIndividualEnabled
             ? renderChevron(collapsed, 12, 'chevron')
@@ -3940,58 +3936,6 @@ window.__ModuleLoader__.load({
             ),
           ),
         )
-      }
-      const renderFolderTimeGroups = () => {
-        const pinnedGroups = groups.filter(group => group.pinned === true)
-        const countSessions = group => group.rows.length + (group.children || []).reduce((sum, child) => sum + countSessions(child), 0)
-        const buckets = TIME_GROUP_BUCKETS.map(bucket => ({
-          bucket,
-          groups: groups.filter(group => group.pinned !== true && timeGroupForGroup(group, activeSortBy, now) === bucket),
-        })).filter(entry => entry.groups.length > 0 && isTimeDimensionEnabled(entry.bucket, config))
-        if (pinnedGroups.length === 0 && buckets.length === 0) return null
-        return [
-          ...pinnedGroups.map(group => renderGroupSection(group)),
-          buckets.length > 0 ? h('div', {
-            key: 'folder-time-groups',
-            className: 'dsh-sc-time-groups dsh-sc-folder-time-groups',
-            'data-dsh-sc-folder-time-groups': '',
-          }, buckets.map(entry => {
-            const key = timeGroupCollapseKey(entry.bucket)
-            const title = t(TIME_GROUP_TITLE_KEYS[entry.bucket])
-            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[key])
-            const count = entry.groups.reduce((sum, group) => sum + countSessions(group), 0)
-            const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
-            return h('section', {
-              key: `folder-${entry.bucket}`,
-              className: 'dsh-sc-time-group dsh-sc-folder-time-group',
-              'data-dsh-sc-time-group': entry.bucket,
-              'data-dsh-sc-folder-time-group': '',
-              'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
-            },
-              timeGroupsCollapsibleEnabled
-                ? h('button', {
-                  type: 'button',
-                  className: 'dsh-sc-time-head has-toggle',
-                  'aria-expanded': !collapsed,
-                  'aria-label': actionLabel,
-                  title: actionLabel,
-                  onClick: () => actions.toggleTimeGroup?.(key),
-                },
-                  renderChevron(collapsed, 12),
-                  h('span', { className: 'dsh-sc-time-title' }, title),
-                  collapsed ? renderCountNumber(count, 'dsh-sc-time-count', `${title} ${count}`) : null,
-                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
-                )
-                : h('div', { className: 'dsh-sc-time-head is-static' },
-                  h('span', { className: 'dsh-sc-time-title' }, title),
-                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
-                ),
-              h(CollapseWrap, { collapsed },
-                h('div', { className: 'dsh-sc-folder-time-list' }, entry.groups.map(group => renderGroupSection(group))),
-              ),
-            )
-          })) : null,
-        ]
       }
       return h('div', {
         ref: scrollRef,
@@ -4216,11 +4160,7 @@ window.__ModuleLoader__.load({
             )
             : h(CollapseWrap, { collapsed: workspacesCollapsed },
             view.viewMode === 'grouped'
-              ? folderTimeGroupingEnabled
-                ? (renderFolderTimeGroups() || h('div', { className: 'dsh-sc-empty', role: 'status' },
-                  h('span', { className: 'dsh-sc-empty-text' }, t('empty.noMatch')),
-                ))
-                : groups.map(group => renderGroupSection(group))
+              ? groups.map(group => renderGroupSection(group))
               : timeGroupingEnabled
                 ? h('div', { className: 'dsh-sc-recent-time-list', 'data-dsh-sc-recent-time-list': '' },
                   renderWorkspacePinnedTop(true),
@@ -5193,8 +5133,6 @@ window.__ModuleLoader__.load({
           showToast(t(key))
           return false
         }
-        let targetFolderBucket = null
-        let targetGroupPinned = false
         let targetGroupChainKeys = []
         if (!globalPin) {
           const singleId = singleWorkspaceIdFor(current)
@@ -5213,7 +5151,6 @@ window.__ModuleLoader__.load({
             }
           }
           const allGroupedTarget = targetView.viewMode === 'grouped' && !targetView.workspaceId
-          const folderLevelTime = timeGroupingForView(targetView, config) && allGroupedTarget
           if (allGroupedTarget) {
             const baseSelected = selectRows(allRows, {
               viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
@@ -5228,17 +5165,9 @@ window.__ModuleLoader__.load({
             const lineage = findGroupLineage(fullGroups, rowGroupKey(targetRow))
             if (lineage) {
               targetGroupChainKeys = lineage.map(group => group.key)
-              const rootGroup = lineage[0]
-              targetGroupPinned = rootGroup.pinned === true
-              if (folderLevelTime && !targetGroupPinned) {
-                targetFolderBucket = timeGroupForGroup(rootGroup, targetSort, now)
-                if (!isTimeDimensionEnabled(targetFolderBucket, config)) {
-                  return blocked('toast.locateBlockedTimeDimension')
-                }
-              }
             }
           }
-          else if (!targetIsWorkspacePin
+          if (!targetIsWorkspacePin
             && sessionTimeGroupingForView(targetView, config)
             && !rowTimeDimensionEnabled(targetRow, targetSort, now, config)) {
             return blocked('toast.locateBlockedTimeDimension')
@@ -5290,11 +5219,11 @@ window.__ModuleLoader__.load({
                 }
                 if (config.timeGroupsCollapsible === true) {
                   const targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
-                  if (restore === 'grouped' && targetFolderBucket && !targetGroupPinned) {
-                    timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
-                  }
-                  else if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
-                    timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
+                  if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
+                    const bucket = timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now)
+                    timeGroupKey = restore === 'grouped'
+                      ? workspaceTimeGroupCollapseKey(targetGroupKey, bucket)
+                      : timeGroupCollapseKey(bucket)
                   }
                 }
               }
@@ -5326,11 +5255,11 @@ window.__ModuleLoader__.load({
               }
             }
             if (config.timeGroupsCollapsible === true) {
-              if (current.viewMode === 'grouped' && targetFolderBucket && !targetGroupPinned) {
-                timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
-              }
-              else if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
-                timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
+              if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
+                const bucket = timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now)
+                timeGroupKey = current.viewMode === 'grouped'
+                  ? workspaceTimeGroupCollapseKey(targetGroupKey, bucket)
+                  : timeGroupCollapseKey(bucket)
               }
             }
           }
@@ -5578,32 +5507,32 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-dock-root > .dsh-sc-dock { flex: none; }
 .dsh-sc-portal-root { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; width: 100%; height: 100%; }
 .dsh-sc-sidebar {
-  display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; container-type: inline-size;
-  width: 100%; height: 100%; min-height: 0; padding: 2px 8px 6px;
+  display: flex; flex-direction: column; gap: 3px; box-sizing: border-box; container-type: inline-size;
+  width: 100%; height: 100%; min-height: 0; padding: 4px 10px 8px;
   overflow-y: auto; scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, transparent) transparent;
   color: var(--dsw-alias-label-primary);
-  font-size: 12px; line-height: 1.35;
-  --dsh-sc-secondary: color-mix(in srgb, var(--dsw-alias-label-secondary) 86%, var(--dsw-alias-label-primary));
+  font-size: 12px; line-height: 1.4;
+  --dsh-sc-secondary: color-mix(in srgb, var(--dsw-alias-label-secondary) 90%, var(--dsw-alias-label-primary));
   --dsh-sc-tertiary: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, var(--dsw-alias-label-secondary));
-  --dsh-sc-time-heading: color-mix(in srgb, var(--dsw-alias-label-primary) 72%, var(--dsw-alias-label-secondary));
+  --dsh-sc-time-heading: color-mix(in srgb, var(--dsw-alias-label-secondary) 92%, var(--dsw-alias-label-primary));
 }
 .dsh-sc-sidebar::-webkit-scrollbar { width: 4px; height: 4px; }
 .dsh-sc-sidebar::-webkit-scrollbar-track { background: transparent; }
 .dsh-sc-sidebar::-webkit-scrollbar-thumb {
   border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, transparent);
 }
-.dsh-sc-topbar { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 28px; }
+.dsh-sc-topbar { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 30px; padding: 0 1px; }
 .dsh-sc-topbar > .dsh-sc-workspace-collapse-toggle { width: 24px; justify-content: center; }
 .dsh-sc-workspace-menu { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
 .dsh-sc-workspace-btn {
   display: flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
-  height: 24px; padding: 0 3px; border: 0; border-radius: 6px; gap: 3px;
+  height: 26px; padding: 0 4px; border: 0; border-radius: 6px; gap: 3px;
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .dsh-sc-workspace-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-sc-workspace-btn.is-global .dsh-sc-workspace-name { color: var(--dsh-sc-secondary); }
-.dsh-sc-workspace-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.dsh-sc-workspace-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
 .dsh-sc-topbar-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
 .dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 24px; height: 24px; }
 .dsh-sc-topbar-hover-action { opacity: 0; pointer-events: none; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
@@ -5646,54 +5575,60 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-icon-btn:focus-visible, .dsh-sc-workspace-btn:focus-visible, .dsh-sc-row-open:focus-visible, .dsh-sc-group-toggle:focus-visible, .dsh-sc-time-head:focus-visible, .dsh-sc-section-head:focus-visible, .dsh-sc-link:focus-visible, .dsh-sc-dock-row:focus-visible, .dsh-sc-dock-toggle:focus-visible, .dsh-sc-native-region-toggle:focus-visible, .dsh-sc-empty-clear:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px;
 }
-.dsh-sc-view-switch-row { display: flex; min-width: 0; padding: 0; margin-bottom: 2px; }
+.dsh-sc-view-switch-row { display: flex; min-width: 0; padding: 0; margin-bottom: 1px; }
 .dsh-sc-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .dsh-sc-view-switch {
-  display: flex; align-self: stretch; width: 100%; box-sizing: border-box; height: 28px; padding: 2px; gap: 2px;
-  border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 36%, transparent); box-shadow: none;
+  display: flex; align-self: stretch; width: 100%; box-sizing: border-box; height: 32px; padding: 0; gap: 0;
+  border-radius: 0; background: transparent; box-shadow: none;
 }
 .dsh-sc-tab {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   min-width: 0; height: 24px; padding: 0 8px; border: 0; border-radius: 6px;
   background: transparent; color: var(--dsw-alias-label-secondary);
-  font: inherit; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  font: inherit; font-size: 11px; line-height: 16px; font-weight: 400; white-space: nowrap; cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
 .dsh-sc-tab:hover { color: var(--dsw-alias-label-primary); }
 .dsh-sc-tab:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
-.dsh-sc-view-switch .dsh-sc-tab { flex: 1 1 0; height: 24px; padding: 0 6px; gap: 5px; font-size: 11px; }
-.dsh-sc-view-switch .dsh-sc-tab.is-active {
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, var(--dsw-alias-bg-layer-1));
-  color: var(--dsw-alias-label-primary); font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 42%, transparent);
+.dsh-sc-view-switch .dsh-sc-tab {
+  position: relative; flex: 1 1 0; height: 32px; padding: 0 8px; gap: 6px;
+  border-radius: 0; background: transparent; font-size: 12px; font-weight: 400; color: var(--dsh-sc-secondary);
 }
-.dsh-sc-view-switch .dsh-sc-tab:not(.is-active):hover { background: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 72%, transparent); }
+.dsh-sc-view-switch .dsh-sc-tab::after {
+  content: ''; position: absolute; left: 50%; bottom: 0; width: 24px; height: 2px; border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary); transform: translateX(-50%); opacity: 0;
+}
+.dsh-sc-view-switch .dsh-sc-tab.is-active {
+  background: transparent; color: var(--dsw-alias-label-primary); font-weight: 500; box-shadow: none;
+}
+.dsh-sc-view-switch .dsh-sc-tab.is-active::after { opacity: 1; }
+.dsh-sc-view-switch .dsh-sc-tab:not(.is-active):hover { background: transparent; color: var(--dsw-alias-label-primary); }
 .dsh-sc-view-switch .dsh-sc-tab.is-active .dsh-sc-tab-icon { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-tab-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
 .dsh-sc-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-filter-tabs { display: flex; width: 100%; align-items: stretch; gap: 2px; padding: 0; }
 .dsh-sc-filter-tabs .dsh-sc-tab {
-  position: relative; flex: 1 1 0; min-width: 0; height: 26px; padding: 0 2px; gap: 3px; border-radius: 0;
-  background: transparent; font-size: 11px; font-weight: 500;
+  position: relative; flex: 1 1 0; min-width: 0; height: 28px; padding: 0 2px; gap: 3px; border-radius: 0;
+  background: transparent; font-size: 12px; font-weight: 400;
 }
 .dsh-sc-filter-tabs .dsh-sc-tab:hover { background: transparent; color: var(--dsw-alias-label-primary); }
-.dsh-sc-filter-tabs .dsh-sc-tab.is-active { background: transparent; color: var(--dsw-alias-label-primary); font-weight: 600; }
+.dsh-sc-filter-tabs .dsh-sc-tab.is-active { background: transparent; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .dsh-sc-filter-tabs .dsh-sc-tab::after {
-  content: ''; position: absolute; left: 50%; bottom: 0; width: 16px; height: 2px; border-radius: 999px;
+  content: ''; position: absolute; left: 50%; bottom: 0; width: 20px; height: 2px; border-radius: 999px;
   background: var(--dsw-alias-state-business-primary); transform: translateX(-50%); opacity: 0;
 }
 .dsh-sc-filter-tabs .dsh-sc-tab.is-active::after { opacity: 1; }
-.dsh-sc-tab-count { flex: none; min-width: 14px; text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); font-weight: 500; }
+.dsh-sc-tab-count { flex: none; min-width: 16px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--dsh-sc-secondary); font-weight: 400; }
 .dsh-sc-filter-tabs .dsh-sc-tab.is-active .dsh-sc-tab-count { color: var(--dsw-alias-label-primary); }
-.dsh-sc-filter-tabs .dsh-sc-tab.is-emphasized .dsh-sc-tab-label { font-weight: 600; }
-.dsh-sc-tab-count.is-emphasized { font-weight: 700; }
+.dsh-sc-filter-tabs .dsh-sc-tab.is-emphasized .dsh-sc-tab-label { font-weight: 500; }
+.dsh-sc-tab-count.is-emphasized { font-weight: 500; }
 .dsh-sc-filter-tab--pending .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-error-primary); }
 .dsh-sc-filter-tab--unread .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-business-primary); }
-.dsh-sc-tab-count.is-zero { color: var(--dsh-sc-tertiary); opacity: 0.45; font-weight: 400; }
+.dsh-sc-tab-count.is-zero { color: var(--dsh-sc-secondary); opacity: 0.58; font-weight: 400; }
 .dsh-sc-num { font-variant-numeric: tabular-nums; }
 .dsh-sc-num-compact { display: none; }
 .dsh-sc-tab-label-short { display: none; }
-.dsh-sc-filters { padding: 0; }
+.dsh-sc-filters { padding: 0 0 3px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
 @container (max-width: 235px) {
   .dsh-sc-num.has-compact > .dsh-sc-num-full { display: none; }
   .dsh-sc-num.has-compact > .dsh-sc-num-compact { display: inline; }
@@ -5708,24 +5643,24 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
   .dsh-sc-view-switch .dsh-sc-tab { gap: 3px; padding-inline: 3px; }
 }
 .dsh-sc-section { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.dsh-sc-group-section + .dsh-sc-group-section { margin-top: 8px; }
+.dsh-sc-group-section + .dsh-sc-group-section { margin-top: 12px; }
 .dsh-sc-section-head, .dsh-sc-group-head {
-  display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 0;
-  color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 500;
+  display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0;
+  color: var(--dsh-sc-secondary); font-size: 12px; font-weight: 500;
 }
 .dsh-sc-section-head, .dsh-sc-group-toggle {
   border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
 .dsh-sc-section-head.is-static, .dsh-sc-group-toggle.is-static { cursor: default; }
 .dsh-sc-section-head { flex: 1 1 auto; text-align: left; padding: 0 2px; }
-.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 5px; min-width: 0; height: 28px; padding: 0 2px; text-align: left; border-radius: 6px; }
+.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 2px; text-align: left; border-radius: 6px; }
 .dsh-sc-section-title, .dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-sc-group-head { min-height: 30px; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; gap: 0; }
+.dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; gap: 0; }
 .dsh-sc-group-head .dsh-sc-group-title { color: var(--dsw-alias-label-primary); }
-.dsh-sc-group-head .dsh-sc-chevron, .dsh-sc-chevron-slot { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; opacity: .72; }
+.dsh-sc-group-head .dsh-sc-chevron, .dsh-sc-chevron-slot { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; opacity: .62; }
 .dsh-sc-group-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--dsh-sc-secondary); }
-.dsh-sc-count { flex: none; margin-left: 4px; text-align: right; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
-.dsh-sc-status-hints { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--dsh-sc-secondary); font-size: 10px; font-variant-numeric: tabular-nums; overflow: hidden; }
+.dsh-sc-count { flex: none; margin-left: 4px; text-align: right; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.dsh-sc-status-hints { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--dsh-sc-secondary); font-size: 11px; font-variant-numeric: tabular-nums; overflow: hidden; }
 .dsh-sc-status-hint { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 .dsh-sc-status-name { color: var(--dsh-sc-secondary); }
 .dsh-sc-status-count { color: var(--dsw-alias-label-primary); font-weight: 500; }
@@ -5733,47 +5668,42 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-status-count--unread { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-status-count--running { color: var(--dsw-alias-state-success-primary); }
 .dsh-sc-status-hint .dsh-sc-dot { width: 6px; height: 6px; }
-.dsh-sc-group-actions { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 2px; width: 46px; height: 28px; }
+.dsh-sc-group-actions { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 2px; width: 46px; height: 30px; }
 .dsh-sc-group-action { width: 22px; height: 22px; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
 .dsh-sc-group-head:hover .dsh-sc-group-action, .dsh-sc-group-head:focus-within .dsh-sc-group-action { opacity: 1; pointer-events: auto; }
 .dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 18px; color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-plus { display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; font-weight: 500; }
 .dsh-sc-rows { display: flex; flex-direction: column; gap: 0; }
 .dsh-sc-show-more {
-  display: inline-flex; align-self: flex-start; align-items: center; min-height: 28px;
-  margin: 1px 0 1px 13px; padding: 2px 6px; border: 0; border-radius: 6px;
+  display: inline-flex; align-self: flex-start; align-items: center; min-height: 30px;
+  margin: 2px 0 2px 13px; padding: 2px 6px; border: 0; border-radius: 6px;
   background: transparent; color: var(--dsw-alias-state-business-primary);
-  font: inherit; font-size: 11px; line-height: 16px; font-weight: 600; text-align: left; cursor: pointer;
+  font: inherit; font-size: 12px; line-height: 17px; font-weight: 500; text-align: left; cursor: pointer;
 }
 .dsh-sc-show-more:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dsh-sc-show-more:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 12px; }
+.dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 14px; }
 .dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 20px; }
 .dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-workspace-group-body > .dsh-sc-rows + .dsh-sc-workspace-children { margin-top: 2px; }
 .dsh-sc-workspace-children + .dsh-sc-rows { margin-top: 2px; }
-.dsh-sc-folder-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups.is-nested { gap: 0; margin-top: 0; }
-.dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 12px; }
+.dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 14px; }
 .dsh-sc-time-head {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 4px; padding: 0 6px 0 19px;
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 6px; padding: 0 6px 0 19px;
   border: 0; border-radius: 0; background: transparent;
-  color: var(--dsh-sc-time-heading); font: inherit; font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: .01em;
+  color: var(--dsh-sc-time-heading); font: inherit; font-size: 13px; font-weight: 500; line-height: 19px; letter-spacing: 0;
   text-align: left; cursor: default;
 }
 .dsh-sc-time-head.has-toggle { padding-left: 3px; cursor: pointer; }
 .dsh-sc-time-head.is-static { cursor: default; }
-.dsh-sc-time-head.has-toggle .dsh-sc-chevron { flex: none; width: 12px; height: 12px; opacity: .68; }
+.dsh-sc-time-head.has-toggle .dsh-sc-chevron { flex: none; width: 12px; height: 12px; opacity: .6; }
 .dsh-sc-time-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-sc-time-count { flex: none; color: var(--dsh-sc-secondary); font-size: 10px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.dsh-sc-time-rule {
-  flex: 1 1 auto; min-width: 12px; height: 1px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-label-secondary) 28%, transparent), transparent);
-}
+.dsh-sc-time-count { flex: none; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
 button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary); }
-.dsh-sc-pinned-section { min-width: 0; }
+.dsh-sc-pinned-section { min-width: 0; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 56%, transparent); }
 .dsh-sc-pinned-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; }
 .dsh-sc-pinned-item { display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }
 .dsh-sc-pinned-item[draggable="true"] { cursor: grab; }
@@ -5845,19 +5775,19 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-sc-row-title {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 18px; font-weight: 500;
+  color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 19px; font-weight: 400;
 }
-.dsh-sc-row-sub { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 15px; }
+.dsh-sc-row-sub { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 16px; }
 .dsh-sc-row-meta {
   display: flex; flex: 1 1 auto; align-items: center; gap: 0; min-width: 0; overflow: hidden;
-  color: var(--dsh-sc-secondary); font-size: 11px; line-height: 15px; white-space: nowrap;
+  color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; white-space: nowrap;
 }
 .dsh-sc-row-meta > span { flex: none; }
 .dsh-sc-row-meta > .dsh-sc-row-ws, .dsh-sc-row-meta > .dsh-sc-row-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dsh-sc-meta-sep { flex: none; margin: 0 3px; color: var(--dsh-sc-tertiary); }
 .dsh-sc-row-state {
   flex: none; margin-left: auto; max-width: 58%; overflow: hidden; text-overflow: ellipsis;
-  font-size: 11px; line-height: 15px; font-weight: 600; white-space: nowrap; transition: opacity 120ms ease;
+  font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; transition: opacity 120ms ease;
 }
 .dsh-sc-row-state-short { display: none; }
 .dsh-sc-row-state--running { color: var(--dsw-alias-state-success-primary); }
@@ -5888,11 +5818,11 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
   .dsh-sc-group-action { opacity: 1; pointer-events: auto; }
   .dsh-sc-topbar-hover-action { opacity: 1; pointer-events: auto; }
 }
-.dsh-sc-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-idle-primary); }
+.dsh-sc-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: transparent; }
 .dsh-sc-dot--running { background: var(--dsw-alias-state-success-primary); }
 .dsh-sc-dot--pending { background: var(--dsw-alias-state-error-primary); }
 .dsh-sc-dot--unread { background: var(--dsw-alias-state-business-primary); }
-.dsh-sc-dot--idle { background: var(--dsw-alias-state-idle-primary); }
+.dsh-sc-dot--idle { background: transparent; }
 .dsh-sc-check { flex: none; align-self: center; width: 13px; height: 13px; margin: 0 4px 0 0; accent-color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; color: var(--dsh-sc-secondary); font-size: 11px; text-align: center; }
 .dsh-sc-empty-clear {
@@ -5926,13 +5856,12 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-link { padding: 0; border: 0; background: transparent; color: var(--dsw-alias-state-business-primary); font: inherit; font-size: 11px; cursor: pointer; }
 .dsh-sc-dock {
   display: flex; flex: 0 0 100%; flex-direction: column; gap: 2px; box-sizing: border-box; container-type: inline-size;
-  width: 100%; max-height: min(28vh, 200px); padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 68%, transparent); border-radius: 9px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 64%, transparent);
-  box-shadow: none;
+  width: 100%; max-height: min(28vh, 200px); padding: 6px 0 0;
+  border: 0; border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); border-radius: 0;
+  background: transparent; box-shadow: none;
   color: var(--dsw-alias-label-primary);
   font-size: 12px; line-height: 1.35;
-  --dsh-sc-secondary: color-mix(in srgb, var(--dsw-alias-label-secondary) 86%, var(--dsw-alias-label-primary));
+  --dsh-sc-secondary: color-mix(in srgb, var(--dsw-alias-label-secondary) 90%, var(--dsw-alias-label-primary));
 }
 .dsh-sc-dock-head { display: flex; align-items: center; gap: 4px; min-height: 24px; }
 .dsh-sc-dock-toggle { flex: 1 1 auto; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -6073,13 +6002,13 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-row.is-recent-row { min-height: 46px; }
 .dsh-sc-compact .dsh-sc-row.is-recent-row { min-height: 44px; }
 .dsh-sc-compact .dsh-sc-pinned-section .dsh-sc-row, .dsh-sc-compact .dsh-sc-pinned-item .dsh-sc-row { min-height: 38px; padding: 2px 6px; }
-.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 6px; }
-.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 32px; padding: 3px 6px; }
+.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 36px; padding: 5px 6px; }
+.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 6px; }
 .dsh-sc-row.is-compact-row .dsh-sc-row-open { align-items: center; }
 .dsh-sc-row.is-compact-row .dsh-sc-row-open .dsh-sc-dot { margin-top: 0; }
 .dsh-sc-row.is-compact-row .dsh-sc-row-main.is-compact { flex: 1 1 auto; flex-direction: row; align-items: center; gap: 0; }
-.dsh-sc-row.is-compact-row .dsh-sc-row-title { flex: 1 1 auto; min-width: 0; line-height: 18px; }
-.dsh-sc-row.is-compact-row .dsh-sc-row-state { flex: none; max-width: 36%; margin-left: 6px; font-size: 11px; line-height: 15px; }
+.dsh-sc-row.is-compact-row .dsh-sc-row-title { flex: 1 1 auto; min-width: 0; line-height: 19px; }
+.dsh-sc-row.is-compact-row .dsh-sc-row-state { flex: none; max-width: 36%; margin-left: 6px; font-size: 11px; line-height: 16px; }
 .dsh-sc-row.is-compact-row .dsh-sc-row-open { box-sizing: border-box; padding-right: 50px; }
 @media (hover: hover) and (pointer: fine) {
   .dsh-sc-row.is-compact-row .dsh-sc-row-actions { top: 50%; bottom: auto; transform: translateY(-50%); }
@@ -6503,6 +6432,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         sortLabelKey,
         rowSortTime,
         timeGroupCollapseKey,
+        workspaceTimeGroupCollapseKey,
         timeGroupingForView,
         sessionTimeGroupingForView,
         timeGroupForGroup,

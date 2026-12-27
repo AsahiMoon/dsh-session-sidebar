@@ -405,7 +405,7 @@ function withCurrentSession(fixture, currentId) {
 
 const visualCSS = source.slice(source.indexOf('const CSS_TEXT ='), source.indexOf('\n`', source.indexOf('const CSS_TEXT =')))
 
-test('CSS keeps rows flat, actions hover-only, pinned rows compact, and time headings legible with host tokens', () => {
+test('CSS keeps rows regular-weight and flat, actions hover-only, and time headings calm with natural spacing', () => {
   assert.ok(visualCSS.includes('@media (hover: none) and (pointer: coarse)'), 'touch fallback applies only when the primary input is coarse and hover is unavailable')
   assert.ok(!visualCSS.includes('(any-pointer: coarse)'), 'hybrid mouse + touchscreen desktops keep hover-only actions')
   assert.ok(visualCSS.includes('.dsh-sc-row-action { opacity: 0; pointer-events: none;'))
@@ -431,35 +431,44 @@ test('CSS keeps rows flat, actions hover-only, pinned rows compact, and time hea
   const timeHead = timeHeadMatch[1]
   assert.ok(timeHead.includes('padding: 0 6px 0 19px;') && timeHead.includes('gap: 6px;'), 'static time titles align with the row title column')
   assert.ok(timeHead.includes('background: transparent;') && timeHead.includes('border: 0;'), 'time headings add no heavy panel or border')
-  assert.ok(timeHead.includes('font-size: 13px;') && timeHead.includes('font-weight: 600;'))
+  assert.ok(timeHead.includes('font-size: 13px;') && timeHead.includes('font-weight: 500;'), 'time headings stay readable but lighter than session titles')
   assert.ok(timeHead.includes('color: var(--dsh-sc-time-heading);') && !timeHead.includes('var(--dsh-sc-tertiary)'), 'time headings use clear mixed foreground')
-  assert.ok(visualCSS.includes('--dsh-sc-time-heading: color-mix(in srgb, var(--dsw-alias-label-primary) 72%, var(--dsw-alias-label-secondary));'))
-  assert.ok(timeHead.includes('margin: 0 0 4px;'), 'time headings keep 4px below')
+  assert.ok(visualCSS.includes('--dsh-sc-time-heading: color-mix(in srgb, var(--dsw-alias-label-secondary) 92%, var(--dsw-alias-label-primary));'))
+  assert.ok(timeHead.includes('margin: 0 0 6px;'), 'time headings keep airy 6px bottom spacing')
   const timeGroupMatch = visualCSS.match(/\n\.dsh-sc-time-group \{([^}]*)\}/)
-  assert.ok(timeGroupMatch && timeGroupMatch[1].includes('margin-top: 12px;'), 'top-level time groups keep 12px above')
-  assert.ok(/\.dsh-sc-time-groups\.is-nested \.dsh-sc-time-group \{ margin-top: 12px; \}/.test(visualCSS))
-  assert.ok(visualCSS.includes('.dsh-sc-time-rule {') && visualCSS.includes('height: 1px;') && visualCSS.includes('var(--dsw-alias-label-secondary) 28%'), 'thin low-contrast divider follows the time title')
+  assert.ok(timeGroupMatch && timeGroupMatch[1].includes('margin-top: 14px;'), 'top-level time groups keep 14px above')
+  assert.ok(/\.dsh-sc-time-groups\.is-nested \.dsh-sc-time-group \{ margin-top: 14px; \}/.test(visualCSS))
+  assert.ok(!visualCSS.includes('.dsh-sc-time-rule'), 'time headings use clean typography without a trailing divider decoration')
   assert.ok(visualCSS.includes('.dsh-sc-time-count {') && visualCSS.includes('font-variant-numeric: tabular-nums;'), 'collapsed time groups expose a compact tabular count')
   assert.ok(visualCSS.includes('.dsh-sc-time-head.has-toggle { padding-left: 3px; cursor: pointer; }'))
   assert.ok(visualCSS.includes('.dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 20px; }'), 'workspace/folder session rows use a clear nested indent')
   assert.ok(visualCSS.includes('.dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 0; min-width: 0; }'), 'child workspaces stack inside their parent group body and inherit its indent')
   assert.ok(visualCSS.includes('.dsh-sc-show-more {') && visualCSS.includes('color: var(--dsw-alias-state-business-primary);'), 'show-more uses flat link-like accent text without a boxed background')
-  assert.ok(visualCSS.includes('.dsh-sc-folder-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }'))
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 6px; }'), 'workspace/single time-grouped rows use compact single-line height')
-  assert.ok(visualCSS.includes('.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 32px; padding: 3px 6px; }'))
+  assert.ok(visualCSS.includes('font: inherit; font-size: 12px; line-height: 17px; font-weight: 500;'), 'show-more reads as calm link text rather than a bold control')
+  assert.ok(!visualCSS.includes('.dsh-sc-folder-time-list'))
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 36px; padding: 5px 6px; }'), 'workspace/single time-grouped rows use comfortable 36px single-line height')
+  assert.ok(visualCSS.includes('.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 6px; }'))
   assert.ok(visualCSS.includes('.dsh-sc-row.is-recent-row { min-height: 46px; }'), 'Recent rows keep a comfortable two-line height')
   assert.ok(/\.dsh-sc-pinned-section \.dsh-sc-row, \.dsh-sc-pinned-item \.dsh-sc-row \{[^}]*min-height: 40px;[^}]*background: transparent;/.test(visualCSS))
   assert.ok(!visualCSS.includes('.dsh-sc-row-ws-inline') && !visualCSS.includes('--dsh-sc-row-surface'))
   const rowRule = visualCSS.match(/\n\.dsh-sc-row \{([^}]*)\}/)
   assert.ok(rowRule && rowRule[1].includes('background: transparent;') && rowRule[1].includes('box-shadow: none;'), 'ordinary rows have no resting card background, border, or shadow')
+  assert.ok(visualCSS.includes('font-size: 13px; line-height: 19px; font-weight: 400;'), 'ordinary session titles use regular weight and a relaxed baseline')
+  assert.ok(visualCSS.includes('.dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; gap: 0; }'), 'workspace titles use medium weight and extra row height')
+  assert.ok(visualCSS.includes('.dsh-sc-dot--idle { background: transparent; }'), 'idle sessions show no meaningless gray status dot')
   assert.ok(!visualCSS.includes('--dsh-sc-row-outline'))
   assert.ok(visualCSS.includes('.dsh-sc-row:hover { background: var(--dsw-alias-interactive-bg-hover); }'))
   assert.ok(visualCSS.includes('.dsh-sc-row.is-current, .dsh-sc-row.is-selected { background: var(--dsw-alias-interactive-bg-active); box-shadow: none; }'))
   assert.ok(visualCSS.includes('.dsh-sc-portal-root, .dsh-sc-dock-root { background: transparent; }'), 'sidebar region adds no extra wallpaper-blocking scrim')
   assert.ok(!visualCSS.includes('radial-gradient(120% 260px') && !visualCSS.includes('0 4px 14px rgba(0, 0, 0, .18)'), 'old surface gradients and shadows are gone')
-  assert.ok(visualCSS.includes('background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 36%, transparent); box-shadow: none;'))
-  assert.ok(/\.dsh-sc-view-switch \.dsh-sc-tab\.is-active \{[^}]*background: color-mix\(in srgb, var\(--dsw-alias-state-business-primary\) 28%, var\(--dsw-alias-bg-layer-1\)\);[^}]*font-weight: 600;[^}]*box-shadow: inset 0 0 0 1px color-mix\(in srgb, var\(--dsw-alias-state-business-primary\) 42%, transparent\)/.test(visualCSS), 'the selected view tab uses a clear theme-accent fill, primary text, and one hairline inset highlight')
+  assert.ok(/\.dsh-sc-view-switch \{[^}]*border-radius: 0; background: transparent; box-shadow: none;/.test(visualCSS), 'the view switch drops its shaded trough and perimeter box')
+  assert.ok(/\.dsh-sc-view-switch \.dsh-sc-tab\.is-active \{[^}]*background: transparent; color: var\(--dsw-alias-label-primary\); font-weight: 500; box-shadow: none;/.test(visualCSS), 'the selected view tab stays light yet distinct with medium text')
+  assert.ok(visualCSS.includes(".dsh-sc-view-switch .dsh-sc-tab::after {") && visualCSS.includes('.dsh-sc-view-switch .dsh-sc-tab.is-active::after { opacity: 1; }'), 'active view tab uses a slim accent underline')
   assert.ok(visualCSS.includes('.dsh-sc-view-switch .dsh-sc-tab.is-active .dsh-sc-tab-icon { color: var(--dsw-alias-state-business-primary); }'))
+  assert.ok(visualCSS.includes('.dsh-sc-filters { padding: 0 0 3px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }'), 'filters separate from the list with one light horizontal rule')
+  assert.ok(visualCSS.includes('font-size: 12px; font-weight: 400;') && visualCSS.includes('.dsh-sc-filter-tabs .dsh-sc-tab.is-active { background: transparent; color: var(--dsw-alias-label-primary); font-weight: 500; }'))
+  assert.ok(visualCSS.includes('.dsh-sc-pinned-section { min-width: 0; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 56%, transparent); }'), 'pinned region is separated by a single subtle hairline')
+  assert.ok(/\.dsh-sc-dock \{[^}]*border: 0; border-top: 1px solid[^}]*background: transparent; box-shadow: none;/.test(visualCSS), 'dock drops its card background and shadow, keeping only a light top divider')
   assert.ok(visualCSS.includes('.dsh-sc-group-actions {') && visualCSS.includes('width: 46px;'), 'workspace action rail reserves a fixed slot so counts never jump')
   assert.ok(visualCSS.includes('.dsh-sc-group-action { width: 22px; height: 22px;') && visualCSS.includes('opacity: 0; pointer-events: none;'))
   assert.ok(visualCSS.includes('.dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 18px; color: var(--dsw-alias-state-business-primary); }'))
@@ -2276,10 +2285,18 @@ test('time groups render for Recent and single workspace, hide empty buckets, an
   root = await mountAtFixedNow(c.element, host)
   try {
     assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 2)
-    assert.equal(document.querySelectorAll('[data-dsh-sc-folder-time-groups]').length, 1, 'default all views group top-level folders under time headings')
-    assert.equal(document.querySelectorAll('[data-dsh-sc-workspace-time-groups]').length, 0)
-    assert.equal(document.querySelectorAll('.dsh-sc-section .dsh-sc-time-group').length, 0, 'sessions inside folders are not time-partitioned')
-    assert.ok(document.querySelector('.dsh-sc-workspace-group-body'))
+    assert.equal(document.querySelectorAll('[data-dsh-sc-folder-time-groups]').length, 0)
+    assert.equal(document.querySelectorAll('.dsh-sc-workspace-group-body .dsh-sc-time-groups.is-nested').length, 2, 'each workspace group owns its independent time-group list')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-time-groups-nested]').length, 2)
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wt']],
+      ['yesterday', ['wy']],
+      ['week', ['ww']],
+      ['month', ['wm']],
+      ['earlier', ['we']],
+      ['yesterday', ['gy']],
+      ['earlier', ['g2']],
+    ])
   } finally {
     await unmount(root)
   }
@@ -2368,7 +2385,7 @@ test('grouped rows hide repeated updated time while pins default to hidden time 
     assert.ok(heading.classList.contains('has-toggle'), 'time headings are collapsible by default')
     assert.ok(heading.querySelector('.dsh-sc-chevron'), 'default headings expose a light fold arrow')
     assert.equal(heading.getAttribute('aria-expanded'), 'true')
-    assert.ok(heading.querySelector('.dsh-sc-time-rule'), 'time heading includes a light trailing divider')
+    assert.equal(heading.querySelector('.dsh-sc-time-rule'), null, 'time heading uses clean typography without a trailing divider')
 
     const topPinned = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
     assert.equal(topPinned.hasAttribute('data-dsh-sc-time-hidden'), true)
@@ -2642,7 +2659,7 @@ test('status-only background updates keep time group membership and row order st
   }
 })
 
-test('All workspaces separates top-level folders by time while keeping each folder session list flat and compact', async () => {
+test('All workspaces partitions each workspace sessions internally by time while pins stay at the top of each workspace', async () => {
   setupDom({ header: false })
   const c = timeGroupHarness({ config: { timeGroupsMode: 'all' }, view: { viewMode: 'grouped', workspaceId: null } })
   const host = document.getElementById('native-parent').nextElementSibling
@@ -2650,28 +2667,28 @@ test('All workspaces separates top-level folders by time while keeping each fold
   try {
     const sections = Array.from(document.querySelectorAll('.dsh-sc-section')).filter(section => section.querySelector('.dsh-sc-group-head'))
     assert.equal(sections.length, 2)
-    assert.equal(document.querySelectorAll('[data-dsh-sc-workspace-time-groups]').length, 0)
-    assert.equal(document.querySelectorAll('.dsh-sc-time-groups.is-nested').length, 0)
-    const timeSections = Array.from(document.querySelectorAll('[data-dsh-sc-folder-time-groups] > [data-dsh-sc-folder-time-group]'))
-    assert.deepEqual(timeSections.map(section => ({
-      bucket: section.getAttribute('data-dsh-sc-time-group'),
-      folders: Array.from(section.querySelectorAll('.dsh-sc-group-title')).map(title => title.textContent),
-    })), [
-      { bucket: 'today', folders: ['One'] },
-      { bucket: 'yesterday', folders: ['Two'] },
-    ], 'top-level folders are bucketed by their existing group time value and keep relative order inside each bucket')
-    const todaySection = timeSections[0]
-    const yesterdaySection = timeSections[1]
-    const w1 = todaySection.querySelector('.dsh-sc-group-section')
-    const w2 = yesterdaySection.querySelector('.dsh-sc-group-section')
-    assert.deepEqual(Array.from(w1.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['wp', 'wt', 'wy', 'ww', 'wm', 'we'], 'all of folder One sessions stay together without inner time separators')
-    assert.deepEqual(Array.from(w2.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['gy', 'g2'])
-    assert.equal(w1.querySelectorAll('.dsh-sc-time-group').length, 0)
-    assert.equal(w2.querySelectorAll('.dsh-sc-time-group').length, 0)
+    assert.equal(document.querySelectorAll('[data-dsh-sc-folder-time-groups]').length, 0)
+    assert.equal(document.querySelectorAll('.dsh-sc-workspace-group-body .dsh-sc-time-groups.is-nested').length, 2, 'each workspace owns its own time-group list')
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wt']],
+      ['yesterday', ['wy']],
+      ['week', ['ww']],
+      ['month', ['wm']],
+      ['earlier', ['we']],
+      ['yesterday', ['gy']],
+      ['earlier', ['g2']],
+    ], 'workspace One and workspace Two each partition their own rows independently')
+    const w1 = sections.find(section => section.querySelector('.dsh-sc-group-title').textContent === 'One')
+    const w2 = sections.find(section => section.querySelector('.dsh-sc-group-title').textContent === 'Two')
+    assert.equal(w1.contains(w2), false)
+    assert.equal(w1.querySelectorAll('.dsh-sc-time-group').length, 5)
+    assert.equal(w2.querySelectorAll('.dsh-sc-time-group').length, 2)
     const pinned = w1.querySelector('.dsh-sc-pinned-item .dsh-sc-row[data-session-id="wp"]')
-    assert.ok(pinned)
+    assert.ok(pinned, 'workspace pin remains at the top before its nested time groups')
+    assert.ok(w1.querySelector('[data-dsh-sc-time-pinned="workspace"]'))
+    assert.equal(w1.querySelector('.dsh-sc-time-group [data-session-id="wp"]'), null)
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
-    assert.equal(document.querySelector('.dsh-sc-folder-time-list [data-session-id="gt"]'), null)
+    assert.equal(document.querySelector('.dsh-sc-workspace-group-body [data-session-id="gt"]'), null)
     assert.equal(pinned.hasAttribute('data-dsh-sc-time-hidden'), true)
     assert.ok(pinned.getAttribute('title').includes('更新时间：2026-05-01 12:00:00'))
     const wt = w1.querySelector('.dsh-sc-row[data-session-id="wt"]')
@@ -2679,8 +2696,7 @@ test('All workspaces separates top-level folders by time while keeping each fold
     assert.ok(wt.classList.contains('is-compact-row'))
     assert.equal(wt.querySelector('.dsh-sc-row-sub'), null)
     assert.equal(wt.getAttribute('title'), '更新时间：2026-06-17 09:00:00')
-    assert.ok(todaySection.querySelector('.dsh-sc-time-head.has-toggle'))
-    assert.ok(w1.querySelector('.dsh-sc-workspace-group-body'))
+    assert.ok(w1.querySelector('.dsh-sc-time-head.has-toggle'))
   } finally {
     await unmount(root)
   }
@@ -2694,7 +2710,7 @@ test('All workspaces separates top-level folders by time while keeping each fold
   const root2 = await mountAtFixedNow(recentOnly.element, host2)
   try {
     assert.equal(document.querySelector('[data-dsh-sc-folder-time-groups]'), null)
-    assert.equal(document.querySelector('[data-dsh-sc-workspace-time-groups]'), null)
+    assert.equal(document.querySelector('.dsh-sc-workspace-group-body .dsh-sc-time-group'), null)
     assert.equal(document.querySelector('.dsh-sc-time-group'), null)
     const wt = document.querySelector('.dsh-sc-row[data-session-id="wt"]')
     assert.equal(wt.classList.contains('is-compact-row'), false)
@@ -2704,7 +2720,7 @@ test('All workspaces separates top-level folders by time while keeping each fold
   }
 })
 
-test('All workspaces time headings collapse whole folder buckets and show the total session count', async () => {
+test('All workspaces time headings collapse independently inside each workspace and show that bucket count', async () => {
   setupDom({ header: false })
   const c = timeGroupHarness({
     config: { timeGroupsMode: 'all', timeGroupsCollapsible: true },
@@ -2713,27 +2729,37 @@ test('All workspaces time headings collapse whole folder buckets and show the to
   const host = document.getElementById('native-parent').nextElementSibling
   const root = await mountAtFixedNow(c.element, host)
   try {
-    let today = document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="today"]')
-    let yesterday = document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="yesterday"]')
+    const titleOf = section => section.querySelector('.dsh-sc-group-title').textContent
+    const groupByTitle = title => Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => titleOf(section) === title)
+    const w1 = groupByTitle('One')
+    const w2 = groupByTitle('Two')
+    let today = w1.querySelector('[data-dsh-sc-time-group="today"]')
+    let yesterday = w1.querySelector('[data-dsh-sc-time-group="yesterday"]')
+    let w2Yesterday = w2.querySelector('[data-dsh-sc-time-group="yesterday"]')
     assert.ok(today && yesterday)
+    assert.equal(core.workspaceTimeGroupCollapseKey('workspace:w1', 'today'), 'time-group:today:workspace:w1')
     assert.equal(today.querySelector('.dsh-sc-time-count'), null)
     await act(async () => { click(today.querySelector('button.dsh-sc-time-head')) })
-    today = document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="today"]')
-    yesterday = document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="yesterday"]')
-    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:today'], true)
+    today = groupByTitle('One').querySelector('[data-dsh-sc-time-group="today"]')
+    yesterday = groupByTitle('One').querySelector('[data-dsh-sc-time-group="yesterday"]')
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:today:workspace:w1'], true)
     assert.equal(today.getAttribute('data-dsh-sc-time-group-collapsed'), 'true')
     assert.ok(today.querySelector('.dsh-sc-collapse').classList.contains('is-collapsed'))
-    assert.equal(today.querySelector('.dsh-sc-time-count').textContent.trim(), '6', 'collapsed folder bucket counts all sessions within its folders')
+    assert.equal(today.querySelector('.dsh-sc-time-count').textContent.trim(), '1', 'collapsed workspace bucket shows its own session count')
     assert.equal(yesterday.getAttribute('data-dsh-sc-time-group-collapsed'), 'false')
     assert.equal(yesterday.querySelector('.dsh-sc-time-count'), null)
     await act(async () => { click(today.querySelector('button.dsh-sc-time-head')) })
-    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:today'], undefined)
-    assert.equal(document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="today"] .dsh-sc-time-count'), null)
-    await act(async () => {
-      click(document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="yesterday"] button.dsh-sc-time-head'))
-    })
-    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday'], true)
-    assert.equal(document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="yesterday"] .dsh-sc-time-count').textContent.trim(), '2')
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:today:workspace:w1'], undefined)
+    assert.equal(groupByTitle('One').querySelector('[data-dsh-sc-time-group="today"] .dsh-sc-time-count'), null)
+
+    w2Yesterday = groupByTitle('Two').querySelector('[data-dsh-sc-time-group="yesterday"]')
+    await act(async () => { click(w2Yesterday.querySelector('button.dsh-sc-time-head')) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday:workspace:w2'], true)
+    assert.equal(groupByTitle('Two').querySelector('[data-dsh-sc-time-group="yesterday"] .dsh-sc-time-count').textContent.trim(), '1')
+    assert.equal(groupByTitle('One').querySelector('[data-dsh-sc-time-group="yesterday"]').getAttribute('data-dsh-sc-time-group-collapsed'), 'false', 'collapsing Two yesterday leaves One yesterday open')
+    await act(async () => { click(groupByTitle('One').querySelector('[data-dsh-sc-time-group="yesterday"] button.dsh-sc-time-head')) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday:workspace:w1'], true)
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday:workspace:w2'], true)
   } finally {
     await unmount(root)
   }
@@ -2748,17 +2774,16 @@ test('expanded workspace folders preview five ordinary sessions with a show-more
     const titleOf = section => section.querySelector('.dsh-sc-group-head .dsh-sc-group-title').textContent
     const groupByTitle = title => Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => titleOf(section) === title)
     const bodyOf = section => section.querySelector('.dsh-sc-workspace-group-body')
-    const ordinaryContainer = section => {
-      const body = bodyOf(section)
-      return body.children[body.children.length - 1]
-    }
-    const ordinaryIds = section => Array.from(ordinaryContainer(section).querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id'))
-    const showMore = section => ordinaryContainer(section).querySelector('[data-dsh-sc-show-more]')
+    const ordinaryTimeGroups = section => Array.from(bodyOf(section).children).find(node => node.classList.contains('dsh-sc-time-groups'))
+    const ordinaryIds = section => Array.from(ordinaryTimeGroups(section).querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id'))
+    const showMore = section => Array.from(bodyOf(section).children).find(node => node.classList.contains('dsh-sc-show-more')) || null
     assert.equal(groupByTitle('Parent').querySelector('.dsh-sc-group-head .dsh-sc-count').textContent.trim(), '9')
-    assert.equal(bodyOf(groupByTitle('Parent')).children.length, 3, 'Parent body contains pinned rows, child workspaces, then its ordinary rows')
+    assert.deepEqual(Array.from(bodyOf(groupByTitle('Parent')).children).map(node => node.className), ['dsh-sc-rows', 'dsh-sc-workspace-children', 'dsh-sc-time-groups is-nested', 'dsh-sc-show-more'], 'Parent body contains pinned rows, child workspaces, then its time-grouped ordinary rows and show-more link')
     assert.equal(bodyOf(groupByTitle('Parent')).children[0].querySelector('.dsh-sc-row[data-session-id="p1"]') !== null, true)
+    assert.deepEqual(Array.from(ordinaryTimeGroups(groupByTitle('Parent')).querySelectorAll('.dsh-sc-time-title')).map(node => node.textContent), ['今天'])
     assert.deepEqual(ordinaryIds(groupByTitle('Parent')), ['p2', 'p3', 'p4', 'p5', 'p6'])
     assert.equal(showMore(groupByTitle('Parent')).textContent, '展开其余 3 个会话', 'pinned p1 stays visible and is not counted as hidden')
+    assert.deepEqual(Array.from(ordinaryTimeGroups(groupByTitle('Child')).querySelectorAll('.dsh-sc-time-title')).map(node => node.textContent), ['今天'])
     assert.equal(ordinaryIds(groupByTitle('Child')).length, 5)
     assert.deepEqual(ordinaryIds(groupByTitle('Child')), ['c1', 'c2', 'c3', 'c4', 'c5'])
     assert.equal(showMore(groupByTitle('Child')).textContent, '展开其余 2 个会话')
@@ -2786,7 +2811,7 @@ test('expanded workspace folders preview five ordinary sessions with a show-more
   }
 })
 
-test('nested workspace directories render beneath their parent with flat session lists and their parent time bucket', async () => {
+test('nested workspace directories render beneath their parent, each with its own nested time groups', async () => {
   setupDom({ header: false })
   const c = workspaceNestHarness({ config: { timeGroupsMode: 'all' } })
   const host = document.getElementById('native-parent').nextElementSibling
@@ -2794,21 +2819,19 @@ test('nested workspace directories render beneath their parent with flat session
   try {
     const titleOf = section => section.querySelector('.dsh-sc-group-head .dsh-sc-group-title').textContent
     const groupByTitle = title => Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => titleOf(section) === title)
-    const timeBuckets = () => Array.from(document.querySelectorAll('[data-dsh-sc-folder-time-group]')).map(section => ({
-      bucket: section.getAttribute('data-dsh-sc-time-group'),
-      folders: Array.from(section.querySelectorAll('.dsh-sc-folder-time-list > .dsh-sc-group-section')).map(titleOf),
-    }))
-    assert.deepEqual(timeBuckets(), [
-      { bucket: 'today', folders: ['Parent'] },
-      { bucket: 'yesterday', folders: ['Other'] },
-    ], 'Child is never a top-level folder: it follows Parent even though its own latest activity is yesterday')
+    const bodyOf = section => Array.from(section.children).find(node => node.classList.contains('dsh-sc-collapse')).querySelector('.dsh-sc-collapse-inner > .dsh-sc-workspace-group-body')
+    const directTimeGroups = section => Array.from(bodyOf(section).children).find(node => node.classList.contains('dsh-sc-time-groups'))
+    const bucketsOf = section => Array.from(directTimeGroups(section).querySelectorAll('.dsh-sc-time-group')).map(group => [
+      group.getAttribute('data-dsh-sc-time-group'),
+      Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')),
+    ])
+    assert.equal(document.querySelectorAll('[data-dsh-sc-folder-time-group]').length, 0)
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-group-section')).map(titleOf), ['Parent', 'Child', 'Other'])
     const parent = groupByTitle('Parent')
     const child = groupByTitle('Child')
     const other = groupByTitle('Other')
     assert.ok(parent.contains(child))
     assert.equal(other.contains(child), false)
-    assert.equal(parent.closest('[data-dsh-sc-folder-time-group]').getAttribute('data-dsh-sc-time-group'), 'today')
-    assert.equal(child.closest('[data-dsh-sc-folder-time-group]'), parent.closest('[data-dsh-sc-folder-time-group]'))
     assert.equal(child.getAttribute('data-dsh-sc-workspace-group'), 'child')
     assert.equal(parent.getAttribute('data-dsh-sc-workspace-group'), null)
     assert.equal(child.parentElement.getAttribute('data-dsh-sc-workspace-children'), '')
@@ -2816,13 +2839,15 @@ test('nested workspace directories render beneath their parent with flat session
     assert.equal(child.querySelector('.dsh-sc-group-head .dsh-sc-count').textContent.trim(), '2')
     assert.equal(other.querySelector('.dsh-sc-group-head .dsh-sc-count').textContent.trim(), '1')
     const parentBody = parent.querySelector('.dsh-sc-workspace-group-body')
-    assert.deepEqual(Array.from(parentBody.children).map(node => node.className), ['dsh-sc-rows', 'dsh-sc-workspace-children', 'dsh-sc-rows'], 'pinned rows lead, child workspaces come directly under the parent, then parent ordinary sessions')
+    assert.deepEqual(Array.from(parentBody.children).map(node => node.className), ['dsh-sc-rows', 'dsh-sc-workspace-children', 'dsh-sc-time-groups is-nested'], 'pinned rows lead, child workspaces come next, then the parent own time-grouped sessions')
     assert.deepEqual(Array.from(parentBody.children[0].querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['a'])
-    assert.deepEqual(Array.from(parentBody.children[2].querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['b'])
-    assert.deepEqual(Array.from(child.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['c', 'd'])
-    assert.equal(child.querySelector('.dsh-sc-time-group'), null, 'Child keeps one flat session list without inner time headings')
+    assert.deepEqual(bucketsOf(parent), [['yesterday', ['b']]])
+    assert.deepEqual(bucketsOf(child), [['yesterday', ['c']], ['month', ['d']]], 'the child workspace creates its own buckets from its own sessions')
+    assert.deepEqual(bucketsOf(other), [['yesterday', ['e']]])
+    assert.ok(child.contains(directTimeGroups(child)))
     assert.ok(child.querySelector('.dsh-sc-row[data-session-id="c"]').classList.contains('is-compact-row'))
-    assert.equal(document.querySelectorAll('.dsh-sc-time-groups.is-nested').length, 0)
+    assert.equal(document.querySelectorAll('.dsh-sc-workspace-group-body > .dsh-sc-time-groups.is-nested').length, 3)
+    assert.equal(parent.querySelectorAll('.dsh-sc-time-group').length, 3, 'Parent subtree also contains Child own two buckets plus Parent one bucket')
   } finally {
     await unmount(root)
   }
@@ -2837,14 +2862,14 @@ test('the nestSubfolderWorkspaces switch turns workspace nesting off without cha
     const titleOf = section => section.querySelector('.dsh-sc-group-head .dsh-sc-group-title').textContent
     assert.equal(document.querySelector('[data-dsh-sc-workspace-children]'), null)
     assert.equal(document.querySelector('[data-dsh-sc-workspace-group="child"]'), null)
-    const buckets = Array.from(document.querySelectorAll('[data-dsh-sc-folder-time-group]')).map(section => ({
-      bucket: section.getAttribute('data-dsh-sc-time-group'),
-      folders: Array.from(section.querySelectorAll('.dsh-sc-folder-time-list > .dsh-sc-group-section')).map(titleOf),
-    }))
-    assert.deepEqual(buckets, [
-      { bucket: 'today', folders: ['Parent'] },
-      { bucket: 'yesterday', folders: ['Child', 'Other'] },
-    ], 'turning nesting off restores flat top-level groups and independent time buckets')
+    const sections = Array.from(document.querySelectorAll('.dsh-sc-group-section'))
+    assert.deepEqual(sections.map(titleOf), ['Parent', 'Child', 'Other'], 'turning nesting off restores flat workspace groups sorted by their own time')
+    assert.equal(sections.some(section => section.classList.contains('has-child-workspaces')), false)
+    assert.deepEqual(
+      Array.from(sections[1].querySelector('.dsh-sc-workspace-group-body > .dsh-sc-time-groups').querySelectorAll('.dsh-sc-time-group')).map(group => [group.getAttribute('data-dsh-sc-time-group'), Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id'))]),
+      [['yesterday', ['c']], ['month', ['d']]],
+      'each workspace still has its own internal time groups after disabling directory nesting',
+    )
   } finally {
     await unmount(root)
   }
@@ -2870,16 +2895,19 @@ test('parent workspace collapse hides nested children while child collapse stays
     assert.equal(groupByTitle('Other').querySelector('.dsh-sc-collapse').classList.contains('is-collapsed'), false)
     assert.ok(document.querySelector('.dsh-sc-group-section.has-child-workspaces [data-dsh-sc-workspace-children] .dsh-sc-row[data-session-id="c"]'), 'nested child content stays mounted under its parent fold')
     await act(async () => { click(groupByTitle('Parent').querySelector('.dsh-sc-group-toggle')) })
-    const todaySection = groupByTitle('Parent').closest('[data-dsh-sc-folder-time-group]')
-    await act(async () => { click(todaySection.querySelector('.dsh-sc-time-head')) })
-    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:today'], true)
-    assert.equal(todaySection.querySelector('.dsh-sc-time-count').textContent.trim(), '4', 'the collapsed top-level bucket counts nested child workspace sessions too')
+    assert.ok(!c.stores.view.getSnapshot().collapsed['workspace:parent'])
+    const parentTimeGroups = Array.from(groupByTitle('Parent').querySelector('.dsh-sc-workspace-group-body').children).find(node => node.classList.contains('dsh-sc-time-groups'))
+    await act(async () => { click(parentTimeGroups.querySelector('button.dsh-sc-time-head')) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday:workspace:parent'], true)
+    assert.equal(parentTimeGroups.querySelector('.dsh-sc-time-count').textContent.trim(), '1')
+    const childTimeGroups = Array.from(groupByTitle('Child').querySelector('.dsh-sc-workspace-group-body').children).find(node => node.classList.contains('dsh-sc-time-groups'))
+    assert.equal(childTimeGroups.querySelector('[data-dsh-sc-time-group="yesterday"]').getAttribute('data-dsh-sc-time-group-collapsed'), 'false', 'Parent own time collapse does not affect Child time groups')
   } finally {
     await unmount(root)
   }
 })
 
-test('nested child workspaces follow the root folder time dimensions and keep their own pin marker', async () => {
+test('nested child workspaces keep independent session time dimensions and their own pin marker', async () => {
   const titleOf = section => section.querySelector('.dsh-sc-group-head .dsh-sc-group-title').textContent
   const onlyToday = {
     timeGroupsMode: 'all', timeGroupToday: true, timeGroupYesterday: false,
@@ -2890,10 +2918,14 @@ test('nested child workspaces follow the root folder time dimensions and keep th
   let host = document.getElementById('native-parent').nextElementSibling
   let root = await mountAtFixedNow(c.element, host)
   try {
-    assert.deepEqual(Array.from(document.querySelectorAll('[data-dsh-sc-folder-time-group]')).map(section => section.getAttribute('data-dsh-sc-time-group')), ['today'])
-    assert.equal(document.querySelector('.dsh-sc-group-title').textContent, 'Parent')
-    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="d"]'), 'all Child sessions remain visible inside the included Parent folder even when their own timestamps are older')
-    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="e"]'), null, 'Other latest activity is yesterday and is filtered with that folder bucket')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-folder-time-group]').length, 0)
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-group-title')).map(node => node.textContent), ['Parent'], 'Child and Other have only disabled-bucket ordinary rows and no pins, so they disappear')
+    assert.ok(document.querySelector('.dsh-sc-pinned-item .dsh-sc-row[data-session-id="a"]'), 'the pinned Parent session remains visible regardless of its today bucket being enabled')
+    assert.equal(document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="b"]'), null)
+    assert.equal(document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="c"]'), null)
+    assert.equal(document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="d"]'), null)
+    assert.equal(document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="e"]'), null)
+    assert.equal(document.querySelectorAll('.dsh-sc-time-group').length, 0)
   } finally {
     await unmount(root)
   }
@@ -2909,9 +2941,17 @@ test('nested child workspaces follow the root folder time dimensions and keep th
   root = await mountAtFixedNow(c.element, host)
   try {
     const groups = Array.from(document.querySelectorAll('.dsh-sc-group-section'))
-    assert.deepEqual(groups.map(titleOf), ['Other'], 'Parent is hidden with its today bucket, so its nested Child is hidden too despite Child own yesterday activity')
-    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="e"]') !== null, true)
-    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="c"]'), null)
+    assert.deepEqual(groups.map(titleOf), ['Parent', 'Child', 'Other'], 'each workspace keeps its own yesterday rows while today/month rows and empty groups disappear')
+    const parent = groups[0]
+    const child = groups[1]
+    const parentTimeGroups = Array.from(parent.querySelector('.dsh-sc-workspace-group-body').children).find(node => node.classList.contains('dsh-sc-time-groups'))
+    assert.deepEqual(Array.from(parentTimeGroups.querySelectorAll('.dsh-sc-time-group')).map(group => group.getAttribute('data-dsh-sc-time-group')), ['yesterday'])
+    assert.deepEqual(Array.from(parentTimeGroups.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['b'])
+    assert.ok(parent.querySelector('.dsh-sc-pinned-item .dsh-sc-row[data-session-id="a"]'))
+    assert.deepEqual(Array.from(child.querySelectorAll('.dsh-sc-time-group')).map(group => [group.getAttribute('data-dsh-sc-time-group'), Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id'))]), [['yesterday', ['c']]])
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="c"]'))
+    assert.equal(document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="d"]'), null)
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="e"]'))
   } finally {
     await unmount(root)
   }
@@ -2921,7 +2961,7 @@ test('nested child workspaces follow the root folder time dimensions and keep th
   host = document.getElementById('native-parent').nextElementSibling
   root = await mountAtFixedNow(c.element, host)
   try {
-    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-folder-time-list > .dsh-sc-group-section')).map(titleOf), ['Parent', 'Other'])
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-group-section')).filter(section => section.parentElement.closest('.dsh-sc-group-section') === null).map(titleOf), ['Parent', 'Other'], 'a pinned child stays nested instead of becoming a top-level group')
     const child = Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => titleOf(section) === 'Child')
     const parentOfChild = child.parentElement.closest('.dsh-sc-group-section')
     assert.ok(parentOfChild && parentOfChild.classList.contains('has-child-workspaces'))
@@ -2933,12 +2973,19 @@ test('nested child workspaces follow the root folder time dimensions and keep th
   }
 })
 
-test('Locate opens the top-level time bucket and every collapsed ancestor workspace for a nested child target', async () => {
+test('Locate opens the target workspace time bucket and every collapsed ancestor workspace for a nested child target', async () => {
   setupDom({ header: false })
   const c = workspaceNestHarness({
     fixture: withCurrentSession(workspaceNestFixture(), 'c'),
     config: { timeGroupsMode: 'all', animations: false, timeGroupsCollapsible: true },
-    view: { collapsed: { 'time-group:today': true, 'workspace:parent': true, 'workspace:child': true } },
+    view: {
+      collapsed: {
+        'time-group:yesterday:workspace:child': true,
+        'time-group:yesterday:workspace:parent': true,
+        'workspace:parent': true,
+        'workspace:child': true,
+      },
+    },
   })
   const host = document.getElementById('native-parent').nextElementSibling
   const root = await mountAtFixedNow(c.element, host)
@@ -2946,7 +2993,8 @@ test('Locate opens the top-level time bucket and every collapsed ancestor worksp
     await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
     await flush(30)
     const view = c.stores.view.getSnapshot()
-    assert.equal(view.collapsed['time-group:today'], undefined)
+    assert.equal(view.collapsed['time-group:yesterday:workspace:child'], undefined)
+    assert.equal(view.collapsed['time-group:yesterday:workspace:parent'], true, 'a sibling workspace bucket fold is left untouched')
     assert.equal(view.collapsed['workspace:parent'], undefined)
     assert.equal(view.collapsed['workspace:child'], undefined)
     const target = document.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-group="child"] .dsh-sc-row[data-session-id="c"]')
@@ -2958,15 +3006,22 @@ test('Locate opens the top-level time bucket and every collapsed ancestor worksp
   }
 })
 
-test('Locate reports the root folder bucket as disabled for a nested child session and leaves checks untouched', async () => {
+test('Locate reports a disabled session bucket for a nested child and leaves all folds untouched', async () => {
   setupDom({ header: false })
   const c = workspaceNestHarness({
     fixture: withCurrentSession(workspaceNestFixture(), 'c'),
     config: {
-      animations: false, timeGroupToday: false, timeGroupYesterday: true,
-      timeGroupWeek: false, timeGroupMonth: false, timeGroupEarlier: true,
+      animations: false, timeGroupToday: true, timeGroupYesterday: false,
+      timeGroupWeek: false, timeGroupMonth: true, timeGroupEarlier: true,
     },
-    view: { collapsed: { 'time-group:today': true, 'workspace:parent': true, 'workspace:child': true } },
+    view: {
+      collapsed: {
+        'time-group:yesterday:workspace:child': true,
+        'time-group:month:workspace:child': true,
+        'workspace:parent': true,
+        'workspace:child': true,
+      },
+    },
   })
   const host = document.getElementById('native-parent').nextElementSibling
   const root = await mountAtFixedNow(c.element, host)
@@ -2977,7 +3032,8 @@ test('Locate reports the root folder bucket as disabled for a nested child sessi
     const toast = document.querySelector('[data-toast]')
     assert.ok(toast && toast.textContent.includes('当前会话所在的时间维度已关闭'))
     const view = c.stores.view.getSnapshot()
-    assert.equal(view.collapsed['time-group:today'], true)
+    assert.equal(view.collapsed['time-group:yesterday:workspace:child'], true)
+    assert.equal(view.collapsed['time-group:month:workspace:child'], true)
     assert.equal(view.collapsed['workspace:parent'], true)
     assert.equal(view.collapsed['workspace:child'], true)
     assert.equal(document.querySelector('.dsh-sc-row.is-located'), null)
@@ -2986,7 +3042,7 @@ test('Locate reports the root folder bucket as disabled for a nested child sessi
   }
 })
 
-test('Pinned workspace groups stay fixed above top-level time sections and ignore folder time dimensions', async () => {
+test('Pinned workspace groups stay first above other workspaces while time dimensions filter their ordinary sessions too', async () => {
   setupDom({ header: false })
   const c = timeGroupHarness({
     config: { timeGroupsMode: 'all', timeGroupToday: true, timeGroupYesterday: false, timeGroupWeek: false, timeGroupMonth: false, timeGroupEarlier: false },
@@ -2996,13 +3052,14 @@ test('Pinned workspace groups stay fixed above top-level time sections and ignor
   const root = await mountAtFixedNow(c.element, host)
   try {
     const titles = Array.from(document.querySelectorAll('.dsh-sc-group-title')).map(node => node.textContent)
-    assert.deepEqual(titles, ['Two', 'One'], 'pinned workspace groups lead, then enabled top-level folder buckets')
+    assert.deepEqual(titles, ['Two', 'One'], 'pinned workspace groups lead the root workspace list')
     const w2 = Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => section.querySelector('.dsh-sc-group-title').textContent === 'Two')
     assert.equal(w2.querySelector('.dsh-sc-group-pin').classList.contains('is-pinned'), true)
-    assert.equal(w2.closest('[data-dsh-sc-folder-time-group]'), null, 'a pinned workspace group stays outside time sections')
-    assert.deepEqual(Array.from(w2.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['gy', 'g2'], 'pinned group keeps its sessions flat regardless of disabled folder bucket')
+    assert.deepEqual(Array.from(w2.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), [], 'ordinary sessions in a pinned workspace still obey session time dimensions')
     const w1 = Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => section.querySelector('.dsh-sc-group-title').textContent === 'One')
-    assert.equal(w1.closest('[data-dsh-sc-folder-time-group]').getAttribute('data-dsh-sc-time-group'), 'today')
+    const w1TimeGroups = Array.from(w1.querySelector('.dsh-sc-workspace-group-body').children).find(node => node.classList.contains('dsh-sc-time-groups'))
+    assert.deepEqual(Array.from(w1TimeGroups.querySelectorAll('.dsh-sc-time-group')).map(group => [group.getAttribute('data-dsh-sc-time-group'), Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id'))]), [['today', ['wt']]])
+    assert.ok(w1.querySelector('.dsh-sc-pinned-item .dsh-sc-row[data-session-id="wp"]'))
   } finally {
     await unmount(root)
   }
@@ -3102,7 +3159,7 @@ test('time-grouped rows use compact single-line layout, hide redundant context p
   }
 })
 
-test('Locate opens the target top-level time group and collapsed folder in All views', async () => {
+test('Locate opens the target workspace time group and its collapsed workspace in All views', async () => {
   setupDom({ header: false })
   const fixture = withCurrentSession(timeGroupFixture(), 'wm')
   const c = timeGroupHarness({
@@ -3111,7 +3168,12 @@ test('Locate opens the target top-level time group and collapsed folder in All v
     view: {
       viewMode: 'grouped',
       workspaceId: null,
-      collapsed: { 'workspace:w1': true, 'time-group:month': true, 'time-group:week': true },
+      collapsed: {
+        'workspace:w1': true,
+        'time-group:month:workspace:w1': true,
+        'time-group:week:workspace:w1': true,
+        'time-group:month': true,
+      },
     },
   })
   const host = document.getElementById('native-parent').nextElementSibling
@@ -3122,10 +3184,10 @@ test('Locate opens the target top-level time group and collapsed folder in All v
     const view = c.stores.view.getSnapshot()
     assert.equal(view.workspaceId, null)
     assert.equal(view.collapsed['workspace:w1'], undefined)
-    assert.equal(view.collapsed['time-group:today'], undefined, 'the folder bucket containing the target is opened')
-    assert.equal(view.collapsed['time-group:month'], true, 'stale session-bucket keys are left untouched')
-    assert.equal(view.collapsed['time-group:week'], true)
-    const target = document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="today"] .dsh-sc-group-section .dsh-sc-row[data-session-id="wm"]')
+    assert.equal(view.collapsed['time-group:month:workspace:w1'], undefined, 'the target workspace bucket is opened')
+    assert.equal(view.collapsed['time-group:week:workspace:w1'], true, 'other workspace buckets are left untouched')
+    assert.equal(view.collapsed['time-group:month'], true, 'legacy unscoped keys are left untouched in grouped view')
+    const target = document.querySelector('.dsh-sc-group-section .dsh-sc-time-group[data-dsh-sc-time-group="month"] .dsh-sc-row[data-session-id="wm"]')
     assert.ok(target)
     assert.ok(target.classList.contains('is-located'))
     assert.ok(target.classList.contains('is-current'))
@@ -3597,14 +3659,11 @@ test('enabled time dimensions filter ordinary rows in each grouped view while pi
   root = await mountAtFixedNow(c.element, host)
   try {
     const headings = Array.from(document.querySelectorAll('.dsh-sc-group-head'))
-    assert.equal(headings.length, 1, 'a top-level folder whose group time bucket is disabled is omitted')
+    assert.equal(headings.length, 1, 'a workspace with no enabled-bucket ordinary rows and no pins is omitted')
     assert.ok(headings[0].textContent.includes('One'))
     const w1 = headings[0].closest('.dsh-sc-section')
-    const topLevelTimeSections = Array.from(document.querySelectorAll('[data-dsh-sc-folder-time-group]'))
-    assert.deepEqual(topLevelTimeSections.map(section => section.getAttribute('data-dsh-sc-time-group')), ['today'])
-    assert.ok(topLevelTimeSections[0].contains(w1))
-    assert.deepEqual(Array.from(w1.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['wp', 'wt', 'wy', 'ww', 'wm', 'we'], 'an included folder keeps every child session together even when other buckets are disabled')
-    assert.equal(w1.querySelector('.dsh-sc-time-group'), null)
+    assert.deepEqual(timeGroupIds(), [['today', ['wt']]])
+    assert.deepEqual(Array.from(w1.querySelectorAll('.dsh-sc-time-group .dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['wt'])
     assert.ok(w1.querySelector('.dsh-sc-pinned-item .dsh-sc-row[data-session-id="wp"]'), 'workspace pin stays at the top of the included folder')
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
   } finally {
