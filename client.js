@@ -50,6 +50,8 @@ window.__ModuleLoader__.load({
     const DEFAULTS = Object.freeze({
       enabled: true,
       compact: false,
+      displayDensity: 'comfortable',
+      showSessionBranch: true,
       animations: true,
       showFilters: true,
       showCounts: true,
@@ -101,6 +103,7 @@ window.__ModuleLoader__.load({
     })
 
     const PIN_MODES = Object.freeze(['global', 'workspace', 'auto'])
+    const DENSITY_MODES = Object.freeze(['comfortable', 'compact'])
     const PIN_MAX_HEIGHTS = Object.freeze(['auto', '120', '180', '260'])
     const TIME_GROUPS_MODES = Object.freeze(['off', 'recent', 'recent-single', 'single', 'all'])
     const TIME_GROUPS_MODE_OPTIONS = Object.freeze(['off', 'recent', 'recent-single', 'all'])
@@ -141,7 +144,13 @@ window.__ModuleLoader__.load({
         titleKey: 'settings.category.list',
         items: Object.freeze([
           { key: 'sidebarMode', special: 'sidebarMode', labelKey: 'setting.sidebarMode' },
-          { key: 'compact', labelKey: 'setting.compact', descKey: 'setting.compactDesc' },
+          {
+            key: 'displayDensity', type: 'select', labelKey: 'setting.displayDensity', descKey: 'setting.displayDensityDesc',
+            options: [
+              { value: 'comfortable', labelKey: 'setting.displayDensityComfortable' },
+              { value: 'compact', labelKey: 'setting.displayDensityCompact' },
+            ],
+          },
           { key: 'showViewSwitch', labelKey: 'setting.showViewSwitch', descKey: 'setting.showViewSwitchDesc' },
           { key: 'showSortMenu', labelKey: 'setting.showSortMenu', descKey: 'setting.showSortMenuDesc' },
           { key: 'showWorkspaceName', labelKey: 'setting.showWorkspaceName', descKey: 'setting.showWorkspaceNameDesc' },
@@ -179,6 +188,7 @@ window.__ModuleLoader__.load({
               { value: 'hover', labelKey: 'setting.sessionTimeHover' },
             ],
           },
+          { key: 'showSessionBranch', labelKey: 'setting.showSessionBranch', descKey: 'setting.showSessionBranchDesc' },
           { key: 'collapseWorkspaces', labelKey: 'setting.collapseWorkspaces', descKey: 'setting.collapseWorkspacesDesc' },
           { key: 'collapseIndividualWorkspaces', labelKey: 'setting.collapseIndividualWorkspaces', descKey: 'setting.collapseIndividualWorkspacesDesc' },
           { key: 'collapseFunctions', labelKey: 'setting.collapseFunctions', descKey: 'setting.collapseFunctionsDesc' },
@@ -286,7 +296,7 @@ window.__ModuleLoader__.load({
       },
     ])
     const HIDDEN_CONFIG_KEYS = Object.freeze([
-      'timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt', 'pinHideDuplicates',
+      'timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt', 'pinHideDuplicates', 'compact',
     ])
     const SETTINGS_GROUPS = SETTINGS_CATEGORIES
     const CONFIG_FIELDS = Object.freeze([
@@ -325,6 +335,10 @@ window.__ModuleLoader__.load({
         'setting.enabledDesc': '关闭后恢复 DSH 原生侧栏，并保留全部偏好。',
         'setting.compact': '紧凑显示',
         'setting.compactDesc': '缩小行高与字号，让侧栏容纳更多会话。',
+        'setting.displayDensity': '显示密度',
+        'setting.displayDensityDesc': '调整会话行高、标题字号和留白节奏；默认使用舒适模式。',
+        'setting.displayDensityComfortable': '舒适模式',
+        'setting.displayDensityCompact': '紧凑模式',
         'setting.animations': '界面动画',
         'setting.animationsDesc': '允许筛选、折叠与菜单的过渡动画。',
         'setting.showFilters': '顶部状态筛选栏',
@@ -347,6 +361,8 @@ window.__ModuleLoader__.load({
         'setting.timeGroupDimensionsKeepOne': '至少保留一个时间维度',
         'setting.sessionTimeDisplay': '会话时间',
         'setting.sessionTimeDisplayDesc': '智能模式在时间分组内隐藏重复时间并保留悬停提示；其他模式可独立于时间分组设置。',
+        'setting.showSessionBranch': '分支标识',
+        'setting.showSessionBranchDesc': '在会话行右侧显示当前分支；没有分支信息的会话不占位。',
         'setting.sessionTimeSmart': '智能显示',
         'setting.sessionTimeAlways': '始终显示',
         'setting.sessionTimeNever': '始终隐藏',
@@ -491,7 +507,9 @@ window.__ModuleLoader__.load({
         'row.pin': '置顶会话',
         'row.unpin': '取消置顶',
         'row.more': '会话操作',
-        'row.showMoreSessions': '展开其余 {count} 个会话',
+        'row.showMoreSessions': '显示更多',
+        'row.showMoreAria': '显示更多剩余 {count} 个会话',
+        'row.branchHint': '分支：{branch}',
         'row.archive': '归档会话',
         'row.moveToFolder': '移动到文件夹',
         'row.select': '选择会话',
@@ -645,6 +663,10 @@ window.__ModuleLoader__.load({
         'setting.enabledDesc': 'Turn off to restore the native DSH sidebar while keeping every preference.',
         'setting.compact': 'Compact display',
         'setting.compactDesc': 'Tighter rows and smaller type fit more sessions.',
+        'setting.displayDensity': 'Display density',
+        'setting.displayDensityDesc': 'Adjust row height, title size and spacing rhythm. Comfortable is the default.',
+        'setting.displayDensityComfortable': 'Comfortable',
+        'setting.displayDensityCompact': 'Compact',
         'setting.animations': 'Interface motion',
         'setting.animationsDesc': 'Allow transitions for filters, folds, and menus.',
         'setting.showFilters': 'Status filter bar',
@@ -667,6 +689,8 @@ window.__ModuleLoader__.load({
         'setting.timeGroupDimensionsKeepOne': 'Keep at least one time dimension',
         'setting.sessionTimeDisplay': 'Session time',
         'setting.sessionTimeDisplayDesc': 'Smart hides repeated time inside time groups and keeps a hover hint; other modes are independent of time grouping.',
+        'setting.showSessionBranch': 'Branch label',
+        'setting.showSessionBranchDesc': 'Show the current branch on the right side of a session row; rows without branch metadata reserve no space.',
         'setting.sessionTimeSmart': 'Smart',
         'setting.sessionTimeAlways': 'Always show',
         'setting.sessionTimeNever': 'Always hide',
@@ -811,7 +835,9 @@ window.__ModuleLoader__.load({
         'row.pin': 'Pin session',
         'row.unpin': 'Unpin',
         'row.more': 'Session actions',
-        'row.showMoreSessions': 'Show {count} more sessions',
+        'row.showMoreSessions': 'Show more',
+        'row.showMoreAria': 'Show {count} more sessions',
+        'row.branchHint': 'Branch: {branch}',
         'row.archive': 'Archive session',
         'row.moveToFolder': 'Move to folder',
         'row.select': 'Select session',
@@ -1012,6 +1038,9 @@ window.__ModuleLoader__.load({
           else if (key === 'pinMaxHeight') {
             if (PIN_MAX_HEIGHTS.includes(value[key])) next[key] = value[key]
           }
+          else if (key === 'displayDensity') {
+            if (DENSITY_MODES.includes(value[key])) next[key] = value[key]
+          }
         }
       }
       if (!hasExplicitNewField(raw, user, 'pinKeepGlobalDuplicates')) {
@@ -1024,6 +1053,16 @@ window.__ModuleLoader__.load({
           next.pinKeepGlobalDuplicates = raw.pinHideDuplicates === false
         }
       }
+      if (hasExplicitNewField(raw, user, 'displayDensity') && DENSITY_MODES.includes(raw.displayDensity)) {
+        next.displayDensity = raw.displayDensity
+      }
+      else if (next.compact === true) {
+        next.displayDensity = 'compact'
+      }
+      else {
+        next.displayDensity = DEFAULTS.displayDensity
+      }
+      next.compact = next.displayDensity === 'compact'
       if (hasExplicitNewField(raw, user, 'timeGroupsMode') && TIME_GROUPS_MODES.includes(raw.timeGroupsMode)) {
         next.timeGroupsMode = raw.timeGroupsMode
       }
@@ -1211,12 +1250,11 @@ window.__ModuleLoader__.load({
     }
 
     function sessionTimeGroupingForView(view, config) {
-      if (!view || !config) return false
-      const mode = resolvedTimeGroupsMode(config)
-      if (mode === 'off') return false
-      if (view.viewMode === 'flat') return mode === 'recent' || mode === 'recent-single' || mode === 'all'
-      if (view.viewMode === 'grouped' && view.workspaceId) return mode === 'recent-single' || mode === 'single' || mode === 'all'
-      return false
+      return timeGroupingForView(view, config)
+    }
+
+    function workspaceTimeGroupCollapseKey(groupKey, bucket) {
+      return `${timeGroupCollapseKey(bucket)}:${groupKey}`
     }
 
     function localTimeGroupBounds(now) {
@@ -1501,6 +1539,21 @@ window.__ModuleLoader__.load({
       return String(left.title).localeCompare(String(right.title))
     }
 
+    function sessionBranchLabel(summary, workspace) {
+      const candidates = [
+        summary?.gitBranch, summary?.branch, summary?.branchName,
+        summary?.git?.branch, summary?.git?.currentBranch,
+        workspace?.gitBranch, workspace?.branch, workspace?.branchName,
+        workspace?.git?.branch, workspace?.git?.currentBranch,
+      ]
+      for (const value of candidates) {
+        if (typeof value !== 'string' && typeof value !== 'number') continue
+        const label = String(value).trim().replace(/^refs\/heads\//, '')
+        if (label) return label
+      }
+      return ''
+    }
+
     function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t }) {
       const maps = buildWorkspaceMaps(workspaces)
       const archived = new Set(workspaces?.archivedSessionIds || [])
@@ -1522,6 +1575,7 @@ window.__ModuleLoader__.load({
           title: summary.displayTitle || summary.title || id,
           workspaceId: workspace?.workspaceId || null,
           workspaceName: workspace ? workspaceTitle(workspace, t) : '',
+          branch: sessionBranchLabel(summary, workspace),
           updatedAt: Number(summary.updatedAt) || 0,
           createdAt: Number(firstSeen?.seen?.[id]) || Number(summary.updatedAt) || 0,
           visitedAt: Number(visited?.seen?.[id]) || Number(summary.updatedAt) || 0,
@@ -2823,7 +2877,6 @@ window.__ModuleLoader__.load({
         else if (id === 'archive') onArchive(row.id)
         else if (id.startsWith('folder:')) onMove(row.id, id === 'folder:none' ? null : id.slice(7))
       }
-      const metaParts = []
       const pinnedContext = row.pinnedSession === true
       const recentRow = Boolean(showWorkspace && !pinnedContext)
       const timeDisplay = rowTimeDisplayFor(config, inTimeGroup || pinnedContext)
@@ -2833,16 +2886,7 @@ window.__ModuleLoader__.load({
       const updatedHint = row.updatedAt && timeTooltipEnabled ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : ''
       const compactRow = Boolean(inTimeGroup && !showWorkspace && timeDisplay !== 'show')
       const showWorkspaceMeta = Boolean(showWorkspace && row.workspaceName && (pinnedContext || config.showWorkspaceName !== false))
-      if (!compactRow) {
-        if (showWorkspaceMeta) metaParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
-        if (showRowTime) metaParts.push(h('span', { key: 'time' }, formatRelativeTime(row.updatedAt, now, t)))
-        if (row.folderName) metaParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder', title: row.folderName }, row.folderName))
-      }
-      const meta = []
-      for (const part of metaParts) {
-        if (meta.length > 0) meta.push(h('span', { key: `sep-${part.key}`, className: 'dsh-sc-meta-sep', 'aria-hidden': true }, '·'))
-        meta.push(part)
-      }
+      const branchLabel = config.showSessionBranch !== false && typeof row.branch === 'string' ? row.branch.trim() : ''
       const stateLabel = row.state.labelKey ? t(row.state.labelKey) : ''
       const shortKey = row.state.labelKey ? row.state.labelKey.replace(/^state\./, 'state.short.') : ''
       const rawShort = shortKey ? t(shortKey) : ''
@@ -2851,12 +2895,37 @@ window.__ModuleLoader__.load({
         className: `dsh-sc-row-state dsh-sc-row-state--${row.state.tone}` + (stateShortLabel ? ' has-short' : ''),
         title: stateLabel,
         'aria-label': stateLabel,
+        'aria-hidden': 'true',
       },
         h('span', { className: 'dsh-sc-row-state-full', 'aria-hidden': true }, stateLabel),
         stateShortLabel
           ? h('span', { className: 'dsh-sc-row-state-short', 'aria-hidden': true }, stateShortLabel)
           : null,
       ) : null
+      const auxParts = []
+      if (showWorkspaceMeta) auxParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
+      if (branchLabel) auxParts.push(h('span', {
+        key: 'branch',
+        className: 'dsh-sc-row-branch',
+        title: t('row.branchHint', { branch: branchLabel }),
+      }, h(BranchGlyph, { size: 12 }), h('span', { className: 'dsh-sc-row-branch-name' }, branchLabel)))
+      if (showRowTime) auxParts.push(h('span', {
+        key: 'time',
+        className: 'dsh-sc-row-time',
+        title: row.updatedAt ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : undefined,
+      }, formatRelativeTime(row.updatedAt, now, t)))
+      if (row.folderName) auxParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder', title: row.folderName }, row.folderName))
+      if (stateLabel) auxParts.push(h('span', {
+        key: 'state-icon',
+        className: `dsh-sc-row-status dsh-sc-row-status--${row.state.tone}`,
+        role: 'img',
+        'aria-label': stateLabel,
+        title: stateLabel,
+      }, h('span', { className: `dsh-sc-dot dsh-sc-dot--${row.state.tone}`, 'aria-hidden': true })))
+      if (stateNode) auxParts.push(stateNode)
+      const auxNode = auxParts.length > 0
+        ? h('span', { className: 'dsh-sc-row-meta dsh-sc-row-aux' }, auxParts)
+        : null
       return h('div', {
         className: 'dsh-sc-row' + (current ? ' is-current' : '') + (selected ? ' is-selected' : '')
           + (located ? ' is-located' : '') + (row.state.tone !== 'idle' ? ` is-${row.state.tone}` : '')
@@ -2888,17 +2957,10 @@ window.__ModuleLoader__.load({
             toggleOrOpen()
           },
         },
-          h('span', { className: `dsh-sc-dot dsh-sc-dot--${row.state.tone}`, 'aria-hidden': true }),
           h('span', { className: 'dsh-sc-row-main' + (compactRow ? ' is-compact' : '') },
             h('span', { className: 'dsh-sc-row-title', title: updatedHint ? `${row.title}\n${updatedHint}` : row.title }, row.title),
-            compactRow
-              ? null
-              : (meta.length > 0 || stateNode ? h('span', { className: 'dsh-sc-row-sub' },
-                h('span', { className: 'dsh-sc-row-meta', title: updatedHint || undefined }, meta),
-                stateNode,
-              ) : null),
           ),
-          compactRow ? stateNode : null,
+          auxNode,
         ),
         h('div', { className: 'dsh-sc-row-actions' },
           config.pinSessions && allowPin && !hidePinAction ? h('button', {
@@ -2950,6 +3012,28 @@ window.__ModuleLoader__.load({
         className: 'dsh-sc-chevron' + (collapsed ? ' is-collapsed' : ''),
         'aria-hidden': true,
       }, h(IconChevronDownOutlineRegular, { size }))
+    }
+
+    function BranchGlyph({ size = 12 } = {}) {
+      return h('svg', {
+        className: 'dsh-sc-branch-icon',
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': true,
+      },
+        h('path', {
+          d: 'M4.5 2.5v8.2M4.5 5.5h4a2 2 0 0 1 2 2v2',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+        h('circle', { cx: 4.5, cy: 12.8, r: 1.4, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 10.5, cy: 11, r: 1.4, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 4.5, cy: 2.5, r: 1.1, fill: 'currentColor' }),
+      )
     }
 
     function SearchGlyph({ size = 14 } = {}) {
@@ -3038,6 +3122,33 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function renderScopeStatusHints(counts, t, showNumbers, key) {
+      if (!counts || showNumbers === false) return null
+      const hints = [
+        counts.running > 0 ? { key: 'running', tone: 'running', count: counts.running, label: t('dock.running') } : null,
+        counts.pending > 0 ? { key: 'pending', tone: 'pending', count: counts.pending, label: t('dock.pending') } : null,
+        counts.unread > 0 ? { key: 'unread', tone: 'unread', count: counts.unread, label: t('dock.unread') } : null,
+      ].filter(Boolean)
+      if (hints.length === 0) return null
+      return h('span', {
+        key,
+        className: 'dsh-sc-scope-hints',
+        'data-dsh-sc-scope-hints': '',
+        role: 'group',
+        'aria-label': hints.map(hint => `${hint.label} ${hint.count}`).join('，'),
+      }, hints.map(hint => {
+        const fullLabel = `${hint.label} ${hint.count}`
+        return h('span', {
+          key: hint.key,
+          className: `dsh-sc-scope-hint dsh-sc-scope-hint--${hint.tone}`,
+          title: fullLabel,
+        },
+          h('span', { className: `dsh-sc-dot dsh-sc-dot--${hint.tone}`, 'aria-hidden': true }),
+          renderCountNumber(hint.count, `dsh-sc-scope-hint-count dsh-sc-scope-hint-count--${hint.tone}`, fullLabel),
+        )
+      }))
+    }
+
     function CompactTabs({ id, value, options, onChange, label, className }) {
       const onTabKeyDown = (event, index) => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -3080,7 +3191,7 @@ window.__ModuleLoader__.load({
     }
 
     function Dock(props) {
-      const { config, rows, collapsed, onToggle, onOpen, t, now, wide, useContextMenu } = props
+      const { config, rows, collapsed, onToggle, onOpen, t, now, wide, useContextMenu, compact } = props
       if (!config.dockEnabled || !wide) return null
       const contextMenu = typeof useContextMenu === 'function' ? useContextMenu() : null
       const active = rows.filter(row => primaryState(row.state) !== 'idle')
@@ -3130,7 +3241,7 @@ window.__ModuleLoader__.load({
           onClick: onToggle,
         }, headContent)
         : h('div', { className: 'dsh-sc-dock-head' }, headContent)
-      return h('div', { className: 'dsh-sc-dock', 'data-dsh-sc-dock': '' },
+      return h('div', { className: 'dsh-sc-dock' + (compact ? ' dsh-sc-compact' : ''), 'data-dsh-sc-dock': '' },
         head,
         h(CollapseWrap, { collapsed: isCollapsed },
           h('div', { className: 'dsh-sc-dock-list' },
@@ -3479,7 +3590,7 @@ window.__ModuleLoader__.load({
         actions, useContextMenu, now, compact, animations, workspaces,
         globalPinnedRows, pinnedCollapsed: pinnedCollapsedProp, visibleRows,
         search, hasAnyRows, pinAllowed, sessionCreateAllowed, scrollRef, onScroll,
-        canLocateCurrent, locateHighlightId,
+        canLocateCurrent, locateHighlightId, scopeCounts,
       } = props
       const contextMenu = typeof useContextMenu === 'function' ? useContextMenu() : null
       const pinnedRows = Array.isArray(globalPinnedRows) ? globalPinnedRows : (derived.pinnedRows || [])
@@ -3526,7 +3637,7 @@ window.__ModuleLoader__.load({
         : null
       const singleCollapsed = Boolean(collapseWorkspacesEnabled && singleWorkspaceKey && view.collapsed?.[singleWorkspaceKey])
       const topCollapsed = singleWorkspace ? singleCollapsed : workspacesCollapsed
-      const singleContentHidden = singleWorkspace && singleCollapsed
+      const topContentHidden = topCollapsed
       const pinnedCounts = countRowStates(pinnedRows)
       const pinnedMaxHeight = PIN_MAX_HEIGHT_CSS[config.pinMaxHeight] || PIN_MAX_HEIGHT_CSS.auto
       const pinDragEnabled = config.pinDragSort !== false
@@ -3799,7 +3910,7 @@ window.__ModuleLoader__.load({
           'data-dsh-sc-time-pinned': 'workspace',
         }, workspacePinnedRows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
         : null
-      const renderTimeGroupsFor = (rows, showWorkspace, nested = false) => {
+      const renderTimeGroupsFor = (rows, showWorkspace, nested = false, scopeKey = null) => {
         const timeGroupList = buildTimeGroups(rows || [], activeSortBy, now)
         return timeGroupList.length > 0
           ? h('div', {
@@ -3808,10 +3919,11 @@ window.__ModuleLoader__.load({
             'data-dsh-sc-time-groups-nested': nested ? '' : undefined,
           }, timeGroupList.map(group => {
             const title = t(group.titleKey)
-            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[group.key])
+            const collapseKey = scopeKey ? workspaceTimeGroupCollapseKey(scopeKey, group.bucket) : group.key
+            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[collapseKey])
             const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
             return h('section', {
-              key: group.key,
+              key: group.bucket,
               className: 'dsh-sc-time-group',
               'data-dsh-sc-time-group': group.bucket,
               'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
@@ -3823,7 +3935,7 @@ window.__ModuleLoader__.load({
                   'aria-expanded': !collapsed,
                   'aria-label': actionLabel,
                   title: actionLabel,
-                  onClick: () => actions.toggleTimeGroup?.(group.key),
+                  onClick: () => actions.toggleTimeGroup?.(collapseKey),
                 },
                   renderChevron(collapsed, 12),
                   h('span', { className: 'dsh-sc-time-title' }, title),
@@ -3867,33 +3979,36 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dsh-sc-show-more',
             'data-dsh-sc-show-more': group.key,
+            'aria-label': t('row.showMoreAria', { count: remainingOrdinaryRows }),
             onClick: (event) => {
               event.stopPropagation()
               setExpandedGroupRows(current => current[group.key] ? current : { ...current, [group.key]: true })
             },
-          }, t('row.showMoreSessions', { count: remainingOrdinaryRows }))
+          },
+            renderChevron(false, 12, 'chevron'),
+            h('span', { className: 'dsh-sc-show-more-label' }, t('row.showMoreSessions')),
+            renderCountNumber(remainingOrdinaryRows, 'dsh-sc-show-more-count', `${t('row.showMoreSessions')} ${remainingOrdinaryRows}`),
+          )
           : null
-        const ordinaryContent = [...visibleOrdinaryRows.map(renderGroupRow), showMoreButton]
-        let bodyContent = null
-        if (childGroups.length > 0) {
-          bodyContent = [
-            pinnedRowsInGroup.length > 0
-              ? h('div', { key: 'pinned', className: 'dsh-sc-rows' }, pinnedRowsInGroup.map(renderGroupRow))
-              : null,
-            h('div', {
+        const ordinaryContent = timeGroupingEnabled
+          ? renderTimeGroupsFor(visibleOrdinaryRows, false, true, group.key)
+          : visibleOrdinaryRows.length > 0
+            ? h('div', { className: 'dsh-sc-rows' }, visibleOrdinaryRows.map(renderGroupRow))
+            : null
+        const bodyContent = [
+          pinnedRowsInGroup.length > 0
+            ? h('div', { key: 'pinned', className: 'dsh-sc-rows', 'data-dsh-sc-time-pinned': 'workspace' }, pinnedRowsInGroup.map(renderGroupRow))
+            : null,
+          childGroups.length > 0
+            ? h('div', {
               key: 'children',
               className: 'dsh-sc-workspace-children',
               'data-dsh-sc-workspace-children': '',
-            }, childGroups.map(child => renderGroupSection(child))),
-            ordinaryContent.some(Boolean)
-              ? h('div', { key: 'rows', className: 'dsh-sc-rows' }, ordinaryContent)
-              : null,
-          ]
-        }
-        else {
-          const flatContent = [...pinnedRowsInGroup.map(renderGroupRow), ...ordinaryContent]
-          bodyContent = flatContent.some(Boolean) ? h('div', { className: 'dsh-sc-rows' }, flatContent) : null
-        }
+            }, childGroups.map(child => renderGroupSection(child)))
+            : null,
+          ordinaryContent ? h(Fragment, { key: 'ordinary' }, ordinaryContent) : null,
+          showMoreButton,
+        ]
         const headerContent = [
           collapseIndividualEnabled
             ? renderChevron(collapsed, 12, 'chevron')
@@ -3971,66 +4086,6 @@ window.__ModuleLoader__.load({
             ),
           ),
         )
-      }
-      const renderFolderTimeGroups = () => {
-        const pinnedGroups = groups.filter(group => group.pinned === true)
-        const countSessions = groupsInBucket => {
-          const ids = new Set()
-          const collect = group => {
-            for (const row of group.rows || []) {
-              if (row?.id !== undefined && row?.id !== null) ids.add(row.id)
-            }
-            for (const child of group.children || []) collect(child)
-          }
-          for (const group of groupsInBucket) collect(group)
-          return ids.size
-        }
-        const buckets = TIME_GROUP_BUCKETS.map(bucket => ({
-          bucket,
-          groups: groups.filter(group => group.pinned !== true && timeGroupForGroup(group, activeSortBy, now) === bucket),
-        })).filter(entry => entry.groups.length > 0 && isTimeDimensionEnabled(entry.bucket, config))
-        if (pinnedGroups.length === 0 && buckets.length === 0) return null
-        return [
-          ...pinnedGroups.map(group => renderGroupSection(group)),
-          buckets.length > 0 ? h('div', {
-            key: 'folder-time-groups',
-            className: 'dsh-sc-time-groups dsh-sc-folder-time-groups',
-            'data-dsh-sc-folder-time-groups': '',
-          }, buckets.map(entry => {
-            const key = timeGroupCollapseKey(entry.bucket)
-            const title = t(TIME_GROUP_TITLE_KEYS[entry.bucket])
-            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[key])
-            const count = countSessions(entry.groups)
-            const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
-            return h('section', {
-              key: `folder-${entry.bucket}`,
-              className: 'dsh-sc-time-group dsh-sc-folder-time-group',
-              'data-dsh-sc-time-group': entry.bucket,
-              'data-dsh-sc-folder-time-group': '',
-              'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
-            },
-              timeGroupsCollapsibleEnabled
-                ? h('button', {
-                  type: 'button',
-                  className: 'dsh-sc-time-head has-toggle',
-                  'aria-expanded': !collapsed,
-                  'aria-label': actionLabel,
-                  title: actionLabel,
-                  onClick: () => actions.toggleTimeGroup?.(key),
-                },
-                  renderChevron(collapsed, 12),
-                  h('span', { className: 'dsh-sc-time-title' }, title),
-                  collapsed ? renderCountNumber(count, 'dsh-sc-time-count', `${title} ${count}`) : null,
-                )
-                : h('div', { className: 'dsh-sc-time-head is-static' },
-                  h('span', { className: 'dsh-sc-time-title' }, title),
-                ),
-              h(CollapseWrap, { collapsed },
-                h('div', { className: 'dsh-sc-folder-time-list' }, entry.groups.map(group => renderGroupSection(group))),
-              ),
-            )
-          })) : null,
-        ]
       }
       return h('div', {
         ref: scrollRef,
@@ -4123,6 +4178,7 @@ window.__ModuleLoader__.load({
             align: 'start',
             minWidthFromAnchor: true,
           }),
+          topCollapsed ? renderScopeStatusHints(scopeCounts, t, config.showCounts !== false, 'scope-hints') : null,
           ),
           h('div', { className: 'dsh-sc-topbar-actions' },
           singleWorkspace && currentWorkspace && canCreateCurrent ? h('button', {
@@ -4172,7 +4228,7 @@ window.__ModuleLoader__.load({
           }),
           ),
         ),
-        !singleContentHidden && search && search.open ? h('div', {
+        !topContentHidden && search && search.open ? h('div', {
           id: 'dsh-sc-search-row',
           className: 'dsh-sc-search-row',
           role: 'search',
@@ -4205,7 +4261,7 @@ window.__ModuleLoader__.load({
             onClick: () => search.onClear?.(),
           }, '×') : null,
         ) : null,
-        config.showViewSwitch && !singleWorkspace ? h('div', { className: 'dsh-sc-view-switch-row' },
+        !topContentHidden && config.showViewSwitch && !singleWorkspace ? h('div', { className: 'dsh-sc-view-switch-row' },
           h(CompactTabs, {
             id: 'dsh-sc-view-switch',
             value: view.viewMode,
@@ -4215,7 +4271,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-sc-view-switch',
           }),
         ) : null,
-        !singleContentHidden && config.showFilters ? h('div', { className: 'dsh-sc-filters' },
+        !topContentHidden && config.showFilters ? h('div', { className: 'dsh-sc-filters' },
           h(CompactTabs, {
             id: 'dsh-sc-filter',
             value: view.filter,
@@ -4225,13 +4281,13 @@ window.__ModuleLoader__.load({
             className: 'dsh-sc-filter-tabs',
           }),
         ) : null,
-        !singleContentHidden && selection.active ? h('div', { className: 'dsh-sc-selection-banner', role: 'status' },
+        !topContentHidden && selection.active ? h('div', { className: 'dsh-sc-selection-banner', role: 'status' },
           h('span', { className: 'dsh-sc-selection-banner-title' }, t('selection.mode')),
           h('span', { className: 'dsh-sc-selection-banner-count' }, t('selection.selected', { n: selection.ids.length })),
           h('button', { type: 'button', className: 'dsh-sc-link', onClick: actions.selectAll }, t('selection.selectAll')),
           h('button', { type: 'button', className: 'dsh-sc-link', onClick: actions.exitSelection }, t('selection.done')),
         ) : null,
-        !singleContentHidden ? (derived.rows.length === 0
+        !topContentHidden ? (derived.rows.length === 0
           ? h('div', { className: 'dsh-sc-empty', role: 'status' },
             h('span', { className: 'dsh-sc-empty-text' },
               t((hasAnyRows === false || (hasAnyRows === undefined && view.filter === 'all' && !effectiveWorkspaceId(view))) ? 'empty.noSessions' : 'empty.noMatch')),
@@ -4255,11 +4311,7 @@ window.__ModuleLoader__.load({
             )
             : h(CollapseWrap, { collapsed: workspacesCollapsed },
             view.viewMode === 'grouped'
-              ? folderTimeGroupingEnabled
-                ? (renderFolderTimeGroups() || h('div', { className: 'dsh-sc-empty', role: 'status' },
-                  h('span', { className: 'dsh-sc-empty-text' }, t('empty.noMatch')),
-                ))
-                : groups.map(group => renderGroupSection(group))
+              ? groups.map(group => renderGroupSection(group))
               : timeGroupingEnabled
                 ? h('div', { className: 'dsh-sc-recent-time-list', 'data-dsh-sc-recent-time-list': '' },
                   renderWorkspacePinnedTop(true),
@@ -4269,7 +4321,7 @@ window.__ModuleLoader__.load({
                   renderRow(row, true, row.pinnedSession === true && pinScopeOf(row) === 'global')
                 ))),
           )) : null) : null,
-        !singleContentHidden && selection.active ? h('div', { className: 'dsh-sc-selection-bar' },
+        !topContentHidden && selection.active ? h('div', { className: 'dsh-sc-selection-bar' },
           h('div', { className: 'dsh-sc-selection-info' },
             h('span', null, t('selection.selected', { n: selection.ids.length })),
             h('button', { type: 'button', className: 'dsh-sc-link', onClick: actions.selectAll }, t('selection.selectAll')),
@@ -4611,6 +4663,11 @@ window.__ModuleLoader__.load({
         config,
         view.pinnedOrder,
       ).rows, [allRows, view.sortBy, config])
+      const workspaceScopeCounts = useMemo(() => {
+        const scopeId = singleWorkspaceId || null
+        const rows = scopeId ? allRows.filter(row => row.workspaceId === scopeId) : allRows
+        return countRowStates(rows)
+      }, [allRows, singleWorkspaceId])
       const archivedRows = useMemo(() => {
         const archived = new Set(workspaces?.archivedSessionIds || [])
         const maps = buildWorkspaceMaps(workspaces)
@@ -4624,6 +4681,7 @@ window.__ModuleLoader__.load({
             id,
             title: summary.displayTitle || summary.title || id,
             workspaceName: workspace ? workspaceTitle(workspace, t) : '',
+            branch: sessionBranchLabel(summary, workspace),
             updatedAt: Number(summary.updatedAt) || 0,
           })
         }
@@ -5232,8 +5290,6 @@ window.__ModuleLoader__.load({
           showToast(t(key))
           return false
         }
-        let targetFolderBucket = null
-        let targetGroupPinned = false
         let targetGroupChainKeys = []
         if (!globalPin) {
           const singleId = singleWorkspaceIdFor(current)
@@ -5252,7 +5308,6 @@ window.__ModuleLoader__.load({
             }
           }
           const allGroupedTarget = targetView.viewMode === 'grouped' && !targetView.workspaceId
-          const folderLevelTime = timeGroupingForView(targetView, config) && allGroupedTarget
           if (allGroupedTarget) {
             const baseSelected = selectRows(allRows, {
               viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
@@ -5267,17 +5322,9 @@ window.__ModuleLoader__.load({
             const lineage = findGroupLineage(fullGroups, rowGroupKey(targetRow))
             if (lineage) {
               targetGroupChainKeys = lineage.map(group => group.key)
-              const rootGroup = lineage[0]
-              targetGroupPinned = rootGroup.pinned === true
-              if (folderLevelTime && !targetGroupPinned) {
-                targetFolderBucket = timeGroupForGroup(rootGroup, targetSort, now)
-                if (!isTimeDimensionEnabled(targetFolderBucket, config)) {
-                  return blocked('toast.locateBlockedTimeDimension')
-                }
-              }
             }
           }
-          else if (!targetIsWorkspacePin
+          if (!targetIsWorkspacePin
             && sessionTimeGroupingForView(targetView, config)
             && !rowTimeDimensionEnabled(targetRow, targetSort, now, config)) {
             return blocked('toast.locateBlockedTimeDimension')
@@ -5329,11 +5376,11 @@ window.__ModuleLoader__.load({
                 }
                 if (config.timeGroupsCollapsible === true) {
                   const targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
-                  if (restore === 'grouped' && targetFolderBucket && !targetGroupPinned) {
-                    timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
-                  }
-                  else if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
-                    timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
+                  if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
+                    const bucket = timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now)
+                    timeGroupKey = restore === 'grouped'
+                      ? workspaceTimeGroupCollapseKey(targetGroupKey, bucket)
+                      : timeGroupCollapseKey(bucket)
                   }
                 }
               }
@@ -5365,11 +5412,11 @@ window.__ModuleLoader__.load({
               }
             }
             if (config.timeGroupsCollapsible === true) {
-              if (current.viewMode === 'grouped' && targetFolderBucket && !targetGroupPinned) {
-                timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
-              }
-              else if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
-                timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
+              if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
+                const bucket = timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now)
+                timeGroupKey = current.viewMode === 'grouped'
+                  ? workspaceTimeGroupCollapseKey(targetGroupKey, bucket)
+                  : timeGroupCollapseKey(bucket)
               }
             }
           }
@@ -5483,6 +5530,7 @@ window.__ModuleLoader__.load({
           config, view, folders, selection, derived, groups, currentSessionId, t, actions,
           useContextMenu, now, compact: config.compact, animations: config.animations, workspaces,
           globalPinnedRows, pinnedCollapsed, visibleRows: listRows,
+          scopeCounts: workspaceScopeCounts,
           search, hasAnyRows: allRows.length > 0,
           pinAllowed: isPinAllowed,
           sessionCreateAllowed: isSessionCreateAllowed,
@@ -5492,7 +5540,7 @@ window.__ModuleLoader__.load({
           onScroll: handleSidebarScroll,
         })),
         dockMountNode ? createPortal(h(Dock, {
-          config, rows: dockRows, collapsed: dockCollapsed, onToggle: toggleDock, onOpen: openSession, t, now, wide, useContextMenu,
+  config, rows: dockRows, collapsed: dockCollapsed, onToggle: toggleDock, onOpen: openSession, t, now, wide, useContextMenu, compact: config.compact,
         }), dockMountNode) : null,
         h(NativeRegionHeaders, {
           active: enhancedActive,
@@ -5617,12 +5665,12 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-dock-root > .dsh-sc-dock { flex: none; }
 .dsh-sc-portal-root { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; width: 100%; height: 100%; }
 .dsh-sc-sidebar {
-  display: flex; flex-direction: column; gap: 3px; box-sizing: border-box; container-type: inline-size;
-  width: 100%; height: 100%; min-height: 0; padding: 4px 10px 8px;
+  display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; container-type: inline-size;
+  width: 100%; height: 100%; min-height: 0; padding: 6px 12px 10px;
   overflow-y: auto; scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, transparent) transparent;
   color: var(--dsw-alias-label-primary);
-  font-size: 12px; line-height: 1.4;
+  font-size: 13px; line-height: 1.45;
   --dsh-sc-secondary: color-mix(in srgb, var(--dsw-alias-label-secondary) 90%, var(--dsw-alias-label-primary));
   --dsh-sc-tertiary: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, var(--dsw-alias-label-secondary));
   --dsh-sc-time-heading: color-mix(in srgb, var(--dsw-alias-label-secondary) 92%, var(--dsw-alias-label-primary));
@@ -5632,19 +5680,26 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-sidebar::-webkit-scrollbar-thumb {
   border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, transparent);
 }
-.dsh-sc-topbar { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 30px; padding: 0 1px; }
+.dsh-sc-topbar { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 34px; padding: 0 1px; }
 .dsh-sc-topbar > .dsh-sc-workspace-collapse-toggle { width: 24px; justify-content: center; }
 .dsh-sc-workspace-menu { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
 .dsh-sc-workspace-btn {
   display: flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
-  height: 26px; padding: 0 4px; border: 0; border-radius: 6px; gap: 3px;
+  height: 30px; padding: 0 5px; border: 0; border-radius: 6px; gap: 4px;
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .dsh-sc-workspace-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-sc-workspace-btn.is-global .dsh-sc-workspace-name { color: var(--dsh-sc-secondary); }
-.dsh-sc-workspace-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
-.dsh-sc-topbar-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
-.dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 24px; height: 24px; }
+.dsh-sc-workspace-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
+.dsh-sc-topbar-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+.dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 26px; height: 26px; }
+.dsh-sc-scope-hints { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-left: 2px; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dsh-sc-scope-hint { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.dsh-sc-scope-hint .dsh-sc-dot { width: 6px; height: 6px; }
+.dsh-sc-scope-hint-count { font-weight: 500; }
+.dsh-sc-scope-hint--running .dsh-sc-scope-hint-count { color: var(--dsw-alias-state-success-primary); }
+.dsh-sc-scope-hint--pending .dsh-sc-scope-hint-count { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-scope-hint--unread .dsh-sc-scope-hint-count { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-topbar-hover-action { opacity: 0; pointer-events: none; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
 .dsh-sc-topbar:hover .dsh-sc-topbar-hover-action, .dsh-sc-topbar:focus-within .dsh-sc-topbar-hover-action { opacity: 1; pointer-events: auto; }
 .dsh-sc-search-toggle.is-active { color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent); }
@@ -5688,7 +5743,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-view-switch-row { display: flex; min-width: 0; padding: 0; margin-bottom: 1px; }
 .dsh-sc-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .dsh-sc-view-switch {
-  display: flex; align-self: stretch; width: 100%; box-sizing: border-box; height: 32px; padding: 0; gap: 0;
+  display: flex; align-self: stretch; width: 100%; box-sizing: border-box; height: 36px; padding: 0; gap: 0;
   border-radius: 0; background: transparent; box-shadow: none;
 }
 .dsh-sc-tab {
@@ -5701,8 +5756,8 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-tab:hover { color: var(--dsw-alias-label-primary); }
 .dsh-sc-tab:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .dsh-sc-view-switch .dsh-sc-tab {
-  position: relative; flex: 1 1 0; height: 32px; padding: 0 8px; gap: 6px;
-  border-radius: 0; background: transparent; font-size: 12px; font-weight: 400; color: var(--dsh-sc-secondary);
+  position: relative; flex: 1 1 0; height: 36px; padding: 0 8px; gap: 6px;
+  border-radius: 0; background: transparent; font-size: 13px; font-weight: 400; color: var(--dsh-sc-secondary);
 }
 .dsh-sc-view-switch .dsh-sc-tab::after {
   content: ''; position: absolute; left: 50%; bottom: 0; width: 24px; height: 2px; border-radius: 999px;
@@ -5718,7 +5773,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-filter-tabs { display: flex; width: 100%; align-items: stretch; gap: 2px; padding: 0; }
 .dsh-sc-filter-tabs .dsh-sc-tab {
-  position: relative; flex: 1 1 0; min-width: 0; height: 28px; padding: 0 2px; gap: 3px; border-radius: 0;
+  position: relative; flex: 1 1 0; min-width: 0; height: 32px; padding: 0 2px; gap: 4px; border-radius: 0;
   background: transparent; font-size: 12px; font-weight: 400;
 }
 .dsh-sc-filter-tabs .dsh-sc-tab:hover { background: transparent; color: var(--dsw-alias-label-primary); }
@@ -5738,7 +5793,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-num { font-variant-numeric: tabular-nums; }
 .dsh-sc-num-compact { display: none; }
 .dsh-sc-tab-label-short { display: none; }
-.dsh-sc-filters { padding: 0 0 3px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
+.dsh-sc-filters { padding: 0 0 4px; margin-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
 @container (max-width: 235px) {
   .dsh-sc-num.has-compact > .dsh-sc-num-full { display: none; }
   .dsh-sc-num.has-compact > .dsh-sc-num-compact { display: inline; }
@@ -5751,25 +5806,32 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
   .dsh-sc-filter-tabs .dsh-sc-tab-label-full { display: none; }
   .dsh-sc-filter-tabs .dsh-sc-tab-label-short { display: inline; }
   .dsh-sc-view-switch .dsh-sc-tab { gap: 3px; padding-inline: 3px; }
+  .dsh-sc-row-open { gap: 6px; }
+  .dsh-sc-row-meta { max-width: 52%; gap: 5px; }
+  .dsh-sc-row-ws, .dsh-sc-row-folder { display: none; }
+  .dsh-sc-row-branch-name { max-width: 58px; }
+}
+@container (max-width: 190px) {
+  .dsh-sc-row-branch-name { display: none; }
 }
 .dsh-sc-section { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.dsh-sc-group-section + .dsh-sc-group-section { margin-top: 12px; }
+.dsh-sc-group-section + .dsh-sc-group-section { margin-top: 16px; }
 .dsh-sc-section-head, .dsh-sc-group-head {
-  display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0;
+  display: flex; align-items: center; gap: 5px; min-height: 30px; padding: 0;
   color: var(--dsh-sc-secondary); font-size: 12px; font-weight: 500;
 }
 .dsh-sc-section-head, .dsh-sc-group-toggle {
   border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
 .dsh-sc-section-head.is-static, .dsh-sc-group-toggle.is-static { cursor: default; }
-.dsh-sc-section-head { flex: 1 1 auto; text-align: left; padding: 0 2px; }
-.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 2px; text-align: left; border-radius: 6px; }
+.dsh-sc-section-head { flex: 1 1 auto; text-align: left; padding: 0 4px; }
+.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 40px; padding: 0 4px; text-align: left; border-radius: 6px; }
 .dsh-sc-section-title, .dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; gap: 0; }
+.dsh-sc-group-head { min-height: 40px; color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 500; gap: 0; }
 .dsh-sc-group-head .dsh-sc-group-title { color: var(--dsw-alias-label-primary); }
 .dsh-sc-group-head .dsh-sc-chevron, .dsh-sc-chevron-slot { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; opacity: .62; }
 .dsh-sc-group-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--dsh-sc-secondary); }
-.dsh-sc-count { flex: none; margin-left: 4px; text-align: right; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.dsh-sc-count { flex: none; margin-left: 4px; text-align: right; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .dsh-sc-status-hints { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--dsh-sc-secondary); font-size: 11px; font-variant-numeric: tabular-nums; overflow: hidden; }
 .dsh-sc-status-hint { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 .dsh-sc-status-name { color: var(--dsh-sc-secondary); }
@@ -5778,30 +5840,32 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-status-count--unread { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-status-count--running { color: var(--dsw-alias-state-success-primary); }
 .dsh-sc-status-hint .dsh-sc-dot { width: 6px; height: 6px; }
-.dsh-sc-group-actions { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 2px; width: 46px; height: 30px; }
+.dsh-sc-group-actions { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 2px; width: 46px; height: 36px; }
 .dsh-sc-group-action { width: 22px; height: 22px; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
 .dsh-sc-group-head:hover .dsh-sc-group-action, .dsh-sc-group-head:focus-within .dsh-sc-group-action { opacity: 1; pointer-events: auto; }
 .dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 18px; color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-plus { display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; font-weight: 500; }
 .dsh-sc-rows { display: flex; flex-direction: column; gap: 0; }
 .dsh-sc-show-more {
-  display: inline-flex; align-self: flex-start; align-items: center; min-height: 30px;
-  margin: 2px 0 2px 13px; padding: 2px 6px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--dsw-alias-state-business-primary);
-  font: inherit; font-size: 12px; line-height: 17px; font-weight: 500; text-align: left; cursor: pointer;
+  display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; min-height: 32px;
+  margin: 4px 0 2px 7px; padding: 4px 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--dsh-sc-secondary);
+  font: inherit; font-size: 12px; line-height: 18px; font-weight: 400; text-align: left; cursor: pointer;
 }
-.dsh-sc-show-more:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dsh-sc-show-more .dsh-sc-chevron { flex: none; width: 13px; height: 13px; opacity: .68; }
+.dsh-sc-show-more-label { flex: none; }
+.dsh-sc-show-more-count { flex: none; margin-left: -2px; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 17px; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .86; }
+.dsh-sc-show-more:hover { background: transparent; color: var(--dsw-alias-label-primary); }
 .dsh-sc-show-more:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 14px; }
+.dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 16px; }
 .dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 20px; }
 .dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-workspace-group-body > .dsh-sc-rows + .dsh-sc-workspace-children { margin-top: 2px; }
 .dsh-sc-workspace-children + .dsh-sc-rows { margin-top: 2px; }
-.dsh-sc-folder-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups.is-nested { gap: 0; margin-top: 0; }
-.dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 14px; }
+.dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 16px; }
 .dsh-sc-time-head {
   display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 6px; padding: 0 6px 0 19px;
   border: 0; border-radius: 0; background: transparent;
@@ -5812,9 +5876,10 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-time-head.is-static { cursor: default; }
 .dsh-sc-time-head.has-toggle .dsh-sc-chevron { flex: none; width: 12px; height: 12px; opacity: .6; }
 .dsh-sc-time-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-time-head::after { content: ''; flex: 1 1 auto; height: 1px; min-width: 16px; margin-left: 3px; background: color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
 .dsh-sc-time-count { flex: none; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
 button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary); }
-.dsh-sc-pinned-section { min-width: 0; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 56%, transparent); }
+.dsh-sc-pinned-section { min-width: 0; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 56%, transparent); }
 .dsh-sc-pinned-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; }
 .dsh-sc-pinned-item { display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }
 .dsh-sc-pinned-item[draggable="true"] { cursor: grab; }
@@ -5864,12 +5929,12 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 }
 .dsh-sc-group-head.is-drop-target { border-radius: 8px; }
 .dsh-sc-row {
-  position: relative; display: flex; align-items: center; gap: 0; min-height: 46px; padding: 4px 6px; box-sizing: border-box;
+  position: relative; display: flex; align-items: center; gap: 0; min-height: 42px; padding: 5px 6px; box-sizing: border-box;
   border-radius: 7px; background: transparent; box-shadow: none;
   cursor: pointer; user-select: none; color: var(--dsw-alias-label-primary);
 }
 .dsh-sc-pinned-section .dsh-sc-row, .dsh-sc-pinned-item .dsh-sc-row {
-  min-height: 40px; padding: 3px 6px; background: transparent;
+  min-height: 40px; padding: 4px 6px; background: transparent;
 }
 .dsh-sc-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-sc-row.is-current, .dsh-sc-row.is-selected { background: var(--dsw-alias-interactive-bg-active); box-shadow: none; }
@@ -5879,46 +5944,52 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
   transition: background-color 180ms ease, box-shadow 180ms ease;
 }
 .dsh-sc-row-open {
-  display: flex; flex: 1 1 auto; align-items: flex-start; gap: 7px; min-width: 0; width: 100%;
+  display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; width: 100%;
   padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.dsh-sc-row-open .dsh-sc-dot { margin-top: 6px; }
-.dsh-sc-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-sc-row-main { display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; gap: 0; min-width: 0; }
 .dsh-sc-row-title {
-  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 19px; font-weight: 400;
+  display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; font-weight: 400;
 }
-.dsh-sc-row-sub { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 16px; }
 .dsh-sc-row-meta {
-  display: flex; flex: 1 1 auto; align-items: center; gap: 0; min-width: 0; overflow: hidden;
-  color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; white-space: nowrap;
+  display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; max-width: 60%; overflow: hidden;
+  color: var(--dsh-sc-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; transition: opacity 120ms ease;
 }
 .dsh-sc-row-meta > span { flex: none; }
 .dsh-sc-row-meta > .dsh-sc-row-ws, .dsh-sc-row-meta > .dsh-sc-row-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dsh-sc-row-ws { max-width: 84px; }
+.dsh-sc-row-folder { max-width: 72px; }
+.dsh-sc-row-branch { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; color: var(--dsh-sc-secondary); }
+.dsh-sc-row-branch-name { flex: 0 1 auto; min-width: 0; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-branch-icon { flex: none; opacity: .72; }
+.dsh-sc-row-time { flex: none; color: var(--dsh-sc-secondary); font-variant-numeric: tabular-nums; }
+.dsh-sc-row-status { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 20px; }
 .dsh-sc-meta-sep { flex: none; margin: 0 3px; color: var(--dsh-sc-tertiary); }
 .dsh-sc-row-state {
-  flex: none; margin-left: auto; max-width: 58%; overflow: hidden; text-overflow: ellipsis;
-  font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; transition: opacity 120ms ease;
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); border: 0; white-space: nowrap;
+  font-size: 11px; line-height: 16px; font-weight: 500;
 }
 .dsh-sc-row-state-short { display: none; }
 .dsh-sc-row-state--running { color: var(--dsw-alias-state-success-primary); }
 .dsh-sc-row-state--pending { color: var(--dsw-alias-state-error-primary); }
 .dsh-sc-row-state--unread { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-row-actions {
-  position: absolute; right: 4px; bottom: 2px;
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
   display: inline-flex; align-items: center; gap: 0; padding: 0; border-radius: 6px;
   background: transparent; box-shadow: none;
   opacity: 0; pointer-events: none; transition: opacity 120ms ease;
 }
 .dsh-sc-row:hover .dsh-sc-row-actions, .dsh-sc-row:focus-within .dsh-sc-row-actions { opacity: 1; pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .dsh-sc-row:hover .dsh-sc-row-aux, .dsh-sc-row:focus-within .dsh-sc-row-aux { opacity: 0; }
+}
 .dsh-sc-row-action { opacity: 0; pointer-events: none; width: 24px; height: 24px; border-radius: 6px; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
 .dsh-sc-row-action:hover { background: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 86%, transparent); color: var(--dsw-alias-label-primary); }
 .dsh-sc-row:hover .dsh-sc-row-action, .dsh-sc-row:focus-within .dsh-sc-row-action { opacity: 1; pointer-events: auto; }
 .dsh-sc-row-pin.is-active { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-row-more[aria-expanded="true"] { opacity: 1; pointer-events: auto; color: var(--dsw-alias-label-primary); }
-@media (hover: hover) and (pointer: fine) {
-  .dsh-sc-row:not(.is-compact-row):hover .dsh-sc-row-state, .dsh-sc-row:not(.is-compact-row):focus-within .dsh-sc-row-state { opacity: 0; }
-}
 @media (hover: none) and (pointer: coarse) {
   .dsh-sc-row-actions {
     position: static; flex: none; align-self: center; margin-left: 2px;
@@ -5929,10 +6000,10 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
   .dsh-sc-group-action { opacity: 1; pointer-events: auto; }
   .dsh-sc-topbar-hover-action { opacity: 1; pointer-events: auto; }
 }
-.dsh-sc-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+.dsh-sc-dot { display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; background: transparent; }
 .dsh-sc-dot--running { background: var(--dsw-alias-state-success-primary); }
-.dsh-sc-dot--pending { background: var(--dsw-alias-state-error-primary); }
-.dsh-sc-dot--unread { background: var(--dsw-alias-state-business-primary); }
+.dsh-sc-dot--pending { border: 1.5px solid var(--dsw-alias-state-error-primary); background: transparent; }
+.dsh-sc-dot--unread { border-radius: 2px; background: var(--dsw-alias-state-business-primary); }
 .dsh-sc-dot--idle { background: transparent; }
 .dsh-sc-check { flex: none; align-self: center; width: 13px; height: 13px; margin: 0 4px 0 0; accent-color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; color: var(--dsh-sc-secondary); font-size: 11px; text-align: center; }
@@ -5966,34 +6037,34 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dsh-sc-link { padding: 0; border: 0; background: transparent; color: var(--dsw-alias-state-business-primary); font: inherit; font-size: 11px; cursor: pointer; }
 .dsh-sc-dock {
-  display: flex; flex: 0 0 100%; flex-direction: column; gap: 2px; box-sizing: border-box; container-type: inline-size;
-  width: 100%; max-height: min(28vh, 200px); padding: 6px 0 0;
+  display: flex; flex: 0 0 100%; flex-direction: column; gap: 4px; box-sizing: border-box; container-type: inline-size;
+  width: 100%; max-height: min(28vh, 200px); padding: 8px 0 0;
   border: 0; border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); border-radius: 0;
   background: transparent; box-shadow: none;
   color: var(--dsw-alias-label-primary);
   font-size: 12px; line-height: 1.35;
   --dsh-sc-secondary: color-mix(in srgb, var(--dsw-alias-label-secondary) 90%, var(--dsw-alias-label-primary));
 }
-.dsh-sc-dock-head { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.dsh-sc-dock-head { display: flex; align-items: center; gap: 5px; min-height: 32px; }
 .dsh-sc-dock-toggle { flex: 1 1 auto; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dsh-sc-dock-toggle:hover .dsh-sc-dock-title { color: var(--dsw-alias-label-primary); }
 .dsh-sc-dock-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-state-success-primary); }
 .dsh-sc-dock-dot.is-idle { background: var(--dsw-alias-state-idle-primary); }
-.dsh-sc-dock-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; }
-.dsh-sc-dock-counts { display: flex; flex: none; align-items: center; gap: 3px; }
-.dsh-sc-dock-count { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 16px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dsh-sc-dock-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
+.dsh-sc-dock-counts { display: flex; flex: none; align-items: center; gap: 7px; }
+.dsh-sc-dock-count { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 20px; padding: 0; border-radius: 0; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; background: transparent; }
 .dsh-sc-dock-count-name { font-weight: 500; }
-.dsh-sc-dock-count-num { font-weight: 700; }
-.dsh-sc-dock-count--running { color: var(--dsw-alias-state-success-primary); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent); }
-.dsh-sc-dock-count--pending { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent); }
-.dsh-sc-dock-count--unread { color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent); }
-.dsh-sc-dock-list { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-.dsh-sc-dock-row { display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 4px 2px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dsh-sc-dock-count-num { font-weight: 600; }
+.dsh-sc-dock-count--running { color: var(--dsw-alias-state-success-primary); }
+.dsh-sc-dock-count--pending { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-dock-count--unread { color: var(--dsw-alias-state-business-primary); }
+.dsh-sc-dock-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.dsh-sc-dock-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 5px 2px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dsh-sc-dock-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-sc-dock-row .dsh-sc-dot { margin-top: 4px; }
+.dsh-sc-dock-row .dsh-sc-dot { margin-top: 5px; }
 .dsh-sc-dock-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; }
-.dsh-sc-dock-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; }
-.dsh-sc-dock-row-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 14px; }
+.dsh-sc-dock-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; }
+.dsh-sc-dock-row-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 15px; }
 .dsh-sc-settings { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; width: 100%; max-width: 720px; padding: 20px 24px; color: var(--dsw-alias-label-primary); }
 .dsh-sc-settings-head h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
 .dsh-sc-settings-head p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }
@@ -6104,23 +6175,43 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-settings-modal { max-height: min(70vh, 640px); overflow-y: auto; margin: -8px -4px; padding: 0 4px; }
 .dsh-sc-settings-modal .dsh-sc-settings { max-width: none; gap: 10px; padding: 2px 2px 10px; }
 .dsh-sc-settings-modal .dsh-sc-settings-head { display: none; }
-.dsh-sc-compact .dsh-sc-row { min-height: 44px; padding: 3px 6px; }
-.dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
-.dsh-sc-compact .dsh-sc-row-title { font-size: 13px; line-height: 17px; }
-.dsh-sc-compact .dsh-sc-row-meta, .dsh-sc-compact .dsh-sc-row-state { font-size: 11px; line-height: 14px; }
-.dsh-sc-compact .dsh-sc-dock-row { padding-block: 3px; }
-.dsh-sc-compact .dsh-sc-dock-row-title { font-size: 11px; }
-.dsh-sc-row.is-recent-row { min-height: 46px; }
-.dsh-sc-compact .dsh-sc-row.is-recent-row { min-height: 44px; }
-.dsh-sc-compact .dsh-sc-pinned-section .dsh-sc-row, .dsh-sc-compact .dsh-sc-pinned-item .dsh-sc-row { min-height: 38px; padding: 2px 6px; }
-.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 36px; padding: 5px 6px; }
-.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 6px; }
+.dsh-sc-row.is-recent-row { min-height: 42px; }
+.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 40px; padding: 5px 6px; }
 .dsh-sc-row.is-compact-row .dsh-sc-row-open { align-items: center; }
 .dsh-sc-row.is-compact-row .dsh-sc-row-open .dsh-sc-dot { margin-top: 0; }
 .dsh-sc-row.is-compact-row .dsh-sc-row-main.is-compact { flex: 1 1 auto; flex-direction: row; align-items: center; gap: 0; }
-.dsh-sc-row.is-compact-row .dsh-sc-row-title { flex: 1 1 auto; min-width: 0; line-height: 19px; }
-.dsh-sc-row.is-compact-row .dsh-sc-row-state { flex: none; max-width: 36%; margin-left: 6px; font-size: 11px; line-height: 16px; }
-.dsh-sc-row.is-compact-row .dsh-sc-row-open { box-sizing: border-box; padding-right: 50px; }
+.dsh-sc-row.is-compact-row .dsh-sc-row-title { flex: 1 1 auto; min-width: 0; line-height: 20px; }
+.dsh-sc-sidebar.dsh-sc-compact { gap: 3px; padding: 4px 10px 8px; }
+.dsh-sc-compact .dsh-sc-topbar { gap: 2px; min-height: 30px; }
+.dsh-sc-compact .dsh-sc-workspace-btn { height: 26px; }
+.dsh-sc-compact .dsh-sc-workspace-name { font-size: 13px; }
+.dsh-sc-compact .dsh-sc-scope-hints { gap: 6px; font-size: 10px; }
+.dsh-sc-compact .dsh-sc-topbar-actions { gap: 2px; }
+.dsh-sc-compact .dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 24px; height: 24px; }
+.dsh-sc-compact .dsh-sc-view-switch { height: 32px; }
+.dsh-sc-compact .dsh-sc-view-switch .dsh-sc-tab { height: 32px; font-size: 12px; }
+.dsh-sc-compact .dsh-sc-filter-tabs .dsh-sc-tab { height: 28px; }
+.dsh-sc-compact .dsh-sc-filters { padding-bottom: 3px; margin-bottom: 2px; }
+.dsh-sc-compact .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 12px; }
+.dsh-sc-compact .dsh-sc-section-head { min-height: 26px; }
+.dsh-sc-compact .dsh-sc-group-head { min-height: 32px; font-size: 13px; }
+.dsh-sc-compact .dsh-sc-group-toggle { height: 30px; }
+.dsh-sc-compact .dsh-sc-group-actions { height: 30px; }
+.dsh-sc-compact .dsh-sc-time-group, .dsh-sc-compact .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 14px; }
+.dsh-sc-compact .dsh-sc-show-more { min-height: 28px; margin-top: 2px; }
+.dsh-sc-compact .dsh-sc-row { min-height: 38px; padding: 3px 6px; }
+.dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
+.dsh-sc-compact .dsh-sc-row-title { font-size: 13px; line-height: 18px; }
+.dsh-sc-compact .dsh-sc-row-meta { font-size: 11px; line-height: 15px; }
+.dsh-sc-compact .dsh-sc-row.is-recent-row { min-height: 38px; }
+.dsh-sc-compact .dsh-sc-pinned-section .dsh-sc-row, .dsh-sc-compact .dsh-sc-pinned-item .dsh-sc-row { min-height: 38px; padding: 3px 6px; }
+.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 6px; }
+.dsh-sc-compact .dsh-sc-row.is-compact-row .dsh-sc-row-title { font-size: 13px; line-height: 18px; }
+.dsh-sc-compact .dsh-sc-dock { gap: 2px; padding-top: 6px; }
+.dsh-sc-compact .dsh-sc-dock-head { min-height: 24px; }
+.dsh-sc-compact .dsh-sc-dock-title { font-size: 11px; }
+.dsh-sc-compact .dsh-sc-dock-row { padding-block: 3px; }
+.dsh-sc-compact .dsh-sc-dock-row-title { font-size: 11px; }
 @media (hover: hover) and (pointer: fine) {
   .dsh-sc-row.is-compact-row .dsh-sc-row-actions { top: 50%; bottom: auto; transform: translateY(-50%); }
 }
@@ -6543,6 +6634,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         sortLabelKey,
         rowSortTime,
         timeGroupCollapseKey,
+        workspaceTimeGroupCollapseKey,
         timeGroupingForView,
         sessionTimeGroupingForView,
         timeGroupForGroup,
@@ -6572,6 +6664,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         reconcilePinScopes,
         movePinnedRecord,
         buildPinView,
+        sessionBranchLabel,
         uniqueRowsById,
         PIN_MAX_HEIGHT_CSS,
         groupSortValue,

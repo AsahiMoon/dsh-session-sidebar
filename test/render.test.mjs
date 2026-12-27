@@ -134,7 +134,7 @@ test('settings page renders compact top master, four category tabs, list control
   const html = renderSettings()
   for (const text of [
     'Session Control', '插件总开关', '会话列表', '置顶', '快捷操作', '高级',
-    '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '紧凑显示', '快捷视图切换', '快捷排序菜单',
+    '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '显示密度', '分支标识', '快捷视图切换', '快捷排序菜单',
     '显示所属工作区', '嵌套子文件夹工作区', '状态筛选栏', '筛选栏数量统计', '时间分组', '时间维度', '今天', '昨天', '本周', '本月', '更早', '允许折叠时间分组', '会话时间',
     '启用工作区区域折叠', '启用独立工作区折叠', '启用功能区域折叠', '启用插件区域折叠',
     '启用置顶区域折叠', '启用进行中会话坞折叠', '记住折叠状态',
@@ -142,6 +142,12 @@ test('settings page renders compact top master, four category tabs, list control
   for (const option of ['关闭', '仅最近会话', '最近会话及单独工作区', '所有视图']) {
     assert.ok(html.includes(`>${option}</option>`), `missing time group option ${option}`)
   }
+  for (const option of ['舒适模式', '紧凑模式']) {
+    assert.ok(html.includes(`>${option}</option>`), `missing display density option ${option}`)
+  }
+  assert.ok(html.includes('<option value="comfortable" selected="">舒适模式</option>'), 'comfortable density is the default')
+  assert.ok(html.includes('data-dsh-sc-setting="displayDensity"'))
+  assert.ok(!html.includes('data-dsh-sc-setting="compact"'), 'legacy compact boolean is replaced by the density select')
   for (const option of ['智能显示', '始终显示', '始终隐藏', '悬停显示']) {
     assert.ok(html.includes(`>${option}</option>`), `missing session time option ${option}`)
   }

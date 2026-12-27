@@ -82,7 +82,7 @@ test('manifest exposes one native settings section and the expected config field
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
     'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 50)
+  assert.equal(core.CONFIG_FIELDS.length, 52)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -92,6 +92,9 @@ test('manifest exposes one native settings section and the expected config field
   assert.equal(core.DEFAULTS.pinMode, 'global')
   assert.equal(core.DEFAULTS.pinMaxHeight, 'auto')
   assert.equal(core.DEFAULTS.pinKeepGlobalDuplicates, false)
+  assert.equal(core.DEFAULTS.displayDensity, 'comfortable')
+  assert.equal(core.DEFAULTS.showSessionBranch, true)
+  assert.equal(core.DEFAULTS.compact, false)
   assert.equal(core.DEFAULTS.nestSubfolderWorkspaces, true)
   for (const key of ['pinShowWorkspace', 'pinDragSort', 'pinPersistCollapsed', 'pinHideDuplicates']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
@@ -134,12 +137,30 @@ test('normalizeConfig keeps defaults and only accepts booleans', () => {
   assert.equal(core.normalizeConfig({ pinKeepGlobalDuplicates: true, pinHideDuplicates: true }, {}).pinKeepGlobalDuplicates, true, 'new explicit field wins over legacy value')
   assert.equal(core.normalizeConfig({ pinKeepGlobalDuplicates: false, pinHideDuplicates: false }, {}).pinKeepGlobalDuplicates, false)
   assert.equal(core.normalizeConfig({ pinKeepGlobalDuplicates: 'yes' }, {}).pinKeepGlobalDuplicates, false)
+  assert.equal(core.normalizeConfig({}).displayDensity, 'comfortable')
+  assert.equal(core.normalizeConfig({ compact: true }).displayDensity, 'compact')
+  assert.equal(core.normalizeConfig({ compact: true }).compact, true)
+  assert.equal(core.normalizeConfig({ displayDensity: 'compact' }).displayDensity, 'compact')
+  assert.equal(core.normalizeConfig({ displayDensity: 'compact' }).compact, true)
+  assert.equal(core.normalizeConfig({ displayDensity: 'comfortable' }).compact, false)
+  assert.equal(core.normalizeConfig({ displayDensity: 'comfortable', compact: true }, { displayDensity: 'comfortable' }).displayDensity, 'comfortable', 'new explicit density wins over legacy compact')
+  assert.equal(core.normalizeConfig({ displayDensity: 'compact', compact: false }, { displayDensity: 'compact' }).displayDensity, 'compact', 'new explicit density works even when legacy compact remains false')
+  assert.equal(core.normalizeConfig({ displayDensity: 'giant' }).displayDensity, 'comfortable')
   assert.equal(core.normalizeConfig({ pinMode: 'auto' }).pinMode, 'auto')
   assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: false }).nestSubfolderWorkspaces, false)
   assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: 'off' }).nestSubfolderWorkspaces, true)
   const invalid = core.normalizeConfig({ pinMode: 'everything', pinMaxHeight: '9999' })
   assert.equal(invalid.pinMode, 'global')
   assert.equal(invalid.pinMaxHeight, 'auto')
+})
+
+test('branch labels resolve from session or workspace metadata without affecting grouping', () => {
+  assert.equal(core.sessionBranchLabel({ gitBranch: 'refs/heads/feature/sidebar' }, null), 'feature/sidebar')
+  assert.equal(core.sessionBranchLabel({ branch: '  hotfix/ui  ' }, null), 'hotfix/ui')
+  assert.equal(core.sessionBranchLabel({}, { git: { currentBranch: 'release/v2' } }), 'release/v2')
+  assert.equal(core.sessionBranchLabel({ git: { branch: 'nested' } }, { branchName: 'fallback' }), 'nested')
+  assert.equal(core.sessionBranchLabel({}, { branch: '   ' }), '')
+  assert.equal(core.sessionBranchLabel(null, null), '')
 })
 
 test('pending kinds map to the native labels', () => {
@@ -956,7 +977,7 @@ test('time grouping mode covers off, recent, recent-single, single, and all view
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views groups top-level folders by time')
-  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), false, 'sessions inside folders are never time-partitioned')
+  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'each workspace independently time-partitions its own sessions')
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
   const now = new Date(2026, 5, 17, 12).getTime()
@@ -1076,6 +1097,6 @@ test('settings categories cover every config field once with the four requested 
     assert.ok(!publicKeys.includes(hidden), `${hidden} is a legacy field hidden from the redesigned page`)
   }
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
-  assert.equal(core.CONFIG_FIELDS.length, 50)
+  assert.equal(core.CONFIG_FIELDS.length, 52)
   assert.deepEqual(core.TIME_GROUPS_MODE_OPTIONS, ['off', 'recent', 'recent-single', 'all'])
 })
