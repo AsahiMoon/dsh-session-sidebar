@@ -43,6 +43,7 @@ export const Config = z.object({
   locateSwitchWorkspace: bool(true, 'Allow locating the current session to switch to its workspace when it is not currently shown.'),
   locateExpandCollapsed: bool(true, 'Allow locating the current session to expand collapsed groups, the workspace list, or the pinned area.'),
   showWorkspaceName: bool(true, 'Show the workspace name on session rows and dock rows.'),
+  nestSubfolderWorkspaces: bool(true, 'When one workspace directory is inside another workspace directory, nest the child workspace beneath its parent. Turn off to keep workspaces flat.'),
   showUpdatedAt: bool(true, 'Legacy always-hidden time preference; superseded by sessionTimeDisplay when explicitly set.'),
   completionUnread: bool(true, 'Keep completed-but-unread sessions visible as reminders.'),
 

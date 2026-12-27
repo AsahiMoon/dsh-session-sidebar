@@ -82,7 +82,7 @@ test('manifest exposes one native settings section and the expected config field
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
     'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 48)
+  assert.equal(core.CONFIG_FIELDS.length, 49)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -91,6 +91,7 @@ test('manifest exposes one native settings section and the expected config field
   assert.equal(core.DEFAULTS.dockPersistCollapsed, true)
   assert.equal(core.DEFAULTS.pinMode, 'global')
   assert.equal(core.DEFAULTS.pinMaxHeight, 'auto')
+  assert.equal(core.DEFAULTS.nestSubfolderWorkspaces, true)
   for (const key of ['pinShowWorkspace', 'pinDragSort', 'pinPersistCollapsed', 'pinHideDuplicates']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
   }
@@ -127,6 +128,8 @@ test('normalizeConfig keeps defaults and only accepts booleans', () => {
   assert.equal(pins.pinMaxHeight, '180')
   assert.equal(pins.pinHideDuplicates, false)
   assert.equal(core.normalizeConfig({ pinMode: 'auto' }).pinMode, 'auto')
+  assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: false }).nestSubfolderWorkspaces, false)
+  assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: 'off' }).nestSubfolderWorkspaces, true)
   const invalid = core.normalizeConfig({ pinMode: 'everything', pinMaxHeight: '9999' })
   assert.equal(invalid.pinMode, 'global')
   assert.equal(invalid.pinMaxHeight, 'auto')
@@ -233,6 +236,71 @@ test('groupRows leads with folders and pinned workspaces, then ordinary workspac
   assert.deepEqual(groups[1].rows.map(row => row.id), ['c'])
   assert.deepEqual(groups[2].rows.map(row => row.id), ['a'])
   assert.equal(groups[1].pinned, true)
+})
+
+test('nested workspace directories become child groups under the nearest parent workspace', () => {
+  const nestedWorkspaces = {
+    items: [
+      { workspaceId: 'root', title: 'Root', path: 'C:\\Work\\Root' },
+      { workspaceId: 'childA', title: 'Alpha', path: 'C:\\Work\\Root\\Alpha' },
+      { workspaceId: 'childB', title: 'Beta', path: 'C:\\Work\\Root\\Beta' },
+      { workspaceId: 'grand', title: 'Deep', path: 'C:\\work\\root\\beta\\Deep' },
+      { workspaceId: 'sibling', title: 'Rootish', path: 'C:\\Work\\Rootish' },
+      { workspaceId: 'emptyParent', title: 'Container', path: 'C:\\Work\\Root\\Container' },
+      { workspaceId: 'leaf', title: 'Leaf', path: 'C:\\Work\\Root\\Container\\Leaf' },
+    ],
+  }
+  assert.equal(core.normalizeWorkspacePath('C:\\Work\\Root\\'), 'c:/work/root')
+  assert.equal(core.normalizeWorkspacePath('/Users/me/Repo/'), '/Users/me/Repo')
+  const parents = core.workspaceParentMap(nestedWorkspaces)
+  assert.equal(parents.get('childA'), 'root')
+  assert.equal(parents.get('childB'), 'root')
+  assert.equal(parents.get('grand'), 'childB')
+  assert.equal(parents.get('emptyParent'), 'root')
+  assert.equal(parents.get('leaf'), 'emptyParent')
+  assert.equal(parents.get('sibling'), undefined, 'a sibling whose name only shares a prefix is not a child')
+  assert.equal(parents.get('root'), undefined)
+
+  const row = (id, workspaceId, updatedAt) => ({
+    id, title: id, workspaceId, folderId: null, pinnedSession: false,
+    updatedAt, createdAt: updatedAt, state: { primary: 'idle', tone: 'idle' },
+  })
+  const rows = [
+    row('r1', 'root', 900),
+    row('s1', 'sibling', 200),
+    row('a1', 'childA', 300),
+    row('b1', 'childB', 400),
+    row('g1', 'grand', 500),
+    row('l1', 'leaf', 600),
+  ]
+  const view = { ...baseView, sortBy: 'updated' }
+  const config = core.normalizeConfig({})
+  assert.equal(config.nestSubfolderWorkspaces, true, 'subfolder nesting is an enabled default option')
+  const groups = core.groupRows(rows, nestedWorkspaces, view, config, { folders: [] }, t)
+  assert.deepEqual(groups.map(group => group.key), ['workspace:root', 'workspace:sibling'], 'only root workspaces are top-level groups')
+  const root = groups[0]
+  assert.deepEqual(root.children.map(group => group.key), ['workspace:emptyParent', 'workspace:childB', 'workspace:childA'], 'children sort by group time and placeholders use descendant time')
+  const container = root.children.find(group => group.key === 'workspace:emptyParent')
+  assert.equal(container.count, 0)
+  assert.deepEqual(container.rows, [])
+  assert.deepEqual(container.children.map(group => group.key), ['workspace:leaf'], 'a parent workspace with no own sessions is kept as a placeholder for its visible child')
+  assert.equal(container.parentWorkspaceId, 'root')
+  assert.equal(container.children[0].parentWorkspaceId, 'emptyParent')
+  const beta = root.children.find(group => group.key === 'workspace:childB')
+  assert.deepEqual(beta.children.map(group => group.key), ['workspace:grand'], 'multi-level ancestry uses the nearest matching workspace parent')
+  assert.deepEqual(core.findGroupLineage(groups, 'workspace:grand').map(group => group.key), ['workspace:root', 'workspace:childB', 'workspace:grand'])
+  assert.equal(core.findGroupLineage(groups, 'workspace:missing'), null)
+
+  const pinnedChild = core.groupRows(rows, nestedWorkspaces, { ...view, pinnedWorkspaces: ['childB'] }, config, { folders: [] }, t)
+  assert.deepEqual(pinnedChild.map(group => group.key), ['workspace:root', 'workspace:sibling'], 'a pinned child stays under its parent instead of becoming a top-level pinned group')
+  assert.equal(pinnedChild[0].children.find(group => group.key === 'workspace:childB').pinned, true)
+
+  const flatConfig = core.normalizeConfig({ nestSubfolderWorkspaces: false })
+  const flat = core.groupRows(rows, nestedWorkspaces, view, flatConfig, { folders: [] }, t)
+  assert.deepEqual(flat.map(group => group.key), [
+    'workspace:root', 'workspace:leaf', 'workspace:grand', 'workspace:childB', 'workspace:childA', 'workspace:sibling',
+  ], 'turning the switch off restores the previous flat ordering')
+  assert.ok(flat.every(group => group.children.length === 0))
 })
 
 test('folder groups and their sessions follow the active sort mode', () => {
@@ -982,6 +1050,6 @@ test('settings categories cover every config field once with the four requested 
     assert.ok(!publicKeys.includes(hidden), `${hidden} is a legacy field hidden from the redesigned page`)
   }
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
-  assert.equal(core.CONFIG_FIELDS.length, 48)
+  assert.equal(core.CONFIG_FIELDS.length, 49)
   assert.deepEqual(core.TIME_GROUPS_MODE_OPTIONS, ['off', 'recent', 'recent-single', 'all'])
 })
