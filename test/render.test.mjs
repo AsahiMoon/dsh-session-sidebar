@@ -45,6 +45,9 @@ const primitives = {
     : null,
   Toast: ({ text }) => React.createElement('div', { 'data-toast': text }, text),
   IconArchiveOutlineRegular: icon('archive'),
+  IconCheckCircleOutlineRegular: icon('check-circle'),
+  IconPlayOutlineRegular: icon('play'),
+  IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
   IconCheckOutlineRegular: icon('check'),
@@ -327,17 +330,15 @@ test('daily sidebar renders workspace switcher, filters, more menu, and session 
   }
   assert.ok(html.includes('data-icon="check"'), 'the active view and sort options should be marked')
   assert.ok(!html.includes('dsh-sc-view-switch-row'), 'the old full-row text switch is gone')
-  assert.ok(html.includes('dsh-sc-topbar-view-switch'))
-  assert.ok(html.includes('dsh-sc-view-switch'))
+  assert.ok(html.includes('dsh-sc-topbar-view-toggle'))
+  assert.ok(!html.includes('dsh-sc-view-switch'))
   assert.ok(html.includes('dsh-sc-filter-tabs'))
-  assert.ok(html.includes('aria-label="会话视图切换"'))
-  assert.ok(html.includes('aria-pressed="true"'))
+  assert.ok(html.includes('aria-label="当前：工作区 · 点击切换到最近会话"'))
+  assert.ok(html.includes('data-dsh-sc-view-toggle="grouped"'))
   assert.ok(!html.includes('role="tab"'), 'custom switchers must not trigger theme-wide tab overrides')
   assert.ok(!html.includes('aria-selected="true"'), 'custom switchers must not trigger theme-wide tab overrides')
-  assert.ok(html.includes('>工作区</span>'))
-  assert.ok(html.includes('>最近会话</span>'))
   assert.ok(html.includes('data-icon="workspace-tree"'))
-  assert.ok(html.includes('data-icon="clock"'))
+  assert.ok(html.includes('data-icon="play"') && html.includes('data-icon="check-circle"') && html.includes('data-icon="mail-unread"'), 'the three non-All filters use semantic status icons')
 })
 
 test('compact dock renders nothing when empty or disabled', () => {

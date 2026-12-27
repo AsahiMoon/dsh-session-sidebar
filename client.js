@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
       Modal,
       Toast,
       IconArchiveOutlineRegular,
+      IconCheckCircleOutlineRegular,
       IconCheckOutlineRegular,
       IconChevronDownOutlineRegular,
       IconClockOutlineRegular,
@@ -32,6 +33,8 @@ window.__ModuleLoader__.load({
       IconFolderOpenRegular,
       IconPinFillRegular,
       IconPinOutlineRegular,
+      IconPlayOutlineRegular,
+      IconMailUnreadOutlineRegular,
       IconStopFillRegular,
       IconTrashOutlineRegular,
       IconWorkspaceTreeOutlineRegular,
@@ -473,6 +476,7 @@ window.__ModuleLoader__.load({
         'view.label': '会话视图切换',
         'view.workspace': '工作区',
         'view.recent': '最近会话',
+        'view.toggleHint': '当前：{current} · 点击切换到{target}',
         'more.label': '更多操作',
         'more.view': '视图',
         'more.grouped': '按工作区分组',
@@ -819,6 +823,7 @@ window.__ModuleLoader__.load({
         'view.label': 'Session view switch',
         'view.workspace': 'Workspaces',
         'view.recent': 'Recent',
+        'view.toggleHint': 'Current: {current} · Click to switch to {target}',
         'more.label': 'More actions',
         'more.view': 'View',
         'more.grouped': 'Group by workspace',
@@ -3311,10 +3316,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function renderCountNumber(count, className, fullLabel, decorative = false) {
+    function renderCountNumber(count, className, fullLabel, decorative = false, key) {
       const exact = String(count)
       const compact = formatCompactCount(count)
       return h('span', {
+        key,
         className: className + ' dsh-sc-num' + (compact !== exact ? ' has-compact' : ''),
         title: decorative ? undefined : fullLabel,
         'aria-label': decorative ? undefined : fullLabel,
@@ -4015,7 +4021,11 @@ window.__ModuleLoader__.load({
         const exact = String(count)
         const compact = formatCompactCount(count)
         const zero = count === 0
-        const emphasis = count > 0 && (value === 'pending' || value === 'unread')
+        const emphasis = count > 0 && value !== 'all'
+        const filterIcon = value === 'running' ? IconPlayOutlineRegular
+          : value === 'pending' ? IconCheckCircleOutlineRegular
+            : value === 'unread' ? IconMailUnreadOutlineRegular
+              : null
         return {
           value,
           ariaLabel: config.showCounts ? `${labelText} ${count}` : labelText,
@@ -4023,10 +4033,12 @@ window.__ModuleLoader__.load({
             + (zero ? ' is-zero' : '')
             + (emphasis ? ' is-emphasized' : ''),
           label: h(Fragment, null,
-            h('span', { className: 'dsh-sc-tab-label' },
-              h('span', { className: 'dsh-sc-tab-label-full' }, labelText),
-              h('span', { className: 'dsh-sc-tab-label-short', 'aria-hidden': true }, t(`filter.short.${value}`)),
-            ),
+            filterIcon
+              ? h('span', { className: 'dsh-sc-filter-icon', 'aria-hidden': true }, h(filterIcon, { size: 14 }))
+              : h('span', { className: 'dsh-sc-tab-label' },
+                h('span', { className: 'dsh-sc-tab-label-full' }, labelText),
+                h('span', { className: 'dsh-sc-tab-label-short', 'aria-hidden': true }, t(`filter.short.${value}`)),
+              ),
             config.showCounts ? h('span', {
               className: 'dsh-sc-tab-count dsh-sc-num' + (zero ? ' is-zero' : '') + (emphasis ? ' is-emphasized' : '') + (compact !== exact ? ' has-compact' : ''),
               'aria-hidden': true,
@@ -4038,26 +4050,6 @@ window.__ModuleLoader__.load({
           ),
         }
       })
-      const viewOptions = [
-        {
-          value: 'grouped',
-          ariaLabel: t('view.workspace'),
-          title: t('view.workspace'),
-          label: h(Fragment, null,
-            h('span', { className: 'dsh-sc-tab-icon', 'aria-hidden': true }, h(IconWorkspaceTreeOutlineRegular, { size: 16 })),
-            h('span', { className: 'dsh-sc-tab-label' }, t('view.workspace')),
-          ),
-        },
-        {
-          value: 'flat',
-          ariaLabel: t('view.recent'),
-          title: t('view.recent'),
-          label: h(Fragment, null,
-            h('span', { className: 'dsh-sc-tab-icon', 'aria-hidden': true }, h(IconClockOutlineRegular, { size: 16 })),
-            h('span', { className: 'dsh-sc-tab-label' }, t('view.recent')),
-          ),
-        },
-      ]
       const folderMoveItems = [
         ...(folders.folders || []).map(folder => ({ id: `folder:${folder.id}`, label: folder.name })),
         { id: 'folder:none', label: t('folder.none') },
@@ -4313,12 +4305,14 @@ window.__ModuleLoader__.load({
                   title: actionLabel,
                   onClick: () => actions.toggleTimeGroup?.(group.key),
                 },
-                  renderChevron(collapsed, 12),
-                  h('span', { className: 'dsh-sc-time-title' }, title),
-                  collapsed ? renderCountNumber(group.rows.length, 'dsh-sc-time-count', `${title} ${group.rows.length}`) : null,
+                  h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
+                  collapsed ? renderCountNumber(group.rows.length, 'dsh-sc-time-count', `${title} ${group.rows.length}`, false, 'count') : null,
+                  h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
+                  renderChevron(collapsed, 12, 'time-chevron'),
                 )
                 : h('div', { className: 'dsh-sc-time-head is-static' },
-                  h('span', { className: 'dsh-sc-time-title' }, title),
+                  h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
+                  h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 ),
               h(CollapseWrap, { collapsed },
                 h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
@@ -4391,11 +4385,10 @@ window.__ModuleLoader__.load({
         const headerContent = [
           h('span', {
             key: 'leading',
-            className: 'dsh-sc-group-leading' + (collapseIndividualEnabled ? ' is-collapsible' : ''),
+            className: 'dsh-sc-group-leading',
             'aria-hidden': true,
           },
             h('span', { className: 'dsh-sc-group-folder' }, h(GroupFolderIcon, { size: 16 })),
-            collapseIndividualEnabled ? renderChevron(collapsed, 13, 'chevron') : null,
           ),
           h('span', { key: 'title', className: 'dsh-sc-group-title', title: group.title }, group.title),
           collapsed ? renderStatusHints(groupCounts, t, config.showCounts, 'hints') : null,
@@ -4535,12 +4528,14 @@ window.__ModuleLoader__.load({
                   title: actionLabel,
                   onClick: () => actions.toggleTimeGroup?.(key),
                 },
-                  renderChevron(collapsed, 12),
-                  h('span', { className: 'dsh-sc-time-title' }, title),
-                  collapsed ? renderCountNumber(count, 'dsh-sc-time-count', `${title} ${count}`) : null,
+                  h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
+                  collapsed ? renderCountNumber(count, 'dsh-sc-time-count', `${title} ${count}`, false, 'count') : null,
+                  h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
+                  renderChevron(collapsed, 12, 'time-chevron'),
                 )
                 : h('div', { className: 'dsh-sc-time-head is-static' },
-                  h('span', { className: 'dsh-sc-time-title' }, title),
+                  h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
+                  h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 ),
               h(CollapseWrap, { collapsed },
                 h('div', { className: 'dsh-sc-folder-time-list' }, entry.groups.map(group => renderGroupSection(group))),
@@ -4664,14 +4659,21 @@ window.__ModuleLoader__.load({
             title: t('workspace.newSession', { name: workspaceTitle(currentWorkspace, t) }),
             onClick: () => actions.startSession?.(currentWorkspace.workspaceId),
           }, h('span', { className: 'dsh-sc-plus', 'aria-hidden': true }, '+')) : null,
-          !topContentHidden && config.showViewSwitch && !singleWorkspace ? h(CompactTabs, {
-            id: 'dsh-sc-view-switch',
-            value: view.viewMode,
-            options: viewOptions,
-            onChange: actions.setViewMode,
-            label: t('view.label'),
-            className: 'dsh-sc-view-switch dsh-sc-topbar-view-switch',
-          }) : null,
+          !topContentHidden && config.showViewSwitch && !singleWorkspace ? (() => {
+            const toRecent = view.viewMode !== 'flat'
+            const currentLabel = t(toRecent ? 'view.workspace' : 'view.recent')
+            const targetLabel = t(toRecent ? 'view.recent' : 'view.workspace')
+            const viewToggleHint = t('view.toggleHint', { current: currentLabel, target: targetLabel })
+            return h('button', {
+              type: 'button',
+              className: 'dsh-sc-icon-btn dsh-sc-topbar-view-toggle' + (toRecent ? ' is-workspace-view' : ' is-recent-view'),
+              'data-dsh-sc-view-toggle': toRecent ? 'grouped' : 'flat',
+              'aria-label': viewToggleHint,
+              title: viewToggleHint,
+              onClick: () => actions.setViewMode(toRecent ? 'flat' : 'grouped'),
+            }, h('span', { className: 'dsh-sc-tab-icon', 'aria-hidden': true },
+              h(toRecent ? IconWorkspaceTreeOutlineRegular : IconClockOutlineRegular, { size: 16 })))
+          })() : null,
           config.locateCurrentSession !== false ? h('button', {
             type: 'button',
             className: 'dsh-sc-icon-btn dsh-sc-locate-btn',
@@ -6405,10 +6407,14 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
   outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px;
 }
 .dsh-sc-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.dsh-sc-view-switch {
-  display: inline-flex; flex: none; align-self: center; align-items: center; width: auto; box-sizing: border-box;
-  height: 28px; padding: 0; gap: 2px; margin-right: 2px; border-radius: 0; background: transparent; box-shadow: none;
+.dsh-sc-topbar-view-toggle {
+  align-self: center; box-sizing: border-box; width: 28px; height: 28px; margin-right: 2px;
+  background: transparent; color: var(--dsw-alias-state-business-primary);
 }
+.dsh-sc-topbar-view-toggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-business-primary);
+}
+.dsh-sc-topbar-view-toggle .dsh-sc-tab-icon { width: 16px; height: 16px; color: inherit; }
 .dsh-sc-tab {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   min-width: 0; height: 24px; padding: 0 8px; border: 0; border-radius: 6px;
@@ -6418,20 +6424,8 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 }
 .dsh-sc-tab:hover { color: var(--dsw-alias-label-primary); }
 .dsh-sc-tab:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
-.dsh-sc-view-switch .dsh-sc-tab {
-  position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center;
-  width: 28px; height: 28px; min-width: 28px; padding: 0; gap: 0; box-sizing: border-box;
-  border-radius: 6px; background: transparent; font-size: 0; font-weight: 400; color: var(--dsh-sc-secondary);
-}
-.dsh-sc-view-switch .dsh-sc-tab.is-active {
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent);
-  color: var(--dsw-alias-state-business-primary); font-weight: 400; box-shadow: none;
-}
-.dsh-sc-view-switch .dsh-sc-tab:not(.is-active):hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.dsh-sc-view-switch .dsh-sc-tab.is-active .dsh-sc-tab-icon { color: var(--dsw-alias-state-business-primary); }
-.dsh-sc-view-switch .dsh-sc-tab .dsh-sc-tab-label { display: none; }
-.dsh-sc-view-switch .dsh-sc-tab .dsh-sc-tab-icon { width: 16px; height: 16px; }
 .dsh-sc-tab-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
+.dsh-sc-filter-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
 .dsh-sc-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-filter-tabs { display: flex; width: 100%; align-items: stretch; gap: 2px; padding: 0; }
 .dsh-sc-filter-tabs .dsh-sc-tab {
@@ -6463,8 +6457,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 @container (max-width: 300px) {
   .dsh-sc-topbar { gap: 2px; padding: 0; }
   .dsh-sc-topbar-actions { gap: 2px; }
-  .dsh-sc-view-switch { gap: 1px; margin-right: 1px; }
-  .dsh-sc-view-switch .dsh-sc-tab { width: 26px; height: 26px; min-width: 26px; }
+  .dsh-sc-topbar-view-toggle { margin-right: 1px; }
   .dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 26px; height: 26px; }
   .dsh-sc-workspace-btn { height: 28px; padding: 0 5px 0 30px; }
   .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle,
@@ -6517,13 +6510,6 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 20px; color: var(--dsh-sc-secondary); }
 .dsh-sc-group-folder { display: inline-flex; align-items: center; justify-content: center; }
 .dsh-sc-group-folder > svg { display: block; flex: none; }
-.dsh-sc-group-leading .dsh-sc-chevron { display: none; align-items: center; justify-content: center; width: 13px; height: 13px; opacity: .72; color: var(--dsh-sc-secondary); }
-@media (hover: hover) {
-  .dsh-sc-group-head:hover .dsh-sc-group-leading.is-collapsible .dsh-sc-group-folder { display: none; }
-  .dsh-sc-group-head:hover .dsh-sc-group-leading.is-collapsible .dsh-sc-chevron { display: inline-flex; }
-}
-.dsh-sc-group-toggle:focus-visible .dsh-sc-group-leading.is-collapsible .dsh-sc-group-folder { display: none; }
-.dsh-sc-group-toggle:focus-visible .dsh-sc-group-leading.is-collapsible .dsh-sc-chevron { display: inline-flex; }
 .dsh-sc-count { flex: none; margin-left: 4px; text-align: right; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .dsh-sc-status-hints { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--dsh-sc-secondary); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; }
 .dsh-sc-status-hint { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
@@ -6554,6 +6540,8 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-time-groups { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 12px; }
 .dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 0; }
+.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 46px; }
+.dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 46px; }
 .dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; }
 .dsh-sc-workspace-children > .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 0; }
 .dsh-sc-workspace-group-body > .dsh-sc-rows + .dsh-sc-workspace-children { margin-top: 2px; }
@@ -6567,11 +6555,11 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
   color: var(--dsh-sc-time-heading); font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: 0;
   text-align: left; cursor: default;
 }
-.dsh-sc-time-head.has-toggle { padding-left: 16px; cursor: pointer; }
+.dsh-sc-time-head.has-toggle { padding-left: 34px; cursor: pointer; }
 .dsh-sc-time-head.is-static { cursor: default; }
-.dsh-sc-time-head.has-toggle .dsh-sc-chevron { flex: none; width: 12px; height: 12px; opacity: .6; }
+.dsh-sc-time-head.has-toggle .dsh-sc-chevron { flex: none; width: 12px; height: 12px; opacity: .68; }
 .dsh-sc-time-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-sc-time-head::after { content: ''; flex: 1 1 auto; height: 1px; min-width: 16px; margin-left: 3px; background: color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
+.dsh-sc-time-rule { flex: 1 1 auto; height: 1px; min-width: 16px; margin: 0 2px; background: color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
 .dsh-sc-time-count { flex: none; color: var(--dsh-sc-secondary); font-size: 12px; line-height: 17px; font-weight: 400; font-variant-numeric: tabular-nums; }
 button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary); }
 .dsh-sc-pinned-section { min-width: 0; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 56%, transparent); }
@@ -6912,8 +6900,6 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-compact .dsh-sc-scope-hints { gap: 6px; font-size: 11px; }
 .dsh-sc-compact .dsh-sc-topbar-actions { gap: 2px; }
 .dsh-sc-compact .dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 26px; height: 26px; }
-.dsh-sc-compact .dsh-sc-view-switch { height: 26px; }
-.dsh-sc-compact .dsh-sc-view-switch .dsh-sc-tab { width: 26px; height: 26px; min-width: 26px; font-size: 0; }
 .dsh-sc-compact .dsh-sc-filter-tabs .dsh-sc-tab { height: 28px; }
 .dsh-sc-compact .dsh-sc-filters { padding-bottom: 2px; margin-bottom: 1px; }
 .dsh-sc-compact .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 4px; }
@@ -6924,7 +6910,9 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-compact .dsh-sc-group-actions { height: 30px; }
 .dsh-sc-compact .dsh-sc-time-group, .dsh-sc-compact .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 10px; }
 .dsh-sc-compact .dsh-sc-show-more { min-height: 26px; margin: 2px 0 2px 32px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 44px; }
 .dsh-sc-compact .dsh-sc-row { min-height: 30px; padding: 0 8px 0 32px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 44px; }
 .dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
 .dsh-sc-compact .dsh-sc-row-title { font-size: 14px; line-height: 19px; }
 .dsh-sc-compact .dsh-sc-rename-input { height: 24px; font-size: 14px; line-height: 19px; }
