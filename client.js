@@ -3268,6 +3268,18 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function CalendarGlyph({ size = 14 } = {}) {
+      return h('svg', {
+        className: 'dsh-sc-calendar-icon',
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: 'false',
+      },
+        h('rect', { key: 'frame', x: 2.2, y: 3.3, width: 11.6, height: 10.2, rx: 2 }),
+        h('path', { key: 'binding', d: 'M5.1 1.8v3M10.9 1.8v3M2.2 6.5h11.6' }),
+      )
+    }
+
     function SearchGlyph({ size = 14 } = {}) {
       return h('svg', {
         className: 'dsh-sc-search-glyph',
@@ -4305,12 +4317,14 @@ window.__ModuleLoader__.load({
                   title: actionLabel,
                   onClick: () => actions.toggleTimeGroup?.(group.key),
                 },
+                  h('span', { key: 'calendar', className: 'dsh-sc-time-calendar', 'aria-hidden': true }, h(CalendarGlyph, { size: 14 })),
                   h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
                   collapsed ? renderCountNumber(group.rows.length, 'dsh-sc-time-count', `${title} ${group.rows.length}`, false, 'count') : null,
                   h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                   renderChevron(collapsed, 12, 'time-chevron'),
                 )
                 : h('div', { className: 'dsh-sc-time-head is-static' },
+                  h('span', { key: 'calendar', className: 'dsh-sc-time-calendar', 'aria-hidden': true }, h(CalendarGlyph, { size: 14 })),
                   h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
                   h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 ),
@@ -4531,12 +4545,14 @@ window.__ModuleLoader__.load({
                   title: actionLabel,
                   onClick: () => actions.toggleTimeGroup?.(key),
                 },
+                  h('span', { key: 'calendar', className: 'dsh-sc-time-calendar', 'aria-hidden': true }, h(CalendarGlyph, { size: 14 })),
                   h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
                   collapsed ? renderCountNumber(count, 'dsh-sc-time-count', `${title} ${count}`, false, 'count') : null,
                   h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                   renderChevron(collapsed, 12, 'time-chevron'),
                 )
                 : h('div', { className: 'dsh-sc-time-head is-static' },
+                  h('span', { key: 'calendar', className: 'dsh-sc-time-calendar', 'aria-hidden': true }, h(CalendarGlyph, { size: 14 })),
                   h('span', { key: 'title', className: 'dsh-sc-time-title' }, title),
                   h('span', { key: 'rule', className: 'dsh-sc-time-rule', 'aria-hidden': true }),
                 ),
@@ -6506,7 +6522,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 }
 .dsh-sc-section-head.is-static, .dsh-sc-group-toggle.is-static { cursor: default; }
 .dsh-sc-section-head { flex: 1 1 auto; text-align: left; padding: 0 12px; }
-.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 8px; text-align: left; border-radius: 6px; }
+.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 8px 0 14px; text-align: left; border-radius: 6px; }
 .dsh-sc-section-title, .dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 15px; font-weight: 500; gap: 0; }
 .dsh-sc-group-head .dsh-sc-group-title { color: var(--dsw-alias-label-primary); }
@@ -6550,14 +6566,14 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 12px; }
 .dsh-sc-workspace-group-body { position: relative; display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 0; }
 .dsh-sc-workspace-group-body::before {
-  content: ''; position: absolute; left: 34px; top: 2px; bottom: 4px; width: 1px; z-index: 0; pointer-events: none;
+  content: ''; position: absolute; left: 40px; top: 2px; bottom: 4px; width: 1px; z-index: 0; pointer-events: none;
   background: color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent);
 }
 .dsh-sc-workspace-group-body:empty::before { display: none; }
 .dsh-sc-collapse.is-collapsed .dsh-sc-workspace-group-body::before { display: none; }
 .dsh-sc-workspace-group-body > * { position: relative; z-index: 1; }
-.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 58px; }
-.dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 58px; }
+.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 64px; }
+.dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 64px; }
 .dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; }
 .dsh-sc-workspace-children > .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 0; }
 .dsh-sc-workspace-group-body > .dsh-sc-rows + .dsh-sc-workspace-children { margin-top: 2px; }
@@ -6566,13 +6582,15 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-time-groups.is-nested { gap: 0; margin-top: 0; }
 .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 12px; }
 .dsh-sc-time-head {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 4px; padding: 0 6px 0 34px;
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 4px; padding: 0 6px 0 0;
   border: 0; border-radius: 0; background: transparent;
   color: var(--dsh-sc-time-heading); font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: 0;
   text-align: left; cursor: default;
 }
-.dsh-sc-time-head.has-toggle { padding-left: 34px; cursor: pointer; }
+.dsh-sc-time-head.has-toggle { padding-left: 0; cursor: pointer; }
 .dsh-sc-time-head.is-static { cursor: default; }
+.dsh-sc-time-calendar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--dsh-sc-secondary); }
+.dsh-sc-calendar-icon { display: block; flex: none; }
 .dsh-sc-time-head.has-toggle .dsh-sc-chevron { flex: none; width: 12px; height: 12px; opacity: .68; }
 .dsh-sc-time-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-time-rule { flex: 1 1 auto; height: 1px; min-width: 16px; margin: 0 2px; background: color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
@@ -6926,9 +6944,9 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-compact .dsh-sc-group-actions { height: 30px; }
 .dsh-sc-compact .dsh-sc-time-group, .dsh-sc-compact .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 10px; }
 .dsh-sc-compact .dsh-sc-show-more { min-height: 26px; margin: 2px 0 2px 32px; }
-.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 56px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 62px; }
 .dsh-sc-compact .dsh-sc-row { min-height: 30px; padding: 0 8px 0 32px; }
-.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 56px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 62px; }
 .dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
 .dsh-sc-compact .dsh-sc-row-title { font-size: 14px; line-height: 19px; }
 .dsh-sc-compact .dsh-sc-rename-input { height: 24px; font-size: 14px; line-height: 19px; }
