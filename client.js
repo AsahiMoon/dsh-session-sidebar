@@ -1188,7 +1188,12 @@ window.__ModuleLoader__.load({
     }
 
     function sessionTimeGroupingForView(view, config) {
-      return timeGroupingForView(view, config)
+      if (!view || !config) return false
+      const mode = resolvedTimeGroupsMode(config)
+      if (mode === 'off') return false
+      if (view.viewMode === 'flat') return mode === 'recent' || mode === 'recent-single' || mode === 'all'
+      if (view.viewMode === 'grouped' && view.workspaceId) return mode === 'recent-single' || mode === 'single' || mode === 'all'
+      return false
     }
 
     function localTimeGroupBounds(now) {
@@ -1446,6 +1451,10 @@ window.__ModuleLoader__.load({
       }
       if (group.rows.length > 0) return group.rows.reduce((maximum, row) => Math.max(maximum, row.updatedAt || 0), 0)
       return 0
+    }
+
+    function timeGroupForGroup(group, sortBy, now) {
+      return timeGroupForTimestamp(groupSortValue(group, sortBy), now)
     }
 
     function compareGroupOrder(left, right, sortBy) {
@@ -3411,6 +3420,7 @@ window.__ModuleLoader__.load({
         view.pinnedOrder,
       )
       const timeGroupingEnabled = timeGroupingForView(view, config)
+      const folderTimeGroupingEnabled = view.viewMode === 'grouped' && !view.workspaceId && timeGroupingEnabled
       const timeGroupsCollapsibleEnabled = config.timeGroupsCollapsible === true
       const ordinaryListedRows = listedRows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
       const pinNavFor = (row) => {
@@ -3716,6 +3726,125 @@ window.__ModuleLoader__.load({
           }),
         ) : null
       }
+      const renderGroupSection = group => {
+        const collapsed = collapseIndividualEnabled && Boolean(view.collapsed?.[group.key])
+        const groupCounts = collapsed ? countRowStates(group.rows) : null
+        const canCreateSession = group.type === 'workspace'
+          && (typeof sessionCreateAllowed !== 'function' || sessionCreateAllowed(group.workspaceId))
+        const headerContent = [
+          collapseIndividualEnabled
+            ? renderChevron(collapsed, 12, 'chevron')
+            : h('span', { key: 'chevron', className: 'dsh-sc-chevron-slot', 'aria-hidden': true }),
+          h('span', { key: 'icon', className: 'dsh-sc-group-icon', 'aria-hidden': true },
+            h(group.type === 'folder' ? IconFolderCloseRegular : group.type === 'workspace' ? IconFolderOpenRegular : IconFolderCloseRegular, { size: 14 })),
+          h('span', { key: 'title', className: 'dsh-sc-group-title', title: group.title }, group.title),
+          collapsed ? renderStatusHints(groupCounts, t, config.showCounts, 'hints') : null,
+          renderCountNumber(group.count, 'dsh-sc-count', `${group.title} ${group.count}`),
+        ]
+        return h('section', { key: group.key, className: 'dsh-sc-section dsh-sc-group-section' },
+          h('div', {
+            className: 'dsh-sc-group-head' + (pinnedDrop && pinnedDrop.type === 'group' && pinnedDrop.key === group.key ? ' is-drop-target' : ''),
+            ...groupDropProps(group),
+            ...workspaceTriggerProps(group),
+          },
+            collapseIndividualEnabled ? h('button', {
+              type: 'button',
+              className: 'dsh-sc-group-toggle',
+              'aria-expanded': !collapsed,
+              onClick: () => actions.toggleGroup(group.key),
+            }, headerContent) : h('div', { className: 'dsh-sc-group-toggle is-static' }, headerContent),
+            h('div', { className: 'dsh-sc-group-actions' },
+              canCreateSession ? h('button', {
+                type: 'button',
+                className: 'dsh-sc-icon-btn dsh-sc-group-action dsh-sc-group-new',
+                'aria-label': t('workspace.newSession', { name: group.title }),
+                title: t('workspace.newSession', { name: group.title }),
+                onClick: (event) => { event.stopPropagation(); actions.startSession?.(group.workspaceId) },
+              }, h('span', { className: 'dsh-sc-plus', 'aria-hidden': true }, '+')) : null,
+              group.type === 'workspace' && config.pinWorkspaces ? h('button', {
+                type: 'button',
+                className: 'dsh-sc-icon-btn dsh-sc-group-action dsh-sc-group-pin' + (group.pinned ? ' is-pinned' : ''),
+                'aria-label': t(group.pinned ? 'workspace.unpin' : 'workspace.pin'),
+                'aria-pressed': group.pinned ? 'true' : 'false',
+                title: t(group.pinned ? 'workspace.unpin' : 'workspace.pin'),
+                onClick: () => actions.toggleWorkspacePin(group.workspaceId),
+              }, h(group.pinned ? IconPinFillRegular : IconPinOutlineRegular, { size: 12 })) : null,
+              group.type === 'folder' ? h('button', {
+                type: 'button',
+                className: 'dsh-sc-icon-btn dsh-sc-group-action dsh-sc-group-delete',
+                'aria-label': t('folder.delete'),
+                title: t('folder.delete'),
+                onClick: () => actions.deleteFolder(group.folderId),
+              }, h(IconTrashOutlineRegular, { size: 12 })) : null,
+            ),
+          ),
+          h(CollapseWrap, { collapsed },
+            h('div', { className: 'dsh-sc-workspace-group-body', 'data-dsh-sc-workspace-group-body': '' },
+              h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
+                row.pinnedSession === true && pinScopeOf(row) === 'workspace'
+                  ? renderPinnedRow(row, 'workspace', group.type !== 'workspace')
+                  : renderRow(
+                    row,
+                    folderTimeGroupingEnabled ? false : group.type !== 'workspace',
+                    row.pinnedSession === true && pinScopeOf(row) === 'global',
+                    folderTimeGroupingEnabled,
+                  )
+              ))),
+            ),
+          ),
+        )
+      }
+      const renderFolderTimeGroups = () => {
+        const pinnedGroups = groups.filter(group => group.pinned === true)
+        const buckets = TIME_GROUP_BUCKETS.map(bucket => ({
+          bucket,
+          groups: groups.filter(group => group.pinned !== true && timeGroupForGroup(group, activeSortBy, now) === bucket),
+        })).filter(entry => entry.groups.length > 0 && isTimeDimensionEnabled(entry.bucket, config))
+        if (pinnedGroups.length === 0 && buckets.length === 0) return null
+        return [
+          ...pinnedGroups.map(group => renderGroupSection(group)),
+          buckets.length > 0 ? h('div', {
+            key: 'folder-time-groups',
+            className: 'dsh-sc-time-groups dsh-sc-folder-time-groups',
+            'data-dsh-sc-folder-time-groups': '',
+          }, buckets.map(entry => {
+            const key = timeGroupCollapseKey(entry.bucket)
+            const title = t(TIME_GROUP_TITLE_KEYS[entry.bucket])
+            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[key])
+            const count = entry.groups.reduce((sum, group) => sum + group.rows.length, 0)
+            const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
+            return h('section', {
+              key: `folder-${entry.bucket}`,
+              className: 'dsh-sc-time-group dsh-sc-folder-time-group',
+              'data-dsh-sc-time-group': entry.bucket,
+              'data-dsh-sc-folder-time-group': '',
+              'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
+            },
+              timeGroupsCollapsibleEnabled
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-sc-time-head has-toggle',
+                  'aria-expanded': !collapsed,
+                  'aria-label': actionLabel,
+                  title: actionLabel,
+                  onClick: () => actions.toggleTimeGroup?.(key),
+                },
+                  renderChevron(collapsed, 12),
+                  h('span', { className: 'dsh-sc-time-title' }, title),
+                  collapsed ? renderCountNumber(count, 'dsh-sc-time-count', `${title} ${count}`) : null,
+                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
+                )
+                : h('div', { className: 'dsh-sc-time-head is-static' },
+                  h('span', { className: 'dsh-sc-time-title' }, title),
+                  h('span', { className: 'dsh-sc-time-rule', 'aria-hidden': true }),
+                ),
+              h(CollapseWrap, { collapsed },
+                h('div', { className: 'dsh-sc-folder-time-list' }, entry.groups.map(group => renderGroupSection(group))),
+              ),
+            )
+          })) : null,
+        ]
+      }
       return h('div', {
         ref: scrollRef,
         onScroll,
@@ -3939,88 +4068,11 @@ window.__ModuleLoader__.load({
             )
             : h(CollapseWrap, { collapsed: workspacesCollapsed },
             view.viewMode === 'grouped'
-              ? groups.map(group => {
-                const collapsed = collapseIndividualEnabled && Boolean(view.collapsed?.[group.key])
-                const groupCounts = collapsed ? countRowStates(group.rows) : null
-                const canCreateSession = group.type === 'workspace'
-                  && (typeof sessionCreateAllowed !== 'function' || sessionCreateAllowed(group.workspaceId))
-                const headerContent = [
-                  collapseIndividualEnabled
-                    ? renderChevron(collapsed, 12, 'chevron')
-                    : h('span', { key: 'chevron', className: 'dsh-sc-chevron-slot', 'aria-hidden': true }),
-                  h('span', { key: 'icon', className: 'dsh-sc-group-icon', 'aria-hidden': true },
-                    h(group.type === 'folder' ? IconFolderCloseRegular : group.type === 'workspace' ? IconFolderOpenRegular : IconFolderCloseRegular, { size: 14 })),
-                  h('span', { key: 'title', className: 'dsh-sc-group-title', title: group.title }, group.title),
-                  collapsed ? renderStatusHints(groupCounts, t, config.showCounts, 'hints') : null,
-                  renderCountNumber(group.count, 'dsh-sc-count', `${group.title} ${group.count}`),
-                ]
-                return h('section', { key: group.key, className: 'dsh-sc-section dsh-sc-group-section' },
-                  h('div', {
-                    className: 'dsh-sc-group-head' + (pinnedDrop && pinnedDrop.type === 'group' && pinnedDrop.key === group.key ? ' is-drop-target' : ''),
-                    ...groupDropProps(group),
-                    ...workspaceTriggerProps(group),
-                  },
-                    collapseIndividualEnabled ? h('button', {
-                      type: 'button',
-                      className: 'dsh-sc-group-toggle',
-                      'aria-expanded': !collapsed,
-                      onClick: () => actions.toggleGroup(group.key),
-                    }, headerContent) : h('div', { className: 'dsh-sc-group-toggle is-static' }, headerContent),
-                    h('div', { className: 'dsh-sc-group-actions' },
-                      canCreateSession ? h('button', {
-                        type: 'button',
-                        className: 'dsh-sc-icon-btn dsh-sc-group-action dsh-sc-group-new',
-                        'aria-label': t('workspace.newSession', { name: group.title }),
-                        title: t('workspace.newSession', { name: group.title }),
-                        onClick: (event) => { event.stopPropagation(); actions.startSession?.(group.workspaceId) },
-                      }, h('span', { className: 'dsh-sc-plus', 'aria-hidden': true }, '+')) : null,
-                      group.type === 'workspace' && config.pinWorkspaces ? h('button', {
-                        type: 'button',
-                        className: 'dsh-sc-icon-btn dsh-sc-group-action dsh-sc-group-pin' + (group.pinned ? ' is-pinned' : ''),
-                        'aria-label': t(group.pinned ? 'workspace.unpin' : 'workspace.pin'),
-                        'aria-pressed': group.pinned ? 'true' : 'false',
-                        title: t(group.pinned ? 'workspace.unpin' : 'workspace.pin'),
-                        onClick: () => actions.toggleWorkspacePin(group.workspaceId),
-                      }, h(group.pinned ? IconPinFillRegular : IconPinOutlineRegular, { size: 12 })) : null,
-                      group.type === 'folder' ? h('button', {
-                        type: 'button',
-                        className: 'dsh-sc-icon-btn dsh-sc-group-action dsh-sc-group-delete',
-                        'aria-label': t('folder.delete'),
-                        title: t('folder.delete'),
-                        onClick: () => actions.deleteFolder(group.folderId),
-                      }, h(IconTrashOutlineRegular, { size: 12 })) : null,
-                    ),
-                  ),
-                  h(CollapseWrap, { collapsed },
-                    timeGroupingEnabled
-                      ? h('div', { className: 'dsh-sc-workspace-group-body', 'data-dsh-sc-workspace-time-groups': '' },
-                        (() => {
-                          const pinnedInGroup = group.rows.filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace')
-                          const ordinaryInGroup = group.rows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
-                          return [
-                            pinnedInGroup.length > 0
-                              ? h('div', {
-                                key: 'pinned',
-                                className: 'dsh-sc-rows dsh-sc-time-pinned-rows',
-                                'data-dsh-sc-time-pinned': 'workspace',
-                              }, pinnedInGroup.map(row => renderPinnedRow(row, 'workspace', group.type !== 'workspace')))
-                              : null,
-                            h(Fragment, { key: 'time-groups' },
-                              renderTimeGroupsFor(ordinaryInGroup, false, true),
-                            ),
-                          ]
-                        })(),
-                      )
-                      : h('div', { className: 'dsh-sc-workspace-group-body' },
-                        h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
-                          row.pinnedSession === true && pinScopeOf(row) === 'workspace'
-                            ? renderPinnedRow(row, 'workspace', group.type !== 'workspace')
-                            : renderRow(row, group.type !== 'workspace', row.pinnedSession === true && pinScopeOf(row) === 'global')
-                        ))),
-                      ),
-                  ),
-                )
-              })
+              ? folderTimeGroupingEnabled
+                ? (renderFolderTimeGroups() || h('div', { className: 'dsh-sc-empty', role: 'status' },
+                  h('span', { className: 'dsh-sc-empty-text' }, t('empty.noMatch')),
+                ))
+                : groups.map(group => renderGroupSection(group))
               : timeGroupingEnabled
                 ? h('div', { className: 'dsh-sc-recent-time-list', 'data-dsh-sc-recent-time-list': '' },
                   renderWorkspacePinnedTop(true),
@@ -4993,6 +5045,8 @@ window.__ModuleLoader__.load({
           showToast(t(key))
           return false
         }
+        let targetFolderBucket = null
+        let targetGroupPinned = false
         if (!globalPin) {
           const singleId = singleWorkspaceIdFor(current)
           let targetView = current
@@ -5009,7 +5063,31 @@ window.__ModuleLoader__.load({
               targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
             }
           }
-          if (!targetIsWorkspacePin
+          const folderLevelTime = timeGroupingForView(targetView, config)
+            && targetView.viewMode === 'grouped' && !targetView.workspaceId
+          if (folderLevelTime) {
+            const baseSelected = selectRows(allRows, {
+              viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
+            }, config, current.pinnedOrder)
+            const basePinView = buildPinView(allRows, baseSelected, {
+              ...current, viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
+            }, config)
+            const fullGroups = groupRows(basePinView.listRows, workspaces, {
+              sortBy: targetSort,
+              pinnedWorkspaces: current.pinnedWorkspaces,
+            }, config, folders, t)
+            const fullTargetGroup = fullGroups.find(group => group.key === rowGroupKey(targetRow))
+            if (fullTargetGroup) {
+              targetGroupPinned = fullTargetGroup.pinned === true
+              if (!targetGroupPinned) {
+                targetFolderBucket = timeGroupForGroup(fullTargetGroup, targetSort, now)
+                if (!isTimeDimensionEnabled(targetFolderBucket, config)) {
+                  return blocked('toast.locateBlockedTimeDimension')
+                }
+              }
+            }
+          }
+          else if (!targetIsWorkspacePin
             && sessionTimeGroupingForView(targetView, config)
             && !rowTimeDimensionEnabled(targetRow, targetSort, now, config)) {
             return blocked('toast.locateBlockedTimeDimension')
@@ -5056,9 +5134,14 @@ window.__ModuleLoader__.load({
                   collapsedKeys.push(targetGroupKey)
                   delay = Math.max(delay, collapseDelay)
                 }
-                if (sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
+                if (config.timeGroupsCollapsible === true) {
                   const targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
-                  timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
+                  if (restore === 'grouped' && targetFolderBucket && !targetGroupPinned) {
+                    timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
+                  }
+                  else if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
+                    timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
+                  }
                 }
               }
             }
@@ -5085,8 +5168,13 @@ window.__ModuleLoader__.load({
               collapsedKeys.push(targetGroupKey)
               delay = Math.max(delay, collapseDelay)
             }
-            if (sessionTimeGroupingForView(current, config) && config.timeGroupsCollapsible === true && !targetIsWorkspacePin) {
-              timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
+            if (config.timeGroupsCollapsible === true) {
+              if (current.viewMode === 'grouped' && targetFolderBucket && !targetGroupPinned) {
+                timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
+              }
+              else if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
+                timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
+              }
             }
           }
         }
@@ -5494,7 +5582,8 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 12px; }
-.dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 12px; }
+.dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 20px; }
+.dsh-sc-folder-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups.is-nested { gap: 0; margin-top: 0; }
 .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 12px; }
 .dsh-sc-time-head {
@@ -6245,6 +6334,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         timeGroupCollapseKey,
         timeGroupingForView,
         sessionTimeGroupingForView,
+        timeGroupForGroup,
         localTimeGroupBounds,
         timeGroupForTimestamp,
         buildTimeGroups,

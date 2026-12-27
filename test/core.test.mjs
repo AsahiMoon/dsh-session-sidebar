@@ -853,7 +853,7 @@ test('time grouping mode covers off, recent, recent-single, single, and all view
   assert.equal(defaults.timeGroupsCollapsible, true)
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, defaults), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, defaults), true)
-  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, defaults), true, 'new default groups within every workspace')
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, defaults), true, 'new default groups top-level folders by time')
   const recentSingle = core.normalizeConfig({ timeGroupsMode: 'recent-single' }, { timeGroupsMode: 'recent-single' })
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, recentSingle), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, recentSingle), true)
@@ -861,10 +861,16 @@ test('time grouping mode covers off, recent, recent-single, single, and all view
   const all = core.normalizeConfig({ timeGroupsMode: 'all' }, { timeGroupsMode: 'all' })
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
-  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views applies time at the top-level folder layer')
-  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'each workspace group receives independent session time buckets')
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views groups top-level folders by time')
+  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), false, 'sessions inside folders are never time-partitioned')
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
+  const now = new Date(2026, 5, 17, 12).getTime()
+  const group = { type: 'folder', title: 'One', rows: [
+    { updatedAt: new Date(2026, 5, 17, 9).getTime() },
+    { updatedAt: new Date(2026, 4, 20, 9).getTime() },
+  ] }
+  assert.equal(core.timeGroupForGroup(group, 'updated', now), 'today', 'a folder is bucketed by its existing group sort value (latest activity), not by each child session')
   const recent = core.normalizeConfig({ timeGroupsMode: 'recent' }, { timeGroupsMode: 'recent' })
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, recent), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, recent), false)
