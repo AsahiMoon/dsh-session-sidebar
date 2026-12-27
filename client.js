@@ -63,9 +63,9 @@ window.__ModuleLoader__.load({
       timeGroupsSingle: true,
       timeGroupsCollapsible: true,
       timeGroupToday: true,
-      timeGroupYesterday: true,
+      timeGroupYesterday: false,
       timeGroupWeek: true,
-      timeGroupMonth: true,
+      timeGroupMonth: false,
       timeGroupEarlier: true,
       sessionTimeDisplay: 'smart',
       timeGroupsHideRowTime: true,
@@ -359,7 +359,7 @@ window.__ModuleLoader__.load({
         'setting.timeGroupsModeAll': '所有视图',
         'setting.timeGroupsModeLegacySingle': '仅单独工作区（旧版）',
         'setting.timeGroupDimensions': '时间维度',
-        'setting.timeGroupDimensionsDesc': '选择参与时间分组的区间；关闭的区间不会显示其中的普通会话，置顶会话不受影响。至少保留一个维度。',
+        'setting.timeGroupDimensionsDesc': '默认按 今天 / 本周 / 更早 三段分组。启用 昨天 / 本月 可拆出独立区间；关闭 昨天 时并入本周，关闭 本月 时并入更早。关闭 今天 / 本周 / 更早 会隐藏该区间，置顶会话不受影响；至少保留一个维度。',
         'setting.timeGroupDimensionsKeepOne': '至少保留一个时间维度',
         'setting.sessionTimeDisplay': '会话时间',
         'setting.sessionTimeDisplayDesc': '智能模式在时间分组内隐藏重复时间并保留悬停提示；其他模式可独立于时间分组设置。',
@@ -370,7 +370,7 @@ window.__ModuleLoader__.load({
         'setting.sessionTimeNever': '始终隐藏',
         'setting.sessionTimeHover': '悬停显示',
         'setting.timeGroupsRecent': '最近会话视图启用时间分组',
-        'setting.timeGroupsRecentDesc': '按当前排序时间将最近会话分为今天、昨天、本周、本月和更早。',
+        'setting.timeGroupsRecentDesc': '按当前排序时间将最近会话分为今天、本周、更早；可在时间维度中启用昨天或本月拆出更多标题。',
         'setting.timeGroupsSingle': '单独工作区启用时间分组',
         'setting.timeGroupsSingleDesc': '在单独工作区列表中按当前排序时间分组显示普通会话。',
         'setting.timeGroupsCollapsible': '允许折叠时间分组',
@@ -705,7 +705,7 @@ window.__ModuleLoader__.load({
         'setting.timeGroupsModeAll': 'All views',
         'setting.timeGroupsModeLegacySingle': 'Single workspace only (legacy)',
         'setting.timeGroupDimensions': 'Time dimensions',
-        'setting.timeGroupDimensionsDesc': 'Choose which buckets participate in time grouping. Ordinary sessions in disabled buckets are hidden; pinned sessions are unaffected. Keep at least one bucket.',
+        'setting.timeGroupDimensionsDesc': 'Defaults to Today / This week / Earlier. Enable Yesterday or This month to split out separate headings; with them off, yesterday folds into This week and this month folds into Earlier. Turning off Today, This week, or Earlier hides that range; pinned sessions are unaffected. Keep at least one bucket.',
         'setting.timeGroupDimensionsKeepOne': 'Keep at least one time dimension',
         'setting.sessionTimeDisplay': 'Session time',
         'setting.sessionTimeDisplayDesc': 'Smart hides repeated time inside time groups and keeps a hover hint; other modes are independent of time grouping.',
@@ -716,7 +716,7 @@ window.__ModuleLoader__.load({
         'setting.sessionTimeNever': 'Always hide',
         'setting.sessionTimeHover': 'Show on hover',
         'setting.timeGroupsRecent': 'Group Recent view by time',
-        'setting.timeGroupsRecentDesc': 'Group recent sessions into Today, Yesterday, This week, This month, and Earlier using the active sort time.',
+        'setting.timeGroupsRecentDesc': 'Group recent sessions into Today, This week, and Earlier using the active sort time; enable Yesterday or This month under Time dimensions to split out more headings.',
         'setting.timeGroupsSingle': 'Group single-workspace list by time',
         'setting.timeGroupsSingleDesc': 'Group ordinary sessions in single-workspace mode using the active sort time.',
         'setting.timeGroupsCollapsible': 'Allow collapsing time groups',
@@ -1326,7 +1326,15 @@ window.__ModuleLoader__.load({
       return 'earlier'
     }
 
-    function buildTimeGroups(rows, sortBy, now) {
+    function effectiveTimeGroupForTimestamp(timestamp, now, bounds, config) {
+      const bucket = timeGroupForTimestamp(timestamp, now, bounds)
+      const settings = config || DEFAULTS
+      if (bucket === 'yesterday' && settings.timeGroupYesterday === false) return 'week'
+      if (bucket === 'month' && settings.timeGroupMonth === false) return 'earlier'
+      return bucket
+    }
+
+    function buildTimeGroups(rows, sortBy, now, config) {
       const bounds = localTimeGroupBounds(now)
       const buckets = new Map()
       const seen = new Set()
@@ -1336,7 +1344,7 @@ window.__ModuleLoader__.load({
           if (seen.has(id)) continue
           seen.add(id)
         }
-        const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now, bounds)
+        const bucket = effectiveTimeGroupForTimestamp(rowSortTime(row, sortBy), now, bounds, config)
         const bucketRows = buckets.get(bucket)
         if (bucketRows) bucketRows.push(row)
         else buckets.set(bucket, [row])
@@ -1357,7 +1365,7 @@ window.__ModuleLoader__.load({
     }
 
     function rowTimeDimensionEnabled(row, sortBy, now, config, bounds) {
-      const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now, bounds)
+      const bucket = effectiveTimeGroupForTimestamp(rowSortTime(row, sortBy), now, bounds, config)
       return isTimeDimensionEnabled(bucket, config)
     }
 
@@ -1609,8 +1617,8 @@ window.__ModuleLoader__.load({
       return 0
     }
 
-    function timeGroupForGroup(group, sortBy, now, bounds) {
-      return timeGroupForTimestamp(groupSortValue(group, sortBy), now, bounds)
+    function timeGroupForGroup(group, sortBy, now, bounds, config) {
+      return effectiveTimeGroupForTimestamp(groupSortValue(group, sortBy), now, bounds, config)
     }
 
     function compareGroupOrder(left, right, sortBy) {
@@ -4270,7 +4278,7 @@ window.__ModuleLoader__.load({
         }, workspacePinnedRows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
         : null
       const renderTimeGroupsFor = (rows, showWorkspace, nested = false) => {
-        const timeGroupList = buildTimeGroups(rows || [], activeSortBy, now)
+    const timeGroupList = buildTimeGroups(rows || [], activeSortBy, now, config)
         return timeGroupList.length > 0
           ? h('div', {
             className: 'dsh-sc-time-groups' + (nested ? ' is-nested' : ''),
@@ -4467,7 +4475,7 @@ window.__ModuleLoader__.load({
             pinnedGroups.push(group)
             continue
           }
-          const bucket = timeGroupForGroup(group, activeSortBy, now, bounds)
+        const bucket = timeGroupForGroup(group, activeSortBy, now, bounds, config)
           if (!isTimeDimensionEnabled(bucket, config)) continue
           const list = bucketMap.get(bucket)
           if (list) list.push(group)
@@ -5933,7 +5941,7 @@ window.__ModuleLoader__.load({
               const rootGroup = lineage[0]
               targetGroupPinned = rootGroup.pinned === true
               if (folderLevelTime && !targetGroupPinned) {
-                targetFolderBucket = timeGroupForGroup(rootGroup, targetSort, now)
+              targetFolderBucket = timeGroupForGroup(rootGroup, targetSort, now, undefined, config)
                 if (!isTimeDimensionEnabled(targetFolderBucket, config)) {
                   return blocked('toast.locateBlockedTimeDimension')
                 }
@@ -7332,6 +7340,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         timeGroupForGroup,
         localTimeGroupBounds,
         timeGroupForTimestamp,
+        effectiveTimeGroupForTimestamp,
         buildTimeGroups,
         isTimeDimensionEnabled,
         rowTimeDimensionEnabled,

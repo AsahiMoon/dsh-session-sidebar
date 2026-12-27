@@ -107,8 +107,11 @@ for (const key of ['timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTim
 }
 assert.equal(core.DEFAULTS.timeGroupsMode, 'all')
   assert.equal(core.DEFAULTS.timeGroupsCollapsible, true, 'time-group labels are collapsible by default')
-  for (const dimension of ['timeGroupToday', 'timeGroupYesterday', 'timeGroupWeek', 'timeGroupMonth', 'timeGroupEarlier']) {
+  for (const dimension of ['timeGroupToday', 'timeGroupWeek', 'timeGroupEarlier']) {
     assert.equal(core.DEFAULTS[dimension], true, `${dimension} defaults on`)
+  }
+  for (const dimension of ['timeGroupYesterday', 'timeGroupMonth']) {
+    assert.equal(core.DEFAULTS[dimension], false, `${dimension} folds into the coarser default bucket unless explicitly enabled`)
   }
   assert.equal(core.DEFAULTS.sessionTimeDisplay, 'smart')
   for (const key of ['sessionSearch', 'stableOrder', 'rememberScroll']) {
@@ -840,7 +843,7 @@ test('unique session IDs drive counts and partitioned rows when display rows rep
   assert.equal(groups[0].count, 2)
   assert.deepEqual(groups[0].rows.map(row => row.id), ['a', 'b'])
   const buckets = core.buildTimeGroups(rows, 'updated', now)
-  assert.deepEqual(buckets.map(group => [group.bucket, group.rows.map(row => row.id)]), [['today', ['a']], ['yesterday', ['b']]])
+  assert.deepEqual(buckets.map(group => [group.bucket, group.rows.map(row => row.id)]), [['today', ['a']], ['week', ['b']]])
 })
 
 test('global-scoped pins stay independent of workspace, filter, and ordinary sort', () => {
@@ -987,12 +990,25 @@ test('time group boundaries use local calendar days, Monday week starts, and exc
   assert.equal(core.timeGroupForTimestamp(local(2026, 3, 31, 12), aprilNow), 'yesterday')
   assert.equal(core.timeGroupForTimestamp(local(2026, 3, 30, 12), aprilNow), 'week', 'a Monday in the previous month belongs to this week')
   assert.equal(core.timeGroupForTimestamp(local(2026, 3, 29, 12), aprilNow), 'earlier', 'before this week and this month is earlier')
+  const defaults = core.normalizeConfig({})
+  assert.equal(core.effectiveTimeGroupForTimestamp(local(2026, 6, 16, 12), now, undefined, defaults), 'week', 'default hides Yesterday and folds it into This week')
+  assert.equal(core.effectiveTimeGroupForTimestamp(local(2026, 6, 10, 12), now, undefined, defaults), 'earlier', 'default hides This month and folds it into Earlier')
+  const splitMonths = core.normalizeConfig({ timeGroupYesterday: true, timeGroupMonth: true })
+  assert.equal(core.effectiveTimeGroupForTimestamp(local(2026, 6, 16, 12), now, undefined, splitMonths), 'yesterday')
+  assert.equal(core.effectiveTimeGroupForTimestamp(local(2026, 6, 10, 12), now, undefined, splitMonths), 'month')
   const partial = core.buildTimeGroups([
     { id: 'a', createdAt: local(2026, 6, 17, 9), updatedAt: now, visitedAt: now },
     { id: 'b', createdAt: local(2026, 6, 1, 9), updatedAt: now, visitedAt: now },
   ], 'created', now)
-  assert.deepEqual(partial.map(group => group.bucket), ['today', 'month'], 'empty groups are omitted')
-  assert.deepEqual(partial.map(group => group.titleKey), ['timeGroup.today', 'timeGroup.month'])
+  assert.deepEqual(partial.map(group => group.bucket), ['today', 'earlier'], 'default off Yesterday/Month fold into the coarser bucket')
+  assert.deepEqual(partial.map(group => group.titleKey), ['timeGroup.today', 'timeGroup.earlier'])
+  const fiveBuckets = core.normalizeConfig({ timeGroupYesterday: true, timeGroupMonth: true })
+  const partialFive = core.buildTimeGroups([
+    { id: 'a', createdAt: local(2026, 6, 17, 9), updatedAt: now, visitedAt: now },
+    { id: 'b', createdAt: local(2026, 6, 1, 9), updatedAt: now, visitedAt: now },
+  ], 'created', now, fiveBuckets)
+  assert.deepEqual(partialFive.map(group => group.bucket), ['today', 'month'], 'explicitly enabled dimensions split out separately again')
+  assert.deepEqual(partialFive.map(group => group.titleKey), ['timeGroup.today', 'timeGroup.month'])
 })
 
 test('updated, visited, and created sort bases drive both row order and time buckets', () => {
@@ -1010,12 +1026,26 @@ test('updated, visited, and created sort bases drive both row order and time buc
       .map(group => [group.bucket, group.rows.map(row => row.id)]),
   )
   assert.deepEqual(groupsFor('updated'), {
-    today: ['a'], yesterday: ['b'], week: ['c'], month: ['d'], earlier: ['e'],
+    today: ['a'], week: ['b', 'c'], earlier: ['d', 'e'],
   })
   assert.deepEqual(groupsFor('visited'), {
-    today: ['b'], yesterday: ['e'], week: ['c'], month: ['a'], earlier: ['d'],
+    today: ['b'], week: ['e', 'c'], earlier: ['a', 'd'],
   })
   assert.deepEqual(groupsFor('created'), {
+    today: ['c'], week: ['d', 'e'], earlier: ['b', 'a'],
+  })
+  const explicitFive = core.normalizeConfig({ timeGroupYesterday: true, timeGroupMonth: true })
+  const groupsWithFive = sortBy => Object.fromEntries(
+    core.buildTimeGroups(core.sortRows(rows, sortBy, {}), sortBy, now, explicitFive)
+      .map(group => [group.bucket, group.rows.map(row => row.id)]),
+  )
+  assert.deepEqual(groupsWithFive('updated'), {
+    today: ['a'], yesterday: ['b'], week: ['c'], month: ['d'], earlier: ['e'],
+  })
+  assert.deepEqual(groupsWithFive('visited'), {
+    today: ['b'], yesterday: ['e'], week: ['c'], month: ['a'], earlier: ['d'],
+  })
+  assert.deepEqual(groupsWithFive('created'), {
     today: ['c'], yesterday: ['d'], week: ['e'], month: ['b'], earlier: ['a'],
   })
   const ties = [
@@ -1122,7 +1152,7 @@ test('time dimensions can be enabled independently and produce a stable signatur
     assert.equal(core.isTimeDimensionEnabled(bucket, onlyToday), bucket === 'today', bucket)
   }
   assert.equal(core.timeDimensionSignature(onlyToday), '10000')
-  assert.equal(core.timeDimensionSignature(core.normalizeConfig({})), '11111')
+  assert.equal(core.timeDimensionSignature(core.normalizeConfig({})), '10101')
   const now = new Date(2026, 5, 17, 12).getTime()
   const todayRow = { id: 't', updatedAt: new Date(2026, 5, 17, 9).getTime() }
   const monthRow = { id: 'm', updatedAt: new Date(2026, 5, 10, 9).getTime() }

@@ -2207,8 +2207,12 @@ async function mountAtFixedNow(element, container, now = TIME_NOW) {
 
 function timeGroupHarness(options = {}) {
   const fixture = options.fixture || timeGroupFixture()
-  const { fixture: _fixture, view, ...rest } = options
-  return createHarness({ ...fixture, ...rest, view: { ...fixture.view, ...(view || {}) } })
+  const { fixture: _fixture, view, config, ...rest } = options
+  return createHarness({
+    ...fixture, ...rest,
+    config: { timeGroupYesterday: true, timeGroupMonth: true, ...(config || {}) },
+    view: { ...fixture.view, ...(view || {}) },
+  })
 }
 
 function workspaceNestFixture() {
@@ -2263,8 +2267,12 @@ function workspaceNestFixture() {
 
 function workspaceNestHarness(options = {}) {
   const fixture = options.fixture || workspaceNestFixture()
-  const { fixture: _fixture, view, ...rest } = options
-  return createHarness({ ...fixture, ...rest, view: { ...fixture.view, ...(view || {}) } })
+  const { fixture: _fixture, view, config, ...rest } = options
+  return createHarness({
+    ...fixture, ...rest,
+    config: { timeGroupYesterday: true, timeGroupMonth: true, ...(config || {}) },
+    view: { ...fixture.view, ...(view || {}) },
+  })
 }
 
 function groupPreviewFixture() {
@@ -2320,8 +2328,12 @@ function groupPreviewFixture() {
 
 function groupPreviewHarness(options = {}) {
   const fixture = options.fixture || groupPreviewFixture()
-  const { fixture: _fixture, view, ...rest } = options
-  return createHarness({ ...fixture, ...rest, view: { ...fixture.view, ...(view || {}) } })
+  const { fixture: _fixture, view, config, ...rest } = options
+  return createHarness({
+    ...fixture, ...rest,
+    config: { timeGroupYesterday: true, timeGroupMonth: true, ...(config || {}) },
+    view: { ...fixture.view, ...(view || {}) },
+  })
 }
 
 const timeGroupIds = () => Array.from(document.querySelectorAll('.dsh-sc-time-group')).map(group => [
@@ -4099,15 +4111,18 @@ test('time-dimension chips toggle independently, keep at least one active, hide 
   }
   try {
     assert.deepEqual(chips().map(button => button.textContent), ['今天', '昨天', '本周', '本月', '更早'])
-    assert.ok(chips().every(button => button.getAttribute('aria-pressed') === 'true'))
+    assert.deepEqual(chips().map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'true', 'false', 'true'], 'defaults to Today / This week / Earlier only')
     await clickChip('昨天')
     await clickChip('本周')
     await clickChip('本月')
     await clickChip('更早')
-    assert.equal(form.getSnapshot().user.timeGroupYesterday, false)
+    assert.equal(form.getSnapshot().user.timeGroupYesterday, true)
     assert.equal(form.getSnapshot().user.timeGroupWeek, false)
-    assert.equal(form.getSnapshot().user.timeGroupMonth, false)
+    assert.equal(form.getSnapshot().user.timeGroupMonth, true)
     assert.equal(form.getSnapshot().user.timeGroupEarlier, false)
+    assert.deepEqual(chips().map(button => button.getAttribute('aria-pressed')), ['true', 'true', 'false', 'true', 'false'])
+    await clickChip('昨天')
+    await clickChip('本月')
     assert.deepEqual(chips().map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false', 'false', 'false'])
     assert.equal(chip('今天').getAttribute('aria-disabled'), 'true')
     assert.ok(chip('今天').getAttribute('title').includes('至少保留一个'))
@@ -4132,7 +4147,7 @@ test('time-dimension chips toggle independently, keep at least one active, hide 
     await flush(0)
     await act(async () => { click(Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === '会话列表')) })
     await flush(0)
-    assert.ok(chips().every(button => button.getAttribute('aria-pressed') === 'true'), 'restore defaults enables every time dimension')
+    assert.deepEqual(chips().map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'true', 'false', 'true'], 'restore defaults returns to the three-bucket default')
   } finally {
     await unmount(root)
     container.remove()
@@ -4211,18 +4226,18 @@ test('enabled time dimensions filter ordinary rows in each grouped view while pi
 
 test('Locate reports a disabled time dimension while global pins remain locatable', async () => {
   setupDom({ header: false })
-  let fixture = withCurrentSession(timeGroupFixture(), 'wm')
-  let c = timeGroupHarness({ fixture, config: { animations: false, timeGroupMonth: false } })
+  let fixture = withCurrentSession(timeGroupFixture(), 'ww')
+  let c = timeGroupHarness({ fixture, config: { animations: false, timeGroupWeek: false } })
   let host = document.getElementById('native-parent').nextElementSibling
   let root = await mountAtFixedNow(c.element, host)
   try {
-    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="wm"]'), null)
+    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="ww"]'), null)
     await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
     await flush(30)
     const toast = document.querySelector('[data-toast]')
     assert.ok(toast && toast.textContent.includes('当前会话所在的时间维度已关闭'))
     assert.equal(document.querySelector('.dsh-sc-row.is-located'), null)
-    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:month'], undefined)
+    assert.equal(c.stores.view.getSnapshot().collapsed['time-group:week'], undefined)
   } finally {
     await unmount(root)
   }
@@ -4504,6 +4519,27 @@ test('blank New session rows stay visible and openable without inline rename', a
     assert.equal(document.querySelector('.dsh-sc-rename-input'), null)
     await act(async () => { click(blank.querySelector('.dsh-sc-row-open')) })
     assert.deepEqual(c.calls.open, ['blank'])
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('default time grouping shows only Today / This week / Earlier and folds Yesterday and This month', async () => {
+  setupDom({ header: false })
+  const fixture = timeGroupFixture()
+  const c = createHarness({ ...fixture, config: { animations: false } })
+  const root = await mountAtFixedNow(c.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    assert.deepEqual(timeGroupIds(), [
+      ['today', ['wt']],
+      ['week', ['wy', 'ww']],
+      ['earlier', ['wm', 'we']],
+    ])
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-time-title')).map(node => node.textContent), ['今天', '本周', '更早'])
+    assert.equal(document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="yesterday"]'), null)
+    assert.equal(document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="month"]'), null)
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="wy"]'), 'Yesterday rows fold into This week instead of disappearing')
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="wm"]'), 'This month rows fold into Earlier instead of disappearing')
   } finally {
     await unmount(root)
   }
