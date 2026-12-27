@@ -4255,8 +4255,8 @@ window.__ModuleLoader__.load({
               else actions.toggleWorkspaces()
             },
           }, h('span', { className: 'dsh-sc-folder-fold', 'aria-hidden': true },
-            h(IconFolderOpenRegular, { size: 15 }),
-            renderChevron(topCollapsed, 9, 'fold-chevron'),
+            h('span', { className: 'dsh-sc-folder-glyph' }, h(topCollapsed ? IconFolderCloseRegular : IconFolderOpenRegular, { size: 15 })),
+            renderChevron(topCollapsed, 13, 'fold-chevron'),
           )) : h('span', { className: 'dsh-sc-workspace-folder-static', 'aria-hidden': true }, h(IconFolderOpenRegular, { size: 15 })),
           h(Menu, {
             open: workspaceMenuOpen,
@@ -5821,9 +5821,16 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
   display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 28px;
   color: var(--dsh-sc-secondary); pointer-events: none;
 }
-.dsh-sc-folder-fold { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; color: var(--dsh-sc-secondary); }
-.dsh-sc-folder-fold > svg:first-child { flex: none; }
-.dsh-sc-folder-fold .dsh-sc-chevron { position: absolute; right: -1px; bottom: -2px; width: 9px; height: 9px; opacity: .9; color: var(--dsw-alias-label-primary); }
+.dsh-sc-folder-fold { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; color: var(--dsh-sc-secondary); }
+.dsh-sc-folder-glyph { display: inline-flex; align-items: center; justify-content: center; }
+.dsh-sc-folder-glyph > svg { display: block; flex: none; }
+.dsh-sc-folder-fold .dsh-sc-chevron { display: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--dsh-sc-secondary); }
+@media (hover: hover) {
+  .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:hover .dsh-sc-folder-glyph { display: none; }
+  .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:hover .dsh-sc-chevron { display: inline-flex; }
+}
+.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:focus-visible .dsh-sc-folder-glyph { display: none; }
+.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:focus-visible .dsh-sc-chevron { display: inline-flex; }
 .dsh-sc-workspace-btn {
   display: flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
   height: 30px; padding: 0 5px 0 30px; border: 0; border-radius: 6px; gap: 4px;
