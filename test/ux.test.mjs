@@ -443,6 +443,7 @@ test('CSS keeps rows flat, actions hover-only, pinned rows compact, and time hea
   assert.ok(visualCSS.includes('.dsh-sc-time-head.has-toggle { padding-left: 3px; cursor: pointer; }'))
   assert.ok(visualCSS.includes('.dsh-sc-workspace-group-body { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 20px; }'), 'workspace/folder session rows use a clear nested indent')
   assert.ok(visualCSS.includes('.dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 0; min-width: 0; }'), 'child workspaces stack inside their parent group body and inherit its indent')
+  assert.ok(visualCSS.includes('.dsh-sc-show-more {') && visualCSS.includes('color: var(--dsw-alias-state-business-primary);'), 'show-more uses flat link-like accent text without a boxed background')
   assert.ok(visualCSS.includes('.dsh-sc-folder-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }'))
   assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.is-compact-row { min-height: 34px; padding: 4px 6px; }'), 'workspace/single time-grouped rows use compact single-line height')
   assert.ok(visualCSS.includes('.dsh-sc-compact .dsh-sc-row.is-compact-row { min-height: 32px; padding: 3px 6px; }'))
@@ -2160,6 +2161,63 @@ function workspaceNestHarness(options = {}) {
   return createHarness({ ...fixture, ...rest, view: { ...fixture.view, ...(view || {}) } })
 }
 
+function groupPreviewFixture() {
+  const workspaces = {
+    items: [
+      {
+        workspaceId: 'parent', title: 'Parent', path: 'C:\\Projects\\Parent',
+        sessionIds: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'],
+      },
+      {
+        workspaceId: 'child', title: 'Child', path: 'C:\\Projects\\Parent\\Child',
+        sessionIds: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'],
+      },
+      {
+        workspaceId: 'other', title: 'Other', path: 'C:\\Projects\\Other',
+        sessionIds: ['o1', 'o2', 'o3', 'o4', 'o5'],
+      },
+    ],
+    archivedSessionIds: [],
+    pinnedSessionIds: ['p1'],
+  }
+  const ids = workspaces.items.flatMap(workspace => workspace.sessionIds)
+  const list = {
+    phase: 'ready',
+    ids,
+    byId: Object.fromEntries(ids.map((id, index) => [id, {
+      id,
+      displayTitle: `${id} task`,
+      updatedAt: TIME_NOW - index * 60_000,
+      running: false,
+      blank: false,
+      retainedBy: {},
+    }])),
+    projectionsBySession: {},
+  }
+  const statuses = new Map(ids.map(id => [id, { running: false, completionUnread: false, pendingInteraction: undefined }]))
+  const seen = Object.fromEntries(ids.map((id, index) => [id, TIME_NOW - (index + 1) * 60_000]))
+  return {
+    workspaces,
+    list,
+    statuses,
+    firstSeen: seen,
+    visited: seen,
+    view: {
+      viewMode: 'grouped',
+      workspaceId: null,
+      sortBy: 'updated',
+      pinnedOrder: ['p1'],
+      pinScopes: { p1: 'workspace' },
+    },
+  }
+}
+
+function groupPreviewHarness(options = {}) {
+  const fixture = options.fixture || groupPreviewFixture()
+  const { fixture: _fixture, view, ...rest } = options
+  return createHarness({ ...fixture, ...rest, view: { ...fixture.view, ...(view || {}) } })
+}
+
 const timeGroupIds = () => Array.from(document.querySelectorAll('.dsh-sc-time-group')).map(group => [
   group.getAttribute('data-dsh-sc-time-group'),
   Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')),
@@ -2676,6 +2734,53 @@ test('All workspaces time headings collapse whole folder buckets and show the to
     })
     assert.equal(c.stores.view.getSnapshot().collapsed['time-group:yesterday'], true)
     assert.equal(document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="yesterday"] .dsh-sc-time-count').textContent.trim(), '2')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('expanded workspace folders preview five ordinary sessions with a show-more button while keeping pins visible', async () => {
+  setupDom({ header: false })
+  const c = groupPreviewHarness({ config: { timeGroupsMode: 'all' } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    const titleOf = section => section.querySelector('.dsh-sc-group-head .dsh-sc-group-title').textContent
+    const groupByTitle = title => Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => titleOf(section) === title)
+    const bodyOf = section => section.querySelector('.dsh-sc-workspace-group-body')
+    const ordinaryContainer = section => {
+      const body = bodyOf(section)
+      return body.children[body.children.length - 1]
+    }
+    const ordinaryIds = section => Array.from(ordinaryContainer(section).querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id'))
+    const showMore = section => ordinaryContainer(section).querySelector('[data-dsh-sc-show-more]')
+    assert.equal(groupByTitle('Parent').querySelector('.dsh-sc-group-head .dsh-sc-count').textContent.trim(), '9')
+    assert.equal(bodyOf(groupByTitle('Parent')).children.length, 3, 'Parent body contains pinned rows, child workspaces, then its ordinary rows')
+    assert.equal(bodyOf(groupByTitle('Parent')).children[0].querySelector('.dsh-sc-row[data-session-id="p1"]') !== null, true)
+    assert.deepEqual(ordinaryIds(groupByTitle('Parent')), ['p2', 'p3', 'p4', 'p5', 'p6'])
+    assert.equal(showMore(groupByTitle('Parent')).textContent, '展开其余 3 个会话', 'pinned p1 stays visible and is not counted as hidden')
+    assert.equal(ordinaryIds(groupByTitle('Child')).length, 5)
+    assert.deepEqual(ordinaryIds(groupByTitle('Child')), ['c1', 'c2', 'c3', 'c4', 'c5'])
+    assert.equal(showMore(groupByTitle('Child')).textContent, '展开其余 2 个会话')
+    assert.deepEqual(ordinaryIds(groupByTitle('Other')), ['o1', 'o2', 'o3', 'o4', 'o5'])
+    assert.equal(showMore(groupByTitle('Other')), null, 'exactly five sessions need no show-more control')
+
+    await act(async () => { click(showMore(groupByTitle('Parent'))) })
+    assert.deepEqual(ordinaryIds(groupByTitle('Parent')), ['p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'])
+    assert.equal(showMore(groupByTitle('Parent')), null)
+    assert.ok(groupByTitle('Parent').querySelector('.dsh-sc-row[data-session-id="p1"]'), 'pinned row stays visible after expansion')
+    assert.equal(showMore(groupByTitle('Child')).textContent, '展开其余 2 个会话', 'expanding Parent does not expand nested Child preview')
+    await act(async () => { click(showMore(groupByTitle('Child'))) })
+    assert.deepEqual(ordinaryIds(groupByTitle('Child')), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'])
+    assert.equal(showMore(groupByTitle('Child')), null)
+
+    await act(async () => { click(groupByTitle('Parent').querySelector('.dsh-sc-group-head .dsh-sc-group-toggle')) })
+    await act(async () => { click(groupByTitle('Parent').querySelector('.dsh-sc-group-head .dsh-sc-group-toggle')) })
+    assert.deepEqual(ordinaryIds(groupByTitle('Parent')), ['p2', 'p3', 'p4', 'p5', 'p6'], 'reopening a parent folder restarts its five-session preview')
+    assert.equal(showMore(groupByTitle('Parent')).textContent, '展开其余 3 个会话')
+    assert.deepEqual(ordinaryIds(groupByTitle('Child')), ['c1', 'c2', 'c3', 'c4', 'c5'], 'collapsing a parent also resets its nested child previews')
+    assert.equal(showMore(groupByTitle('Child')).textContent, '展开其余 2 个会话')
+    assert.ok(groupByTitle('Parent').querySelector('.dsh-sc-row[data-session-id="p1"]'))
   } finally {
     await unmount(root)
   }

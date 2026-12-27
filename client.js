@@ -488,6 +488,7 @@ window.__ModuleLoader__.load({
         'row.pin': '置顶会话',
         'row.unpin': '取消置顶',
         'row.more': '会话操作',
+        'row.showMoreSessions': '展开其余 {count} 个会话',
         'row.archive': '归档会话',
         'row.moveToFolder': '移动到文件夹',
         'row.select': '选择会话',
@@ -805,6 +806,7 @@ window.__ModuleLoader__.load({
         'row.pin': 'Pin session',
         'row.unpin': 'Unpin',
         'row.more': 'Session actions',
+        'row.showMoreSessions': 'Show {count} more sessions',
         'row.archive': 'Archive session',
         'row.moveToFolder': 'Move to folder',
         'row.select': 'Select session',
@@ -3457,6 +3459,7 @@ window.__ModuleLoader__.load({
       const [moveMenuOpen, setMoveMenuOpen] = useState(false)
       const [pinnedDrag, setPinnedDrag] = useState(null)
       const [pinnedDrop, setPinnedDrop] = useState(null)
+      const [expandedGroupRows, setExpandedGroupRows] = useState({})
       const moreButtonRef = useRef(null)
       const workspaceList = workspaces?.items || []
       const recentGlobal = view.viewMode === 'flat'
@@ -3823,10 +3826,25 @@ window.__ModuleLoader__.load({
               folderTimeGroupingEnabled,
             )
         )
+        const pinnedRowsInGroup = group.rows.filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace')
+        const ordinaryRowsInGroup = group.rows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
+        const groupRowsExpanded = Boolean(expandedGroupRows[group.key])
+        const visibleOrdinaryRows = groupRowsExpanded ? ordinaryRowsInGroup : ordinaryRowsInGroup.slice(0, 5)
+        const remainingOrdinaryRows = ordinaryRowsInGroup.length - visibleOrdinaryRows.length
+        const showMoreButton = remainingOrdinaryRows > 0
+          ? h('button', {
+            type: 'button',
+            className: 'dsh-sc-show-more',
+            'data-dsh-sc-show-more': group.key,
+            onClick: (event) => {
+              event.stopPropagation()
+              setExpandedGroupRows(current => current[group.key] ? current : { ...current, [group.key]: true })
+            },
+          }, t('row.showMoreSessions', { count: remainingOrdinaryRows }))
+          : null
+        const ordinaryContent = [...visibleOrdinaryRows.map(renderGroupRow), showMoreButton]
         let bodyContent = null
         if (childGroups.length > 0) {
-          const pinnedRowsInGroup = group.rows.filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace')
-          const otherRowsInGroup = group.rows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
           bodyContent = [
             pinnedRowsInGroup.length > 0
               ? h('div', { key: 'pinned', className: 'dsh-sc-rows' }, pinnedRowsInGroup.map(renderGroupRow))
@@ -3836,13 +3854,14 @@ window.__ModuleLoader__.load({
               className: 'dsh-sc-workspace-children',
               'data-dsh-sc-workspace-children': '',
             }, childGroups.map(child => renderGroupSection(child))),
-            otherRowsInGroup.length > 0
-              ? h('div', { key: 'rows', className: 'dsh-sc-rows' }, otherRowsInGroup.map(renderGroupRow))
+            ordinaryContent.some(Boolean)
+              ? h('div', { key: 'rows', className: 'dsh-sc-rows' }, ordinaryContent)
               : null,
           ]
         }
-        else if (group.rows.length > 0) {
-          bodyContent = h('div', { className: 'dsh-sc-rows' }, group.rows.map(renderGroupRow))
+        else {
+          const flatContent = [...pinnedRowsInGroup.map(renderGroupRow), ...ordinaryContent]
+          bodyContent = flatContent.some(Boolean) ? h('div', { className: 'dsh-sc-rows' }, flatContent) : null
         }
         const headerContent = [
           collapseIndividualEnabled
@@ -3868,7 +3887,27 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'dsh-sc-group-toggle',
               'aria-expanded': !collapsed,
-              onClick: () => actions.toggleGroup(group.key),
+              onClick: () => {
+                if (!collapsed && collapseIndividualEnabled) {
+                  setExpandedGroupRows(current => {
+                    const keys = []
+                    const collectKeys = node => {
+                      keys.push(node.key)
+                      for (const child of node.children || []) collectKeys(child)
+                    }
+                    collectKeys(group)
+                    let changed = false
+                    const next = { ...current }
+                    for (const key of keys) {
+                      if (!Object.prototype.hasOwnProperty.call(next, key)) continue
+                      delete next[key]
+                      changed = true
+                    }
+                    return changed ? next : current
+                  })
+                }
+                actions.toggleGroup(group.key)
+              },
             }, headerContent) : h('div', { className: 'dsh-sc-group-toggle is-static' }, headerContent),
             h('div', { className: 'dsh-sc-group-actions' },
               canCreateSession ? h('button', {
@@ -5700,6 +5739,14 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 18px; color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-plus { display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; font-weight: 500; }
 .dsh-sc-rows { display: flex; flex-direction: column; gap: 0; }
+.dsh-sc-show-more {
+  display: inline-flex; align-self: flex-start; align-items: center; min-height: 28px;
+  margin: 1px 0 1px 13px; padding: 2px 6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--dsw-alias-state-business-primary);
+  font: inherit; font-size: 11px; line-height: 16px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.dsh-sc-show-more:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dsh-sc-show-more:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .dsh-sc-single-workspace-list, .dsh-sc-recent-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 12px; }
