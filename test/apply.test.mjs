@@ -325,6 +325,48 @@ test('pin menu ownership is gated by the original permission source, archive sta
   assert.equal(remoteAccess.source('session', 's1', 'workspace/pinSession').marker, 'orig')
 })
 
+test('pin permission wrapper survives HMR re-apply without self-blocking later plugin instances', () => {
+  const originalSource = (kind, id, action) => ({ marker: 'orig', getSnapshot: () => true })
+  const remoteAccess = { source: originalSource }
+  const first = createHarness({ remoteAccess })
+  const dispatcher = remoteAccess.source
+  assert.notEqual(dispatcher, originalSource)
+  assert.equal(first.registrations.some(entry => entry.options.name === 'sidebar.workspaces.session.menu.item'), true)
+  assert.equal(first.injected.services.pinAllowed('s1', false), true)
+  assert.equal(dispatcher('session', 's1', 'workspace/pinSession').getSnapshot(), false, 'native duplicate is suppressed while the first instance owns the pin UI')
+
+  // HMR can mount the new plugin instance before the previous effects run
+  // their disposers. It must reuse the installed dispatcher and read host
+  // permission from the unwrapped base instead of treating its own blocked
+  // source as a denial.
+  const second = createHarness({ remoteAccess })
+  assert.equal(remoteAccess.source, dispatcher, 'a second apply reuses the dispatcher instead of wrapping the wrapper')
+  assert.equal(second.injected.services.pinAllowed('s1', false), true)
+  assert.equal(second.injected.services.pinAllowed('s1', true), true)
+  assert.equal(remoteAccess.source('session', 's1', 'workspace/pinSession').getSnapshot(), false)
+
+  // The old instance's late cleanup must not deactivate or unwrap the new one.
+  for (const dispose of [...first.effects].reverse()) {
+    if (typeof dispose === 'function') dispose()
+  }
+  assert.equal(remoteAccess.source, dispatcher)
+  assert.equal(second.injected.services.pinAllowed('s1', false), true)
+  assert.equal(remoteAccess.source('session', 's1', 'workspace/pinSession').getSnapshot(), false)
+
+  // A real unload with no newer owner restores the host's exact source.
+  for (const dispose of [...second.effects].reverse()) {
+    if (typeof dispose === 'function') dispose()
+  }
+  assert.equal(remoteAccess.source, originalSource)
+  assert.equal(remoteAccess.source('session', 's1', 'workspace/pinSession').getSnapshot(), true)
+
+  // Re-enabling the plugin after a clean unload starts a fresh dispatcher.
+  const third = createHarness({ remoteAccess })
+  assert.notEqual(remoteAccess.source, originalSource)
+  assert.equal(third.injected.services.pinAllowed('s1', false), true)
+  assert.equal(remoteAccess.source('session', 's1', 'workspace/pinSession').getSnapshot(), false)
+})
+
 test('native workspace session/create permission is read from the original source and stays independent from pin wrapping', () => {
   const denied = new Set(['w2'])
   const requested = []

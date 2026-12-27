@@ -6522,11 +6522,12 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 }
 .dsh-sc-section-head.is-static, .dsh-sc-group-toggle.is-static { cursor: default; }
 .dsh-sc-section-head { flex: 1 1 auto; text-align: left; padding: 0 12px; }
-.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 8px 0 14px; text-align: left; border-radius: 6px; }
+.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 2px; min-width: 0; height: 32px; padding: 0 8px 0 9px; text-align: left; border-radius: 6px; }
 .dsh-sc-section-title, .dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-group-toggle .dsh-sc-group-title { margin-right: 4px; }
 .dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 15px; font-weight: 500; gap: 0; }
 .dsh-sc-group-head .dsh-sc-group-title { color: var(--dsw-alias-label-primary); }
-.dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; gap: 4px; width: 32px; height: 20px; color: var(--dsh-sc-secondary); }
+.dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; gap: 3px; width: 31px; height: 20px; color: var(--dsh-sc-secondary); }
 .dsh-sc-group-leading .dsh-sc-chevron { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 12px; height: 12px; opacity: .72; color: var(--dsh-sc-secondary); }
 .dsh-sc-group-arrow-placeholder { display: inline-block; flex: none; width: 12px; height: 12px; }
 .dsh-sc-group-folder { display: inline-flex; align-items: center; justify-content: center; }
@@ -6566,15 +6567,15 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-time-group { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-top: 12px; }
 .dsh-sc-workspace-group-body { position: relative; display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 0; }
 .dsh-sc-workspace-group-body::before {
-  content: ''; position: absolute; left: 40px; top: 2px; bottom: 4px; width: 1px; z-index: 0; pointer-events: none;
+  content: ''; position: absolute; left: 30px; top: 2px; bottom: 4px; width: 1px; z-index: 0; pointer-events: none;
   background: color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent);
 }
 .dsh-sc-workspace-group-body:empty::before { display: none; }
 .dsh-sc-collapse.is-collapsed .dsh-sc-workspace-group-body::before { display: none; }
 .dsh-sc-workspace-group-body > * { position: relative; z-index: 1; }
-.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 64px; }
-.dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 64px; }
-.dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; }
+.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 44px; }
+.dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 44px; }
+.dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 7px; }
 .dsh-sc-workspace-children > .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 0; }
 .dsh-sc-workspace-group-body > .dsh-sc-rows + .dsh-sc-workspace-children { margin-top: 2px; }
 .dsh-sc-workspace-children + .dsh-sc-rows { margin-top: 2px; }
@@ -6582,12 +6583,12 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-time-groups.is-nested { gap: 0; margin-top: 0; }
 .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 12px; }
 .dsh-sc-time-head {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 4px; padding: 0 6px 0 0;
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; margin: 0 0 4px; padding: 0 6px 0 2px;
   border: 0; border-radius: 0; background: transparent;
   color: var(--dsh-sc-time-heading); font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: 0;
   text-align: left; cursor: default;
 }
-.dsh-sc-time-head.has-toggle { padding-left: 0; cursor: pointer; }
+.dsh-sc-time-head.has-toggle { padding-left: 2px; cursor: pointer; }
 .dsh-sc-time-head.is-static { cursor: default; }
 .dsh-sc-time-calendar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--dsh-sc-secondary); }
 .dsh-sc-calendar-icon { display: block; flex: none; }
@@ -6944,9 +6945,9 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-compact .dsh-sc-group-actions { height: 30px; }
 .dsh-sc-compact .dsh-sc-time-group, .dsh-sc-compact .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 10px; }
 .dsh-sc-compact .dsh-sc-show-more { min-height: 26px; margin: 2px 0 2px 32px; }
-.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 62px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 44px; }
 .dsh-sc-compact .dsh-sc-row { min-height: 30px; padding: 0 8px 0 32px; }
-.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 62px; }
+.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 44px; }
 .dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
 .dsh-sc-compact .dsh-sc-row-title { font-size: 14px; line-height: 19px; }
 .dsh-sc-compact .dsh-sc-rename-input { height: 24px; font-size: 14px; line-height: 19px; }
@@ -7070,9 +7071,35 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         if (!collapsePrefs.pinPersist) stores.view.set(current => ({ ...current, pinnedAreaCollapsed: false }))
       }
       const remoteAccessService = safeGet(ctx, 'remoteAccess')
-      const originalRemoteSource = remoteAccessService && typeof remoteAccessService.source === 'function'
-        ? remoteAccessService.source
-        : null
+      let originalRemoteSource = null
+      let pinSourceControl = null
+      let pinSourceRegistry = null
+      if (remoteAccessService && typeof remoteAccessService.source === 'function') {
+        const registryKey = Symbol.for('dsh-session-sidebar.pin-source-controls')
+        let registry = globalThis[registryKey]
+        if (!(registry instanceof WeakMap)) {
+          registry = new WeakMap()
+          try { Object.defineProperty(globalThis, registryKey, { value: registry, configurable: true }) } catch {}
+        }
+        pinSourceRegistry = registry
+        pinSourceControl = registry.get(remoteAccessService) || null
+        if (!pinSourceControl) {
+          const baseSource = remoteAccessService.source
+          const control = { base: baseSource, active: null, dispatcher: null }
+          control.dispatcher = function (kind, id, action) {
+            const source = control.base.call(remoteAccessService, kind, id, action)
+            return control.active ? control.active(kind, id, action, source) : source
+          }
+          try {
+            remoteAccessService.source = control.dispatcher
+            registry.set(remoteAccessService, control)
+            pinSourceControl = control
+          } catch {
+            pinSourceControl = null
+          }
+        }
+        if (pinSourceControl) originalRemoteSource = pinSourceControl.base
+      }
       const pinActionFor = pinned => (pinned ? 'workspace/unpinSession' : 'workspace/pinSession')
       const nativePinSource = (sessionId, pinned) => {
         if (!remoteAccessService || typeof originalRemoteSource !== 'function') return null
@@ -7224,10 +7251,9 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         }, 'session-control: styles')
       }
 
-      let pinMenuOwned = false
+      const pinMenuOwned = Boolean(pinSourceControl)
       ctx.effect(() => {
-        if (!remoteAccessService || typeof remoteAccessService.source !== 'function') return undefined
-        const original = remoteAccessService.source
+        if (!pinSourceControl) return undefined
         const blocked = Object.freeze({
           getSnapshot: () => false,
           subscribe: () => () => {},
@@ -7240,8 +7266,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           if (stores.runtime.getSnapshot().fallbackNative) return false
           return true
         }
-        const wrapped = function (kind, id, action) {
-          const source = original.call(this, kind, id, action)
+        const active = function (kind, id, action, source) {
           if (kind === 'session' && pinActions.has(action) && ownsPinMenu()) {
             // Only replace the native entry when the original permission source
             // allows the action and the session is not archived. Otherwise the
@@ -7251,17 +7276,16 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           }
           return source
         }
-        try {
-          remoteAccessService.source = wrapped
-        } catch {
-          return undefined
-        }
-        pinMenuOwned = true
+        pinSourceControl.active = active
         return () => {
-          if (remoteAccessService.source === wrapped) {
-            try { remoteAccessService.source = original } catch {}
+          if (pinSourceControl.active !== active) return
+          pinSourceControl.active = null
+          if (remoteAccessService.source === pinSourceControl.dispatcher) {
+            try {
+              remoteAccessService.source = pinSourceControl.base
+              pinSourceRegistry?.delete(remoteAccessService)
+            } catch {}
           }
-          pinMenuOwned = false
         }
       }, 'session-control: own pin menu entry')
 
@@ -7273,7 +7297,6 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           inject: () => ({ scForm: form, scLocale: locale, scServices: services, scStores: stores }),
         }, PinMenuItem))
       }
-
       ctx.slots.inject('settings.section', () => ctx.slots.register({
         name: 'settings.section',
         id: 'session-control',
