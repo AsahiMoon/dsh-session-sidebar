@@ -977,7 +977,7 @@ test('time grouping mode covers off, recent, recent-single, single, and all view
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views groups top-level folders by time')
-  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'each workspace independently time-partitions its own sessions')
+  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), false, 'All workspaces buckets top-level folders by their latest activity, not each session inside them')
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
   const now = new Date(2026, 5, 17, 12).getTime()
