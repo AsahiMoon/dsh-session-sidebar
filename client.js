@@ -1099,7 +1099,7 @@ window.__ModuleLoader__.load({
 
     function runningChildIds(list, parentId, statuses) {
       const catalog = list?.projectionsBySession?.[parentId]?.values?.subagentCatalog
-      if (!Array.isArray(catalog)) return []
+      if (!Array.isArray(catalog)) return EMPTY_PINNED_IDS
       const ids = []
       for (const child of catalog) {
         const id = child && (child.id || child.sessionId)
@@ -1110,7 +1110,7 @@ window.__ModuleLoader__.load({
           : Boolean(list?.byId?.[id]?.running === true)
         if (running) ids.push(id)
       }
-      return ids
+      return ids.length > 0 ? ids : EMPTY_PINNED_IDS
     }
 
     function sessionState(id, summary, list, statuses, rememberedUnread, config) {
@@ -1263,7 +1263,7 @@ window.__ModuleLoader__.load({
       const year = date.getFullYear()
       const month = date.getMonth()
       const day = date.getDate()
-      const weekday = new Date(year, month, day).getDay()
+      const weekday = date.getDay()
       return {
         today: new Date(year, month, day).getTime(),
         yesterday: new Date(year, month, day - 1).getTime(),
@@ -1272,29 +1272,38 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function timeGroupForTimestamp(timestamp, now) {
+    function timeGroupForTimestamp(timestamp, now, bounds) {
       const value = Number(timestamp)
       if (!Number.isFinite(value)) return 'earlier'
-      const bounds = localTimeGroupBounds(now)
-      if (value >= bounds.today) return 'today'
-      if (value >= bounds.yesterday) return 'yesterday'
-      if (value >= bounds.week) return 'week'
-      if (value >= bounds.month) return 'month'
+      const edges = bounds || localTimeGroupBounds(now)
+      if (value >= edges.today) return 'today'
+      if (value >= edges.yesterday) return 'yesterday'
+      if (value >= edges.week) return 'week'
+      if (value >= edges.month) return 'month'
       return 'earlier'
     }
 
     function buildTimeGroups(rows, sortBy, now) {
-      const buckets = new Map(TIME_GROUP_BUCKETS.map(bucket => [bucket, []]))
-      for (const row of uniqueRowsById(rows)) {
-        const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now)
-        buckets.get(bucket).push(row)
+      const bounds = localTimeGroupBounds(now)
+      const buckets = new Map()
+      const seen = new Set()
+      for (const row of rows || []) {
+        const id = row?.id
+        if (id !== undefined && id !== null) {
+          if (seen.has(id)) continue
+          seen.add(id)
+        }
+        const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now, bounds)
+        const bucketRows = buckets.get(bucket)
+        if (bucketRows) bucketRows.push(row)
+        else buckets.set(bucket, [row])
       }
       return TIME_GROUP_BUCKETS
         .map(bucket => ({
           bucket,
           key: timeGroupCollapseKey(bucket),
           titleKey: TIME_GROUP_TITLE_KEYS[bucket],
-          rows: buckets.get(bucket),
+          rows: buckets.get(bucket) || [],
         }))
         .filter(group => group.rows.length > 0)
     }
@@ -1304,8 +1313,8 @@ window.__ModuleLoader__.load({
       return Boolean(key) && config?.[key] !== false
     }
 
-    function rowTimeDimensionEnabled(row, sortBy, now, config) {
-      const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now)
+    function rowTimeDimensionEnabled(row, sortBy, now, config, bounds) {
+      const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now, bounds)
       return isTimeDimensionEnabled(bucket, config)
     }
 
@@ -1363,14 +1372,16 @@ window.__ModuleLoader__.load({
     }
 
     function sortRows(rows, sortBy, config) {
-      const copy = [...rows]
-      copy.sort((left, right) => {
-        const leftValue = rowSortTime(left, sortBy)
-        const rightValue = rowSortTime(right, sortBy)
-        if (rightValue !== leftValue) return rightValue - leftValue
-        return String(left.id).localeCompare(String(right.id))
+      const entries = (rows || []).map(row => ({
+        row,
+        time: rowSortTime(row, sortBy),
+        id: String(row?.id),
+      }))
+      entries.sort((left, right) => {
+        if (right.time !== left.time) return right.time - left.time
+        return left.id.localeCompare(right.id)
       })
-      return copy
+      return entries.map(entry => entry.row)
     }
 
     function reconcilePinnedOrder(currentOrder, pinnedIds) {
@@ -1529,8 +1540,8 @@ window.__ModuleLoader__.load({
       return 0
     }
 
-    function timeGroupForGroup(group, sortBy, now) {
-      return timeGroupForTimestamp(groupSortValue(group, sortBy), now)
+    function timeGroupForGroup(group, sortBy, now, bounds) {
+      return timeGroupForTimestamp(groupSortValue(group, sortBy), now, bounds)
     }
 
     function compareGroupOrder(left, right, sortBy) {
@@ -1540,19 +1551,22 @@ window.__ModuleLoader__.load({
       return String(left.title).localeCompare(String(right.title))
     }
 
+    function normalizeBranchLabel(value) {
+      if (typeof value !== 'string' && typeof value !== 'number') return ''
+      return String(value).trim().replace(/^refs\/heads\//, '')
+    }
+
     function sessionBranchLabel(summary, workspace) {
-      const candidates = [
-        summary?.gitBranch, summary?.branch, summary?.branchName,
-        summary?.git?.branch, summary?.git?.currentBranch,
-        workspace?.gitBranch, workspace?.branch, workspace?.branchName,
-        workspace?.git?.branch, workspace?.git?.currentBranch,
-      ]
-      for (const value of candidates) {
-        if (typeof value !== 'string' && typeof value !== 'number') continue
-        const label = String(value).trim().replace(/^refs\/heads\//, '')
-        if (label) return label
-      }
-      return ''
+      return normalizeBranchLabel(summary?.gitBranch)
+        || normalizeBranchLabel(summary?.branch)
+        || normalizeBranchLabel(summary?.branchName)
+        || normalizeBranchLabel(summary?.git?.branch)
+        || normalizeBranchLabel(summary?.git?.currentBranch)
+        || normalizeBranchLabel(workspace?.gitBranch)
+        || normalizeBranchLabel(workspace?.branch)
+        || normalizeBranchLabel(workspace?.branchName)
+        || normalizeBranchLabel(workspace?.git?.branch)
+        || normalizeBranchLabel(workspace?.git?.currentBranch)
     }
 
     function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t }) {
@@ -1560,6 +1574,10 @@ window.__ModuleLoader__.load({
       const archived = new Set(workspaces?.archivedSessionIds || [])
       const nativePinned = Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
       const pinnedSessions = new Set(config.pinSessions ? nativePinned : [])
+      const pinRanks = new Map()
+      for (let index = 0; index < nativePinned.length; index++) {
+        if (!pinRanks.has(nativePinned[index])) pinRanks.set(nativePinned[index], index)
+      }
       const folderBySession = new Map()
       for (const folder of folders?.folders || []) {
         for (const id of folder.sessionIds || []) folderBySession.set(id, folder)
@@ -1582,7 +1600,7 @@ window.__ModuleLoader__.load({
           visitedAt: Number(visited?.seen?.[id]) || Number(summary.updatedAt) || 0,
           state,
           pinnedSession: pinnedSessions.has(id),
-          pinRank: nativePinned.indexOf(id),
+          pinRank: pinRanks.get(id) ?? -1,
           folderId: folder?.id || null,
           folderName: folder?.name || '',
         })
@@ -1606,7 +1624,17 @@ window.__ModuleLoader__.load({
 
     function selectRows(rows, view, config, pinnedOrder) {
       const workspaceId = effectiveWorkspaceId(view)
-      const scoped = uniqueRowsById(rows).filter(row => !workspaceId || row.workspaceId === workspaceId)
+      const scoped = []
+      const scopedIds = new Set()
+      for (const row of rows || []) {
+        const id = row?.id
+        if (id !== undefined && id !== null) {
+          if (scopedIds.has(id)) continue
+          scopedIds.add(id)
+        }
+        if (workspaceId && row.workspaceId !== workspaceId) continue
+        scoped.push(row)
+      }
       const counts = { all: scoped.length, running: 0, pending: 0, unread: 0 }
       for (const row of scoped) {
         const primary = primaryState(row.state)
@@ -1705,6 +1733,7 @@ window.__ModuleLoader__.load({
           count: members.length,
         })
       }
+      for (const group of folderGroups) group.sortValue = groupSortValue(group, view.sortBy)
       folderGroups.sort((left, right) => compareGroupOrder(left, right, view.sortBy))
       groups.push(...folderGroups)
       const pinnedWorkspaces = config.pinWorkspaces ? (view.pinnedWorkspaces || []) : []
@@ -1729,6 +1758,7 @@ window.__ModuleLoader__.load({
           count: members.length,
         })
       }
+      for (const group of workspaceGroups.values()) group.sortValue = groupSortValue(group, view.sortBy)
       for (const [id, parentId] of [...parents.entries()]) {
         if (!workspaceGroups.has(id) || !workspaceGroups.has(parentId)) parents.delete(id)
       }
@@ -4090,7 +4120,20 @@ window.__ModuleLoader__.load({
         )
       }
       const renderFolderTimeGroups = () => {
-        const pinnedGroups = groups.filter(group => group.pinned === true)
+        const pinnedGroups = []
+        const bucketMap = new Map()
+        const bounds = localTimeGroupBounds(now)
+        for (const group of groups) {
+          if (group.pinned === true) {
+            pinnedGroups.push(group)
+            continue
+          }
+          const bucket = timeGroupForGroup(group, activeSortBy, now, bounds)
+          if (!isTimeDimensionEnabled(bucket, config)) continue
+          const list = bucketMap.get(bucket)
+          if (list) list.push(group)
+          else bucketMap.set(bucket, [group])
+        }
         const countSessions = groupsInBucket => {
           const ids = new Set()
           const collect = group => {
@@ -4104,8 +4147,8 @@ window.__ModuleLoader__.load({
         }
         const buckets = TIME_GROUP_BUCKETS.map(bucket => ({
           bucket,
-          groups: groups.filter(group => group.pinned !== true && timeGroupForGroup(group, activeSortBy, now) === bucket),
-        })).filter(entry => entry.groups.length > 0 && isTimeDimensionEnabled(entry.bucket, config))
+          groups: bucketMap.get(bucket) || [],
+        })).filter(entry => entry.groups.length > 0)
         if (pinnedGroups.length === 0 && buckets.length === 0) return null
         return [
           ...pinnedGroups.map(group => renderGroupSection(group)),
@@ -4683,13 +4726,18 @@ window.__ModuleLoader__.load({
         filter: view.filter,
         sortBy: activeSortBy,
       }), [view.viewMode, view.workspaceId, view.filter, activeSortBy])
+      const selectedRows = useMemo(
+        () => selectRows(searchedRows, selectionView, config, view.pinnedOrder),
+        [searchedRows, selectionView, config, view.pinnedOrder],
+      )
+      const timeBounds = useMemo(() => localTimeGroupBounds(now), [now])
+      const timeBoundsKey = `${timeBounds.today}:${timeBounds.yesterday}:${timeBounds.week}:${timeBounds.month}`
       const naturalDerived = useMemo(() => {
-        const selected = selectRows(searchedRows, selectionView, config, view.pinnedOrder)
-        if (!sessionTimeGroupingForView(selectionView, config)) return selected
-        const rows = selected.rows.filter(row => row.pinnedSession === true
-          || rowTimeDimensionEnabled(row, selectionView.sortBy, now, config))
-        return { ...selected, rows, rest: rows.filter(row => row.pinnedSession !== true) }
-      }, [searchedRows, selectionView, config, view.pinnedOrder, now])
+        if (!sessionTimeGroupingForView(selectionView, config)) return selectedRows
+        const rows = selectedRows.rows.filter(row => row.pinnedSession === true
+          || rowTimeDimensionEnabled(row, selectionView.sortBy, now, config, timeBounds))
+        return { ...selectedRows, rows, rest: rows.filter(row => row.pinnedSession !== true) }
+      }, [selectedRows, selectionView, config, timeBoundsKey])
       const currentVisitedAt = currentSessionId ? (visited?.seen?.[currentSessionId] || '') : ''
       const stableOrderKey = `${scrollScope}|${activeSortBy}|${view.filter}|${normalizeSearchQuery(searchQuery)}|${currentSessionId || ''}|${currentVisitedAt}|${timeDimensionSignature(config)}`
       const derived = useMemo(() => {

@@ -185,6 +185,10 @@ Then install the directory as a DSH bundle (for example with the plugin manager'
 - Session rows are built once per session/status/workspace change and shared by the sidebar and the dock; the dock no longer runs a second full aggregation pass.
 - The normalized config object is memoized, so unrelated UI state changes (selection, toast, dialog) do not invalidate row and group memos.
 - Folder and workspace grouping uses bucket maps instead of filtering the whole list once per group.
+- Local time-bucket edges are computed once per batch instead of allocating several `Date` objects per session. `buildTimeGroups`, time-dimension filtering and top-level folder bucket assignment all reuse those edges.
+- The one-minute clock tick now only refreshes displayed relative time. Recent/single derivation is reused until the local Today/Yesterday/Week/Month/Earlier boundaries actually change, and All-workspaces folder time grouping no longer re-runs row selection/group memos on each minute tick.
+- Row selection deduplicates and scopes in one pass; sorting decorates each row's timestamp once before sorting; group sort keys are calculated once and reused by ordering and folder bucket assignment; pinned order ranks come from one lookup map; rows without subagents share an immutable empty child-ID list.
+- Top-level workspace bucket construction assigns every root once in a single pass rather than filtering the workspace list for every bucket.
 - The sidebar mount observer watches only the workspace region's child list, not the whole document subtree.
 - Native region headers are plain DOM headers with a single scoped `MutationObserver` each; they only toggle CSS attributes and never re-render, move, or re-register third-party slot occupants. No polling or extra dependencies are added.
 - Pinned rows are derived from the existing `allRows` memo; ordering is a small index map, duplicate filtering is a display-only partition of the already filtered rows, and drag state is local to the sidebar. Session counts, status stats, collapsed hints, workspace counts, and time buckets deduplicate by session ID before tallying. No extra session subscriptions, polling, or stored session content are added.
@@ -195,7 +199,10 @@ Then install the directory as a DSH bundle (for example with the plugin manager'
 
 ```powershell
 npm run check
+npm run benchmark
 ```
+
+`npm run benchmark` is a synthetic, dependency-free Node benchmark over 1,800 / 3,600 / 5,400 sessions (60 / 120 / 180 workspaces). On the development machine, the 5,400-session full derived pipeline (`selectRows → buildPinView → groupRows`) improved from roughly 39 ms to roughly 11 ms median after these changes; folder time grouping, sorting, and time-bucket classification each improved by about 70–82%. Absolute timings depend on hardware and are not asserted as tests.
 
 The unit suite covers config defaults, unified primary-state counts, recent-view global scope and workspace restoration, local search combined with filters, compact counts, independent row controls, native/enhanced switching, render-failure fallback, native-search reveal and focus, native session/workspace menus, permissions, pin feedback and safe undo, settings dialog reuse, stop progress, plus the earlier pinning, grouping, collapse, and whole-task stop cases.
 
