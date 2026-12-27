@@ -204,16 +204,17 @@ test('session state priority is pending, running, child running, unread, idle', 
   assert.equal(disabled.unread, false)
 })
 
-test('deriveRows hides blank, subagent, and archived rows and computes counts', () => {
+test('deriveRows shows blank New session rows while hiding subagent, side, and archived rows and computes counts', () => {
   const { list, statuses, workspaces } = sample()
   const derived = core.deriveRows({
     list, statuses, workspaces, rememberedUnread: new Set(), config, view: baseView,
     folders: { folders: [] }, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
   })
-  assert.deepEqual(derived.rows.map(row => row.id), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(derived.rows.map(row => row.id), ['a', 'b', 'c', 'd', 'e'])
+  assert.equal(derived.rows.find(row => row.id === 'e').title, '新会话')
   assert.deepEqual(derived.pinnedRows.map(row => row.id), ['b'])
-  assert.deepEqual(derived.rest.map(row => row.id), ['a', 'c', 'd'])
-  assert.deepEqual(derived.counts, { all: 4, running: 2, pending: 1, unread: 1 })
+  assert.deepEqual(derived.rest.map(row => row.id), ['a', 'c', 'd', 'e'])
+  assert.deepEqual(derived.counts, { all: 5, running: 2, pending: 1, unread: 1 })
 })
 
 test('buildAllRows plus selectRows is equivalent to deriveRows', () => {
@@ -245,7 +246,7 @@ test('status filters, workspace scope, and created-time sorting work', () => {
   assert.deepEqual(scoped.rows.map(row => row.id), ['c', 'd'])
   assert.deepEqual(scoped.counts, { all: 2, running: 1, pending: 1, unread: 0 })
   const created = core.deriveRows({ ...args, view: { ...baseView, sortBy: 'created' } })
-  assert.deepEqual(created.rows.map(row => row.id), ['d', 'c', 'b', 'a'])
+  assert.deepEqual(created.rows.map(row => row.id), ['e', 'd', 'c', 'b', 'a'])
 })
 
 test('groupRows leads with folders and pinned workspaces, then ordinary workspaces', () => {
@@ -259,10 +260,11 @@ test('groupRows leads with folders and pinned workspaces, then ordinary workspac
   const groups = core.groupRows(derived.rest, workspaces, { ...baseView, pinnedWorkspaces: ['w2'] }, config, {
     folders: [{ id: 'f1', name: 'Focus', sessionIds: ['d'] }],
   }, t)
-  assert.deepEqual(groups.map(group => group.key), ['folder:f1', 'workspace:w2', 'workspace:w1'])
+  assert.deepEqual(groups.map(group => group.key), ['folder:f1', 'workspace:w2', 'workspace:w1', 'ungrouped'])
   assert.deepEqual(groups[0].rows.map(row => row.id), ['d'])
   assert.deepEqual(groups[1].rows.map(row => row.id), ['c'])
   assert.deepEqual(groups[2].rows.map(row => row.id), ['a'])
+  assert.deepEqual(groups[3].rows.map(row => row.id), ['e'])
   assert.equal(groups[1].pinned, true)
 })
 
@@ -618,8 +620,8 @@ test('recent sessions are truly global while grouped view restores the stored wo
     folders: { folders: [] }, firstSeen: { seen: { a: 10, b: 20, c: 30, d: 40 } }, t,
   }
   const recent = core.deriveRows({ ...args, view: { ...baseView, viewMode: 'flat', workspaceId: 'w1' } })
-  assert.deepEqual(recent.rows.map(row => row.id), ['a', 'b', 'c', 'd'])
-  assert.deepEqual(recent.counts, { all: 4, running: 2, pending: 1, unread: 1 })
+  assert.deepEqual(recent.rows.map(row => row.id), ['a', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(recent.counts, { all: 5, running: 2, pending: 1, unread: 1 })
   assert.equal(core.effectiveWorkspaceId({ viewMode: 'flat', workspaceId: 'w1' }), null)
 
   const grouped = core.deriveRows({ ...args, view: { ...baseView, viewMode: 'grouped', workspaceId: 'w1' } })
@@ -677,6 +679,69 @@ test('local quick search matches titles and workspace names and combines with fi
   assert.deepEqual(core.filterRowsBySearch(rows, 'gamma two').map(row => row.id), ['c'])
   assert.deepEqual(core.filterRowsBySearch(rows, 'alpha two'), [])
   assert.equal(core.matchesSearch(rows[1], 'beta report'), true)
+})
+
+test('archived visibility modes include archived rows only when requested and hide side-origin sessions', () => {
+  const sampleSet = sample()
+  const side = {
+    ...sampleSet.list,
+    ids: [...sampleSet.list.ids, 'h'],
+    byId: {
+      ...sampleSet.list.byId,
+      h: { id: 'h', displayTitle: 'Side conversation', updatedAt: 70, blank: false, origin: 'side', retainedBy: {} },
+    },
+  }
+  const args = {
+    list: side, statuses: sampleSet.statuses, workspaces: sampleSet.workspaces,
+    rememberedUnread: new Set(), config, folders: { folders: [] }, firstSeen: { seen: {} }, t,
+  }
+  const hidden = core.deriveRows({ ...args, view: { ...baseView, archivedFilter: 'hide' } })
+  assert.deepEqual(hidden.rows.map(row => row.id), ['a', 'b', 'c', 'd', 'e'])
+  assert.equal(hidden.rows.some(row => row.id === 'h'), false, 'side conversations stay hidden like native')
+  const shown = core.deriveRows({ ...args, includeArchived: true, view: { ...baseView, archivedFilter: 'show' } })
+  assert.deepEqual(shown.rows.map(row => row.id), ['a', 'b', 'c', 'd', 'e', 'g'])
+  assert.equal(shown.rows.find(row => row.id === 'g').archived, true)
+  assert.equal(shown.rows.find(row => row.id === 'g').pinnedSession, false, 'archived rows are never pinned rows')
+  const only = core.deriveRows({ ...args, includeArchived: true, view: { ...baseView, archivedFilter: 'only' } })
+  assert.deepEqual(only.rows.map(row => row.id), ['g'])
+  assert.equal(core.archivedFilterForView({ archivedFilter: 'bogus' }), 'hide')
+})
+
+test('manual sorting follows stored session and workspace order without changing tie safety', () => {
+  const rows = [
+    { id: 'a', workspaceId: 'w1', updatedAt: 50, createdAt: 10, state: { primary: 'idle', tone: 'idle' } },
+    { id: 'b', workspaceId: 'w2', updatedAt: 40, createdAt: 20, state: { primary: 'idle', tone: 'idle' } },
+    { id: 'c', workspaceId: 'w1', updatedAt: 30, createdAt: 30, state: { primary: 'idle', tone: 'idle' } },
+    { id: 'd', workspaceId: 'w2', updatedAt: 20, createdAt: 40, state: { primary: 'idle', tone: 'idle' } },
+  ]
+  assert.ok(core.SORT_MODES.includes('manual'))
+  assert.equal(core.sortLabelKey('manual'), 'more.manual')
+  assert.deepEqual(core.sortRows(rows, 'manual', config, ['c', 'a']).map(row => row.id), ['c', 'a', 'b', 'd'])
+  assert.deepEqual(core.sortRows(rows, 'manual', config, []).map(row => row.id), ['a', 'b', 'c', 'd'])
+  const view = { ...baseView, sortBy: 'manual', manualSessionOrder: ['d', 'b', 'a', 'c'], manualWorkspaceOrder: ['w2', 'w1'] }
+  const selected = core.selectRows(rows, view, config, [])
+  assert.deepEqual(selected.rows.map(row => row.id), ['d', 'b', 'a', 'c'])
+  const workspaces = {
+    items: [
+      { workspaceId: 'w1', title: 'One', path: '/one' },
+      { workspaceId: 'w2', title: 'Two', path: '/two' },
+    ],
+  }
+  const groups = core.groupRows(selected.rest, workspaces, view, config, { folders: [] }, t)
+  assert.deepEqual(groups.map(group => group.key), ['workspace:w2', 'workspace:w1'])
+  const reversed = core.groupRows(selected.rest, workspaces, { ...view, manualWorkspaceOrder: ['w1', 'w2'] }, config, { folders: [] }, t)
+  assert.deepEqual(reversed.map(group => group.key), ['workspace:w1', 'workspace:w2'])
+})
+
+test('duplicate workspace titles receive distinguishing native path suffixes', () => {
+  const suffixes = core.distinguishingPathSuffixes([
+    { id: 'a', title: 'Repo', path: '/work/alpha/repo' },
+    { id: 'b', title: 'Repo', path: '/work/beta/repo' },
+    { id: 'c', title: 'Unique', path: '/work/unique' },
+  ])
+  assert.equal(suffixes.get('a'), 'alpha/repo')
+  assert.equal(suffixes.get('b'), 'beta/repo')
+  assert.equal(suffixes.has('c'), false)
 })
 
 test('large counts compact only for narrow display while retaining exact values', () => {
@@ -847,7 +912,7 @@ test('global and workspace scopes coexist on the same session set and sort in th
   const flatDerived = core.selectRows(allRows, flatView, pinConfig, order)
   const flatPinView = core.buildPinView(allRows, flatDerived, flatView, pinConfig)
   assert.deepEqual(flatPinView.globalPinnedRows.map(row => row.id), ['a'])
-  assert.deepEqual(flatPinView.listRows.map(row => row.id), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(flatPinView.listRows.map(row => row.id), ['a', 'b', 'c', 'd', 'e'])
 
   const scopedView = { ...view, workspaceId: 'w2' }
   const scopedDerived = core.selectRows(allRows, scopedView, pinConfig, order)

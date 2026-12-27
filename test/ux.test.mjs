@@ -54,9 +54,14 @@ const primitives = {
       onClick: () => onChange(option.value),
     }, option.label)),
   ),
-  Menu: ({ open, anchor, items, onSelect, selectedId }) => React.createElement('div', { className: 'test-menu', 'data-selected-id': selectedId || undefined },
+  Menu: ({ open, anchor, items, onSelect, selectedId, search }) => React.createElement('div', { className: 'test-menu', 'data-selected-id': selectedId || undefined },
     anchor,
     open ? React.createElement('div', { role: 'menu' },
+      search ? React.createElement('input', {
+        type: 'text', className: 'test-menu-search', value: search.value,
+        'aria-label': search.label, placeholder: search.label,
+        onChange: event => search.onChange?.(event.target.value),
+      }) : null,
       items.map(item => {
         if (item.type === 'separator') return null
         if (item.submenu) {
@@ -84,6 +89,7 @@ const primitives = {
     : null,
   Toast: ({ text, tone }) => React.createElement('div', { 'data-toast': text, 'data-tone': tone || 'info' }, text),
   IconArchiveOutlineRegular: icon('archive'),
+  IconUnarchiveOutlineRegular: icon('unarchive'),
   IconCheckOutlineRegular: icon('check'),
   IconChevronDownOutlineRegular: icon('chevron-down'),
   IconChevronRightOutlineRegular: icon('chevron-right'),
@@ -182,6 +188,18 @@ function input(element, value) {
   setter.call(element, value)
   element.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
   element.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+}
+
+function dispatchDrag(element, type, { clientY = 0 } = {}) {
+  const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientY })
+  const data = { effectAllowed: '', dropEffect: '', setData() {}, getData() { return '' } }
+  Object.defineProperty(event, 'dataTransfer', { configurable: true, value: data })
+  element.dispatchEvent(event)
+  return event
+}
+
+function stubRect(element, top, height = 32) {
+  element.getBoundingClientRect = () => ({ top, bottom: top + height, left: 0, right: 300, width: 300, height, x: 0, y: top, toJSON() {} })
 }
 
 function selectValue(element, value) {
@@ -911,7 +929,7 @@ test('local toolbar search is collapsible, combines with filters, exits on Escap
     const searchInput = document.querySelector('.dsh-sc-search-input')
     assert.ok(searchInput, 'search field opens in the toolbar region')
     assert.equal(document.activeElement, searchInput)
-    assert.equal(searchInput.getAttribute('placeholder'), '搜索本地会话标题或工作区名…')
+    assert.equal(searchInput.getAttribute('placeholder'), '搜索会话标题、工作区名或聊天内容…')
 
     await act(async () => { click(document.querySelector('.dsh-sc-filter-tab--pending')) })
     assert.deepEqual(rowIds(), ['c'])
@@ -4258,6 +4276,234 @@ test('Locate reports a disabled time dimension when its session bucket is hidden
     assert.ok(toast && toast.textContent.includes('当前会话所在的时间维度已关闭'))
     assert.equal(document.querySelector('.dsh-sc-row.is-located'), null)
     assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('archived visibility modes expose archived rows inline with guarded open and restore controls', async () => {
+  setupDom({ header: false })
+  const workspaces = {
+    items: [
+      { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b'] },
+      { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
+    ],
+    archivedSessionIds: ['b'],
+    pinnedSessionIds: [],
+  }
+  const c = createHarness({ workspaces, config: { animations: false, stableOrder: false } })
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  const ids = () => Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id'))
+  try {
+    assert.deepEqual(ids(), ['a', 'c', 'd'])
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    assert.ok(document.querySelector('[data-menu-item="archived-filter:show"]'), 'More exposes all archived filter modes')
+    await act(async () => { click(document.querySelector('[data-menu-item="archived-filter:show"]')) })
+    assert.equal(c.stores.view.getSnapshot().archivedFilter, 'show')
+    assert.deepEqual(ids(), ['a', 'b', 'c', 'd'])
+    const archived = document.querySelector('.dsh-sc-row[data-session-id="b"]')
+    assert.ok(archived.classList.contains('is-archived'))
+    assert.ok(archived.querySelector('.dsh-sc-row-unarchive'))
+    await act(async () => { click(archived.querySelector('.dsh-sc-row-open')) })
+    await flush(2)
+    assert.deepEqual(c.calls.open, [], 'archived rows do not open')
+    assert.ok(document.querySelector('[data-toast]').textContent.includes('不能直接打开'))
+    await act(async () => { click(archived.querySelector('.dsh-sc-row-unarchive')) })
+    await flush(2)
+    assert.deepEqual(c.calls.unarchive, ['b'])
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="archived-filter:only"]')) })
+    assert.deepEqual(ids(), ['b'])
+    assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 1)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('local search includes remote chat-content hits, snippets, pending and refine hints', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ config: { animations: false } })
+  let resolveSearch
+  let observedSignal
+  const queries = []
+  c.services.sessions.search = (query, signal) => {
+    queries.push(query)
+    observedSignal = signal
+    return new Promise(resolve => { resolveSearch = resolve })
+  }
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  const ids = () => Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id'))
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await act(async () => { input(document.querySelector('.dsh-sc-search-input'), 'needle in conversation') })
+    assert.ok(document.querySelector('.dsh-sc-search-status').textContent.includes('正在搜索会话内容'))
+    await flush(220)
+    assert.deepEqual(queries, ['needle in conversation'])
+    assert.ok(document.querySelector('.dsh-sc-search-status').textContent.includes('正在搜索会话内容'))
+    await act(async () => {
+      resolveSearch({ ok: true, value: { items: [{ sessionId: 'd', snippet: '…the needle appears in chat…' }], hasMore: true } })
+    })
+    await flush(10)
+    assert.deepEqual(ids(), ['d'], 'remote-only content match appears even without a local title hit')
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="d"] .dsh-sc-row-snippet').textContent.includes('needle appears'))
+    assert.ok(document.querySelector('.dsh-sc-search-status').textContent.includes('还有更多匹配'))
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    assert.equal(observedSignal.aborted, true, 'closing search aborts the in-flight native search')
+    assert.equal(document.querySelector('.dsh-sc-search-status'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('workspace switcher searches titles and paths and disambiguates duplicate titles', async () => {
+  setupDom({ header: false })
+  const workspaces = {
+    items: [
+      { workspaceId: 'w1', title: 'Repo', path: '/work/alpha/repo', sessionIds: ['a', 'b'] },
+      { workspaceId: 'w2', title: 'Repo', path: '/work/beta/repo', sessionIds: ['c', 'd'] },
+    ],
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+  }
+  const c = createHarness({ workspaces, config: { animations: false } })
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    assert.ok(document.querySelector('.test-menu-search'), 'multiple workspaces expose the controlled Menu search field')
+    const one = document.querySelector('[data-menu-item="ws:w1"]')
+    const two = document.querySelector('[data-menu-item="ws:w2"]')
+    assert.ok(one.textContent.includes('Repo') && one.textContent.includes('alpha/repo'))
+    assert.ok(two.textContent.includes('Repo') && two.textContent.includes('beta/repo'))
+    await act(async () => { input(document.querySelector('.test-menu-search'), 'beta') })
+    assert.equal(document.querySelector('[data-menu-item="ws:w1"]'), null)
+    assert.ok(document.querySelector('[data-menu-item="ws:w2"]').textContent.includes('beta/repo'))
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w2"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w2')
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    assert.equal(document.querySelector('.test-menu-search').value, '', 'search clears after switching or closing')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('double-clicking a session title edits inline and commits through the native session service', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ config: { animations: false } })
+  const renames = []
+  c.services.sessions.using = async (id, options, operation) => {
+    const result = await operation({
+      binding: { session: { rename: async title => { renames.push({ id, title, source: options.source }); return { ok: true } } } },
+    })
+    return result ?? { ok: true }
+  }
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    let title = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-title')
+    await act(async () => { title.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+    await flush(2)
+    let editor = document.querySelector('.dsh-sc-rename-input')
+    assert.ok(editor)
+    assert.equal(document.activeElement, editor)
+    assert.deepEqual(c.calls.open, [], 'entering rename must not open the session')
+    await act(async () => { input(editor, 'Alpha renamed') })
+    await act(async () => { keydown(editor, 'Enter') })
+    await flush(5)
+    assert.deepEqual(renames, [{ id: 'a', title: 'Alpha renamed', source: 'workspaceOperation' }])
+    assert.equal(document.querySelector('.dsh-sc-rename-input'), null)
+    title = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-title')
+    await act(async () => { title.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+    await flush(2)
+    editor = document.querySelector('.dsh-sc-rename-input')
+    await act(async () => { input(editor, 'Do not save') })
+    await act(async () => { keydown(editor, 'Escape') })
+    await flush(5)
+    assert.equal(renames.length, 1, 'Escape cancels without calling the session service')
+    assert.equal(document.querySelector('.dsh-sc-rename-input'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('manual sort enables drag-reordering for ordinary sessions and workspaces and persists the order', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ config: { animations: false } })
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  const ids = () => Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id'))
+  try {
+    assert.deepEqual(ids(), ['a', 'b', 'c', 'd'])
+    await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
+    assert.ok(document.querySelector('[data-menu-item="sort:manual"]'))
+    await act(async () => { click(document.querySelector('[data-menu-item="sort:manual"]')) })
+    assert.equal(c.stores.view.getSnapshot().sortBy, 'manual')
+    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="d"]').getAttribute('draggable'), 'true')
+
+    let source = document.querySelector('.dsh-sc-row[data-session-id="b"]')
+    let target = document.querySelector('.dsh-sc-row[data-session-id="a"]')
+    stubRect(target, 100)
+    await act(async () => { dispatchDrag(source, 'dragstart') })
+    assert.ok(source.classList.contains('is-manual-dragging'))
+    await act(async () => { dispatchDrag(target, 'dragover', { clientY: 104 }) })
+    assert.ok(target.classList.contains('is-drop-before'))
+    await act(async () => { dispatchDrag(target, 'drop', { clientY: 104 }) })
+    await flush(2)
+    assert.deepEqual(c.stores.view.getSnapshot().manualSessionOrder, ['b', 'a', 'c', 'd'])
+    assert.deepEqual(ids(), ['b', 'a', 'c', 'd'])
+
+    source = document.querySelector('.dsh-sc-row[data-session-id="c"]')
+    target = document.querySelector('.dsh-sc-row[data-session-id="d"]')
+    stubRect(target, 100)
+    await act(async () => { dispatchDrag(source, 'dragstart') })
+    await act(async () => { dispatchDrag(target, 'dragover', { clientY: 130 }) })
+    assert.ok(target.classList.contains('is-drop-after'))
+    await act(async () => { dispatchDrag(target, 'drop', { clientY: 130 }) })
+    await flush(2)
+    assert.deepEqual(c.stores.view.getSnapshot().manualSessionOrder, ['b', 'a', 'd', 'c'])
+    assert.deepEqual(ids(), ['b', 'a', 'd', 'c'])
+
+    const group = title => Array.from(document.querySelectorAll('.dsh-sc-group-head')).find(node => node.textContent.includes(title))
+    const two = group('Two')
+    const one = group('One')
+    assert.equal(two.getAttribute('draggable'), 'true')
+    stubRect(one, 200)
+    await act(async () => { dispatchDrag(two, 'dragstart') })
+    await act(async () => { dispatchDrag(one, 'dragover', { clientY: 204 }) })
+    assert.ok(one.classList.contains('is-drop-before'))
+    await act(async () => { dispatchDrag(one, 'drop', { clientY: 204 }) })
+    await flush(2)
+    assert.deepEqual(c.stores.view.getSnapshot().manualWorkspaceOrder, ['w2', 'w1'])
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-group-title')).map(node => node.textContent), ['Two', 'One'])
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('blank New session rows stay visible and openable without inline rename', async () => {
+  setupDom({ header: false })
+  const list = {
+    phase: 'ready',
+    ids: ['a', 'blank'],
+    byId: {
+      a: { id: 'a', displayTitle: 'Alpha', updatedAt: NOW - 60_000, blank: false, retainedBy: {} },
+      blank: { id: 'blank', title: '', updatedAt: NOW - 30_000, blank: true, retainedBy: {} },
+    },
+    projectionsBySession: {},
+  }
+  const workspaces = {
+    items: [{ workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'blank'] }],
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+  }
+  const c = createHarness({ list, workspaces, config: { animations: false } })
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    const blank = document.querySelector('.dsh-sc-row[data-session-id="blank"]')
+    assert.ok(blank)
+    const title = blank.querySelector('.dsh-sc-row-title')
+    assert.equal(title.textContent, '新会话')
+    await act(async () => { title.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+    assert.equal(document.querySelector('.dsh-sc-rename-input'), null)
+    await act(async () => { click(blank.querySelector('.dsh-sc-row-open')) })
+    assert.deepEqual(c.calls.open, ['blank'])
   } finally {
     await unmount(root)
   }

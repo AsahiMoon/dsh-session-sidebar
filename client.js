@@ -34,6 +34,7 @@ window.__ModuleLoader__.load({
       IconPinOutlineRegular,
       IconStopFillRegular,
       IconTrashOutlineRegular,
+      IconUnarchiveOutlineRegular,
     } = P
 
     const NS = 'sessionControl'
@@ -122,7 +123,8 @@ window.__ModuleLoader__.load({
       '180': '180px',
       '260': '260px',
     })
-    const SORT_MODES = Object.freeze(['updated', 'visited', 'created'])
+    const SORT_MODES = Object.freeze(['updated', 'visited', 'created', 'manual'])
+    const ARCHIVED_FILTERS = Object.freeze(['hide', 'show', 'only'])
     const TIME_GROUP_BUCKETS = Object.freeze(['today', 'yesterday', 'week', 'month', 'earlier'])
     const TIME_GROUP_TITLE_KEYS = Object.freeze({
       today: 'timeGroup.today',
@@ -453,7 +455,7 @@ window.__ModuleLoader__.load({
         'setting.reset': '恢复默认设置',
         'setting.resetDesc': '清除本插件的用户覆盖，恢复全部默认值。',
         'setting.sessionSearch': '会话搜索',
-        'setting.sessionSearchDesc': '在工具栏显示本地会话搜索；关闭后不显示搜索控件，原生搜索仍可使用。',
+        'setting.sessionSearchDesc': '在工具栏显示会话搜索（标题、工作区名与聊天内容）；关闭后不显示搜索控件，原生搜索仍可使用。',
         'setting.stableOrder': '列表顺序稳定模式',
         'setting.stableOrderDesc': '后台任务更新时间变化时不跳动已有行；切换排序、视图、筛选、搜索或当前会话时重新排序。',
         'setting.rememberScroll': '滚动位置记忆',
@@ -478,6 +480,11 @@ window.__ModuleLoader__.load({
         'more.updated': '最近活动时间',
         'more.visited': '最近访问时间',
         'more.created': '创建时间',
+        'more.manual': '手动排序',
+        'more.archivedFilter': '归档显示',
+        'archive.filter.hide': '隐藏已归档',
+        'archive.filter.show': '显示已归档',
+        'archive.filter.only': '仅显示已归档',
         'more.newFolder': '新建文件夹',
         'more.archived': '已归档会话',
         'more.multiSelect': '多选模式',
@@ -486,6 +493,8 @@ window.__ModuleLoader__.load({
         'workspace.all': '全部工作区',
         'workspace.add': '添加工作区…',
         'workspace.switch': '切换工作区',
+        'workspace.searchLabel': '搜索工作区标题或路径',
+        'workspace.searchEmpty': '没有匹配的工作区',
         'workspace.ungrouped': '未分组',
         'workspace.defaultName': '默认工作区',
         'workspace.pin': '置顶工作区',
@@ -511,8 +520,13 @@ window.__ModuleLoader__.load({
         'row.showMoreAria': '显示更多剩余 {count} 个会话',
         'row.branchHint': '分支：{branch}',
         'row.archive': '归档会话',
+        'row.unarchive': '恢复会话',
+        'row.archived': '已归档',
+        'row.rename': '重命名会话',
+        'row.renameInput': '会话名称',
         'row.moveToFolder': '移动到文件夹',
         'row.select': '选择会话',
+        'session.new': '新会话',
         'state.running': '运行中',
         'state.subagent': '子智能体运行中',
         'state.approval': '等待审批',
@@ -555,6 +569,8 @@ window.__ModuleLoader__.load({
         'toast.unpinFailed': '取消置顶失败，请重试。',
         'toast.archiveFailed': '归档失败；运行中的会话需要先停止或等待完成。',
         'toast.unarchiveFailed': '恢复会话失败，请重试。',
+        'toast.renameFailed': '重命名会话失败，请重试。',
+        'toast.archivedNotOpenable': '已归档会话不能直接打开，请先恢复。',
         'toast.folderCreated': '已创建文件夹。',
         'toast.folderDeleted': '已删除文件夹，会话已回到工作区分组。',
         'toast.moved': '已移动会话。',
@@ -595,6 +611,7 @@ window.__ModuleLoader__.load({
         'selection.done': '完成',
         'empty.noSessions': '还没有会话',
         'empty.noMatch': '没有符合条件的会话',
+        'empty.noArchived': '没有已归档会话',
         'empty.clearFilters': '清除筛选',
         'row.pinDefaultGlobal': '置顶到全局（默认范围）',
         'row.pinDefaultWorkspace': '置顶到工作区（默认范围）',
@@ -612,7 +629,7 @@ window.__ModuleLoader__.load({
         'pin.scopeOptionWorkspace': '工作区内置顶',
         'mode.switchNative': '切换到原生侧栏',
         'mode.nativeTitle': '正在使用原生侧栏',
-        'mode.nativeDesc': '工作区浏览器的目录树、拖排、重命名、扩展与搜索均保持原生可用。',
+        'mode.nativeDesc': '使用 DSH 原生工作区浏览器；扩展与原生视图选项保持原样。',
         'mode.crashedTitle': '增强侧栏未能显示',
         'mode.crashedDesc': '已恢复原生侧栏，原生功能可继续使用。',
         'mode.restoreEnhanced': '恢复增强侧栏',
@@ -620,9 +637,12 @@ window.__ModuleLoader__.load({
         'mode.enhancedLabel': '增强会话侧栏',
         'search.open': '搜索会话',
         'search.close': '收起搜索',
-        'search.placeholder': '搜索本地会话标题或工作区名…',
-        'search.label': '本地会话快速搜索',
+        'search.placeholder': '搜索会话标题、工作区名或聊天内容…',
+        'search.label': '会话搜索',
         'search.clear': '清除搜索内容',
+        'search.pending': '正在搜索会话内容…',
+        'search.hasMore': '还有更多匹配，请输入更具体的关键词',
+        'search.error': '内容搜索暂时不可用，仅显示标题和工作区匹配。',
         'state.short.running': '运行中',
         'state.short.subagent': '子智能体',
         'state.short.approval': '待审批',
@@ -781,7 +801,7 @@ window.__ModuleLoader__.load({
         'setting.reset': 'Restore defaults',
         'setting.resetDesc': 'Clear this plugin\'s user overrides and restore every default.',
         'setting.sessionSearch': 'Session search',
-        'setting.sessionSearchDesc': 'Show local session search in the toolbar; when off, the search control is not shown and native search remains available.',
+        'setting.sessionSearchDesc': 'Show toolbar search for titles, workspace names, and chat content; when off, the search control is hidden and native search remains available.',
         'setting.stableOrder': 'Stable list order',
         'setting.stableOrderDesc': 'Keep established rows in place when background updates change timestamps; sorting, view, filter, search, workspace, or current-session changes establish a new order.',
         'setting.rememberScroll': 'Remember scroll positions',
@@ -806,6 +826,11 @@ window.__ModuleLoader__.load({
         'more.updated': 'Last updated',
         'more.visited': 'Last visited',
         'more.created': 'Created time',
+        'more.manual': 'Manual order',
+        'more.archivedFilter': 'Archived filter',
+        'archive.filter.hide': 'Hide archived',
+        'archive.filter.show': 'Show archived',
+        'archive.filter.only': 'Only archived',
         'more.newFolder': 'New folder',
         'more.archived': 'Archived sessions',
         'more.multiSelect': 'Multi-select',
@@ -814,6 +839,8 @@ window.__ModuleLoader__.load({
         'workspace.all': 'All workspaces',
         'workspace.add': 'Add workspace…',
         'workspace.switch': 'Switch workspace',
+        'workspace.searchLabel': 'Search workspace titles or paths',
+        'workspace.searchEmpty': 'No matching workspaces',
         'workspace.ungrouped': 'Ungrouped',
         'workspace.defaultName': 'Default workspace',
         'workspace.pin': 'Pin workspace',
@@ -839,8 +866,13 @@ window.__ModuleLoader__.load({
         'row.showMoreAria': 'Show {count} more sessions',
         'row.branchHint': 'Branch: {branch}',
         'row.archive': 'Archive session',
+        'row.unarchive': 'Restore session',
+        'row.archived': 'Archived',
+        'row.rename': 'Rename session',
+        'row.renameInput': 'Session name',
         'row.moveToFolder': 'Move to folder',
         'row.select': 'Select session',
+        'session.new': 'New session',
         'state.running': 'Running',
         'state.subagent': 'Subagent running',
         'state.approval': 'Awaiting approval',
@@ -883,6 +915,8 @@ window.__ModuleLoader__.load({
         'toast.unpinFailed': 'Could not unpin. Try again.',
         'toast.archiveFailed': 'Could not archive; running sessions must stop or finish first.',
         'toast.unarchiveFailed': 'Could not restore the session. Try again.',
+        'toast.renameFailed': 'Could not rename the session. Try again.',
+        'toast.archivedNotOpenable': 'Archived sessions cannot be opened directly. Restore the session first.',
         'toast.folderCreated': 'Folder created.',
         'toast.folderDeleted': 'Folder deleted; its sessions returned to workspace groups.',
         'toast.moved': 'Session moved.',
@@ -923,6 +957,7 @@ window.__ModuleLoader__.load({
         'selection.done': 'Done',
         'empty.noSessions': 'No sessions yet',
         'empty.noMatch': 'No sessions match this view',
+        'empty.noArchived': 'No archived sessions',
         'empty.clearFilters': 'Clear filters',
         'row.pinDefaultGlobal': 'Pin to global (default scope)',
         'row.pinDefaultWorkspace': 'Pin to workspace (default scope)',
@@ -940,7 +975,7 @@ window.__ModuleLoader__.load({
         'pin.scopeOptionWorkspace': 'Workspace pin',
         'mode.switchNative': 'Switch to native sidebar',
         'mode.nativeTitle': 'Using the native sidebar',
-        'mode.nativeDesc': 'Workspace tree, drag sorting, rename, extensions, and search stay available natively.',
+        'mode.nativeDesc': 'Use DSH’s original workspace browser; extensions and native view options stay as they are.',
         'mode.crashedTitle': 'Enhanced sidebar could not render',
         'mode.crashedDesc': 'The native sidebar was restored, so native features keep working.',
         'mode.restoreEnhanced': 'Restore enhanced sidebar',
@@ -948,9 +983,12 @@ window.__ModuleLoader__.load({
         'mode.enhancedLabel': 'Enhanced session sidebar',
         'search.open': 'Search sessions',
         'search.close': 'Close search',
-        'search.placeholder': 'Search local session titles or workspace names…',
-        'search.label': 'Quick local session search',
+        'search.placeholder': 'Search session titles, workspaces, or chat content…',
+        'search.label': 'Session search',
         'search.clear': 'Clear search text',
+        'search.pending': 'Searching session content…',
+        'search.hasMore': 'More matches exist; refine your search to see them.',
+        'search.error': 'Content search is unavailable; showing title and workspace matches only.',
         'state.short.running': 'Running',
         'state.short.subagent': 'Subagent',
         'state.short.approval': 'Approval',
@@ -1209,6 +1247,10 @@ window.__ModuleLoader__.load({
       return view.workspaceId || null
     }
 
+    function archivedFilterForView(view) {
+      return ARCHIVED_FILTERS.includes(view?.archivedFilter) ? view.archivedFilter : 'hide'
+    }
+
     function singleWorkspaceIdFor(view) {
       if (!view || view.viewMode !== 'grouped' || !view.workspaceId) return null
       return view.workspaceId
@@ -1224,6 +1266,7 @@ window.__ModuleLoader__.load({
     }
 
     function sortLabelKey(sortBy) {
+      if (sortBy === 'manual') return 'more.manual'
       if (sortBy === 'created') return 'more.created'
       if (sortBy === 'visited') return 'more.visited'
       return 'more.updated'
@@ -1371,13 +1414,39 @@ window.__ModuleLoader__.load({
       return title || t('workspace.ungrouped')
     }
 
-    function sortRows(rows, sortBy, config) {
-      const entries = (rows || []).map(row => ({
+    function distinguishingPathSuffixes(rows) {
+      const entries = (rows || []).map(row => ({ ...row, parts: String(row?.path || '').split(/([\\/])/) }))
+      const suffix = (parts, count) => parts.slice(-(2 * count - 1)).join('')
+      const suffixes = new Map()
+      for (const entry of entries) {
+        const peers = entries.filter(other => other !== entry && other.title === entry.title)
+        if (peers.length === 0) continue
+        let count = 1
+        while (2 * count - 1 < entry.parts.length
+          && (suffix(entry.parts, count) === ''
+            || peers.some(peer => suffix(peer.parts, count) === suffix(entry.parts, count)))) count++
+        suffixes.set(entry.id, suffix(entry.parts, count))
+      }
+      return suffixes
+    }
+
+    function sortRows(rows, sortBy, config, manualOrder) {
+      const manualRanks = sortBy === 'manual' ? new Map() : null
+      if (manualRanks) {
+        for (const [index, id] of (Array.isArray(manualOrder) ? manualOrder : []).entries()) {
+          if (!manualRanks.has(id)) manualRanks.set(id, index)
+        }
+      }
+      const entries = (rows || []).map((row, index) => ({
         row,
+        index,
         time: rowSortTime(row, sortBy),
         id: String(row?.id),
+        rank: manualRanks ? (manualRanks.has(row?.id) ? manualRanks.get(row.id) : Number.MAX_SAFE_INTEGER) : 0,
       }))
       entries.sort((left, right) => {
+        if (manualRanks && left.rank !== right.rank) return left.rank - right.rank
+        if (manualRanks) return left.index - right.index
         if (right.time !== left.time) return right.time - left.time
         return left.id.localeCompare(right.id)
       })
@@ -1545,6 +1614,15 @@ window.__ModuleLoader__.load({
     }
 
     function compareGroupOrder(left, right, sortBy) {
+      if (sortBy === 'manual') {
+        const leftRank = Number.isFinite(left.manualRank) ? left.manualRank : Number.MAX_SAFE_INTEGER
+        const rightRank = Number.isFinite(right.manualRank) ? right.manualRank : Number.MAX_SAFE_INTEGER
+        if (leftRank !== rightRank) return leftRank - rightRank
+        const leftSource = Number.isFinite(left.sourceIndex) ? left.sourceIndex : Number.MAX_SAFE_INTEGER
+        const rightSource = Number.isFinite(right.sourceIndex) ? right.sourceIndex : Number.MAX_SAFE_INTEGER
+        if (leftSource !== rightSource) return leftSource - rightSource
+        return String(left.title).localeCompare(String(right.title))
+      }
       const leftValue = groupSortValue(left, sortBy)
       const rightValue = groupSortValue(right, sortBy)
       if (rightValue !== leftValue) return rightValue - leftValue
@@ -1569,7 +1647,7 @@ window.__ModuleLoader__.load({
         || normalizeBranchLabel(workspace?.git?.currentBranch)
     }
 
-    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t }) {
+    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived = false }) {
       const maps = buildWorkspaceMaps(workspaces)
       const archived = new Set(workspaces?.archivedSessionIds || [])
       const nativePinned = Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
@@ -1585,13 +1663,15 @@ window.__ModuleLoader__.load({
       const rows = []
       for (const id of list?.ids || []) {
         const summary = list.byId?.[id]
-        if (!summary || summary.blank === true || summary.origin === 'subagent' || archived.has(id)) continue
+        const isArchived = archived.has(id)
+        if (!summary || summary.origin === 'subagent' || summary.origin === 'side' || (isArchived && !includeArchived)) continue
         const workspace = maps.bySession.get(id) || (summary.cwd ? maps.byPath.get(summary.cwd) : undefined)
         const state = sessionState(id, summary, list, statuses, rememberedUnread, config)
         const folder = folderBySession.get(id)
         rows.push({
           id,
-          title: summary.displayTitle || summary.title || id,
+          title: summary.blank === true ? t('session.new') : (summary.displayTitle || summary.title || id),
+          blank: summary.blank === true,
           workspaceId: workspace?.workspaceId || null,
           workspaceName: workspace ? workspaceTitle(workspace, t) : '',
           branch: sessionBranchLabel(summary, workspace),
@@ -1599,8 +1679,9 @@ window.__ModuleLoader__.load({
           createdAt: Number(firstSeen?.seen?.[id]) || Number(summary.updatedAt) || 0,
           visitedAt: Number(visited?.seen?.[id]) || Number(summary.updatedAt) || 0,
           state,
-          pinnedSession: pinnedSessions.has(id),
+          pinnedSession: !isArchived && pinnedSessions.has(id),
           pinRank: pinRanks.get(id) ?? -1,
+          archived: isArchived,
           folderId: folder?.id || null,
           folderName: folder?.name || '',
         })
@@ -1624,6 +1705,7 @@ window.__ModuleLoader__.load({
 
     function selectRows(rows, view, config, pinnedOrder) {
       const workspaceId = effectiveWorkspaceId(view)
+      const archivedFilter = archivedFilterForView(view)
       const scoped = []
       const scopedIds = new Set()
       for (const row of rows || []) {
@@ -1633,6 +1715,8 @@ window.__ModuleLoader__.load({
           scopedIds.add(id)
         }
         if (workspaceId && row.workspaceId !== workspaceId) continue
+        if (archivedFilter === 'hide' && row.archived === true) continue
+        if (archivedFilter === 'only' && row.archived !== true) continue
         scoped.push(row)
       }
       const counts = { all: scoped.length, running: 0, pending: 0, unread: 0 }
@@ -1646,7 +1730,7 @@ window.__ModuleLoader__.load({
       if (config.showFilters !== false && view.filter && view.filter !== 'all') {
         filtered = scoped.filter(row => rowMatchesStatusFilter(row, view.filter, config))
       }
-      const sorted = sortRows(filtered, sortByForView(view), config)
+      const sorted = sortRows(filtered, sortByForView(view), config, view?.manualSessionOrder)
       const pinnedRows = orderPinnedRows(filtered, pinnedOrder)
       const rest = sorted.filter(row => !row.pinnedSession)
       return { rows: sorted, pinnedRows, rest, counts }
@@ -1701,6 +1785,11 @@ window.__ModuleLoader__.load({
     function groupRows(rows, workspaces, view, config, folders, t) {
       const groups = []
       const folderList = folders?.folders || []
+      const manualWorkspaceOrder = Array.isArray(view?.manualWorkspaceOrder) ? view.manualWorkspaceOrder : []
+      const manualWorkspaceRanks = new Map()
+      for (const [index, id] of manualWorkspaceOrder.entries()) {
+        if (!manualWorkspaceRanks.has(id)) manualWorkspaceRanks.set(id, index)
+      }
       const folderBuckets = new Map()
       for (const folder of folderList) folderBuckets.set(folder.id, [])
       const workspaceBuckets = new Map()
@@ -1719,7 +1808,7 @@ window.__ModuleLoader__.load({
         }
       }
       const folderGroups = []
-      for (const folder of folderList) {
+      for (const [folderIndex, folder] of folderList.entries()) {
         const members = folderBuckets.get(folder.id) || []
         folderGroups.push({
           key: `folder:${folder.id}`,
@@ -1731,6 +1820,8 @@ window.__ModuleLoader__.load({
           createdAt: Number(folder.createdAt) || 0,
           rows: members,
           count: members.length,
+          sourceIndex: folderIndex,
+          manualRank: Number.MAX_SAFE_INTEGER,
         })
       }
       for (const group of folderGroups) group.sortValue = groupSortValue(group, view.sortBy)
@@ -1742,7 +1833,7 @@ window.__ModuleLoader__.load({
       const workspaceList = workspaces?.items || []
       const parents = config.nestSubfolderWorkspaces !== false ? workspaceParentMap(workspaces) : new Map()
       const workspaceGroups = new Map()
-      for (const workspace of workspaceList) {
+      for (const [workspaceIndex, workspace] of workspaceList.entries()) {
         if (!workspace?.workspaceId || workspaceGroups.has(workspace.workspaceId)) continue
         const members = workspaceBuckets.get(workspace.workspaceId) || []
         workspaceGroups.set(workspace.workspaceId, {
@@ -1756,6 +1847,10 @@ window.__ModuleLoader__.load({
           children: [],
           rows: members,
           count: members.length,
+          sourceIndex: workspaceIndex,
+          manualRank: manualWorkspaceRanks.has(workspace.workspaceId)
+            ? manualWorkspaceRanks.get(workspace.workspaceId)
+            : Number.MAX_SAFE_INTEGER,
         })
       }
       for (const group of workspaceGroups.values()) group.sortValue = groupSortValue(group, view.sortBy)
@@ -1764,7 +1859,7 @@ window.__ModuleLoader__.load({
       }
       const visibleWorkspaces = new Set()
       for (const [id, group] of workspaceGroups) {
-        if (group.rows.length > 0 || group.pinned) visibleWorkspaces.add(id)
+        if (group.rows.length > 0 || (group.pinned && view.showEmptyPinned !== false)) visibleWorkspaces.add(id)
       }
       for (const id of [...visibleWorkspaces]) {
         const guard = new Set([id])
@@ -1818,6 +1913,8 @@ window.__ModuleLoader__.load({
           pinned: false,
           rows: ungroupedRows,
           count: ungroupedRows.length,
+          sourceIndex: Number.MAX_SAFE_INTEGER,
+          manualRank: Number.MAX_SAFE_INTEGER,
         })
       }
       return groups
@@ -2812,13 +2909,44 @@ window.__ModuleLoader__.load({
     function SessionRow(props) {
       const {
         row, config, t, current, selection, onToggleSelect, onOpen, onPin,
-        onArchive, onMove, useContextMenu, showWorkspace, folders, now,
+        onArchive, onUnarchive, onArchivedOpen, onMove, useContextMenu, showWorkspace, folders, now,
         pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, inTimeGroup = false, hidePinAction = false,
+        manualDragEnabled = false, manualDragging = false, manualDropBefore = null,
+        onManualDragStart, onManualDragOver, onManualDrop, onManualDragEnd,
+        onRename,
       } = props
       const [menuOpen, setMenuOpen] = useState(false)
+      const [renaming, setRenaming] = useState(false)
+      const [renameValue, setRenameValue] = useState(row.title)
+      const renameInputRef = useRef(null)
+      const renameActiveRef = useRef(false)
+      useEffect(() => {
+        if (!renaming) return
+        const input = renameInputRef.current
+        try { input?.focus?.(); input?.select?.() } catch {}
+      }, [renaming])
+      const canRename = typeof onRename === 'function' && row.archived !== true && row.blank !== true && !selection.active
+      const beginRename = () => {
+        if (!canRename) return
+        renameActiveRef.current = true
+        setRenameValue(row.title)
+        setRenaming(true)
+      }
+      const finishRename = (commit) => {
+        if (!renameActiveRef.current) return
+        renameActiveRef.current = false
+        setRenaming(false)
+        const value = renameValue.trim()
+        if (commit && value && value !== row.title) onRename?.(row.id, value)
+      }
       const contextMenu = typeof useContextMenu === 'function' ? useContextMenu() : null
       const selected = selection.active && selection.ids.includes(row.id)
       const toggleOrOpen = () => {
+        if (renaming) return
+        if (row.archived === true) {
+          onArchivedOpen?.()
+          return
+        }
         if (selection.active) onToggleSelect(row.id)
         else onOpen(row.id)
       }
@@ -2826,6 +2954,7 @@ window.__ModuleLoader__.load({
         onClick: (event) => {
           if (event.defaultPrevented) return
           const target = event.target
+          if (target && typeof target.closest === 'function' && target.closest('input, textarea')) return
           if (target && target !== event.currentTarget) {
             const control = typeof target.closest === 'function'
               ? target.closest('button, input, a, [role="menuitem"], [role="radio"]')
@@ -2861,6 +2990,10 @@ window.__ModuleLoader__.load({
         active ? h(IconCheckOutlineRegular, { size: 12, 'aria-hidden': true }) : null,
       )
       const items = []
+      if (row.archived === true) {
+        items.push({ id: 'unarchive', label: t('row.unarchive') })
+      }
+      else {
       if (config.pinSessions && allowPin) {
         if (row.pinnedSession) {
           items.push({ id: 'unpin', label: t('row.unpin') })
@@ -2895,9 +3028,11 @@ window.__ModuleLoader__.load({
       }
       if (items.length > 0) items.push({ type: 'separator', id: 'sep' })
       items.push({ id: 'archive', label: t('row.archive'), danger: true })
+      }
       const onMenuSelect = (id) => {
         setMenuOpen(false)
-        if (id === 'pin') onPin(row.id, false)
+        if (id === 'unarchive') onUnarchive(row.id)
+        else if (id === 'pin') onPin(row.id, false)
         else if (id === 'pin:global') onPin(row.id, false, 'global')
         else if (id === 'pin:workspace') onPin(row.id, false, 'workspace')
         else if (id === 'unpin') onPin(row.id, true)
@@ -2935,6 +3070,7 @@ window.__ModuleLoader__.load({
       ) : null
       const auxParts = []
       if (showWorkspaceMeta) auxParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
+      if (row.snippet) auxParts.push(h('span', { key: 'snippet', className: 'dsh-sc-row-snippet', title: row.snippet }, row.snippet))
       if (branchLabel) auxParts.push(h('span', {
         key: 'branch',
         className: 'dsh-sc-row-branch',
@@ -2959,16 +3095,25 @@ window.__ModuleLoader__.load({
         : null
       return h('div', {
         className: 'dsh-sc-row' + (current ? ' is-current' : '') + (selected ? ' is-selected' : '')
+          + (row.archived === true ? ' is-archived' : '')
+          + (manualDragging ? ' is-manual-dragging' : '')
+          + (manualDropBefore ? ` is-drop-${manualDropBefore}` : '')
           + (located ? ' is-located' : '') + (row.state.tone !== 'idle' ? ` is-${row.state.tone}` : '')
           + (compactRow ? ' is-compact-row' : '') + (recentRow ? ' is-recent-row' : ''),
         role: 'group',
         'data-session-id': row.id,
+        'data-dsh-sc-archived': row.archived === true ? '' : undefined,
         title: updatedHint || undefined,
+        draggable: manualDragEnabled && !renaming ? true : undefined,
+        onDragStart: manualDragEnabled ? (event => onManualDragStart?.(event, row)) : undefined,
+        onDragOver: manualDragEnabled ? (event => onManualDragOver?.(event, row)) : undefined,
+        onDrop: manualDragEnabled ? (event => onManualDrop?.(event, row)) : undefined,
+        onDragEnd: manualDragEnabled ? (event => onManualDragEnd?.(event, row)) : undefined,
         'data-dsh-sc-time-hidden': hideRowTime ? '' : undefined,
         'data-dsh-sc-time-display': timeDisplay,
         ...triggerProps,
       },
-        selection.active ? h('input', {
+        selection.active && row.archived !== true ? h('input', {
           type: 'checkbox',
           className: 'dsh-sc-check',
           checked: selected,
@@ -2981,6 +3126,8 @@ window.__ModuleLoader__.load({
           type: 'button',
           className: 'dsh-sc-row-open',
           'aria-current': current ? 'true' : undefined,
+          'aria-disabled': row.archived === true ? 'true' : undefined,
+          title: row.archived === true ? t('row.archived') : undefined,
           onKeyDown: (event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return
             event.preventDefault()
@@ -2989,12 +3136,52 @@ window.__ModuleLoader__.load({
           },
         },
           h('span', { className: 'dsh-sc-row-main' + (compactRow ? ' is-compact' : '') },
-            h('span', { className: 'dsh-sc-row-title', title: updatedHint ? `${row.title}\n${updatedHint}` : row.title }, row.title),
+            renaming ? h('input', {
+              ref: renameInputRef,
+              type: 'text',
+              className: 'dsh-sc-rename-input',
+              value: renameValue,
+              'aria-label': t('row.renameInput'),
+              autoComplete: 'off',
+              spellCheck: false,
+              onClick: event => event.stopPropagation(),
+              onDoubleClick: event => event.stopPropagation(),
+              onChange: event => setRenameValue(event.target.value),
+              onBlur: () => finishRename(true),
+              onKeyDown: (event) => {
+                event.stopPropagation()
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  finishRename(true)
+                }
+                else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  finishRename(false)
+                }
+              },
+            }) : h('span', {
+              className: 'dsh-sc-row-title',
+              title: row.archived === true
+                ? `${row.title}\n${t('row.archived')}`
+                : (updatedHint ? `${row.title}\n${updatedHint}` : row.title),
+              onDoubleClick: canRename ? (event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                beginRename()
+              } : undefined,
+            }, row.title),
           ),
           auxNode,
         ),
         h('div', { className: 'dsh-sc-row-actions' },
-          config.pinSessions && allowPin && !hidePinAction ? h('button', {
+          row.archived === true ? h('button', {
+            type: 'button',
+            className: 'dsh-sc-icon-btn dsh-sc-row-action dsh-sc-row-unarchive',
+            'aria-label': t('row.unarchive'),
+            title: t('row.unarchive'),
+            onClick: (event) => { event.stopPropagation(); onUnarchive(row.id) },
+            onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() },
+          }, h(IconUnarchiveOutlineRegular, { size: 13 })) : (config.pinSessions && allowPin && !hidePinAction ? h('button', {
             type: 'button',
             className: 'dsh-sc-icon-btn dsh-sc-row-action dsh-sc-row-pin' + (row.pinnedSession ? ' is-active' : ''),
             'aria-label': pinTooltip,
@@ -3002,7 +3189,7 @@ window.__ModuleLoader__.load({
             'aria-pressed': row.pinnedSession ? 'true' : 'false',
             onClick: (event) => { event.stopPropagation(); onPin(row.id, row.pinnedSession) },
             onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() },
-          }, h(row.pinnedSession ? IconPinFillRegular : IconPinOutlineRegular, { size: 12 })) : null,
+          }, h(row.pinnedSession ? IconPinFillRegular : IconPinOutlineRegular, { size: 12 })) : null),
           h(Menu, {
             open: menuOpen,
             onClose: () => setMenuOpen(false),
@@ -3630,10 +3817,15 @@ window.__ModuleLoader__.load({
       const fallbackPinScope = defaultPinScopeFor(config, view)
       const pinScopeOf = row => resolvePinScope(pinScopes[row.id], fallbackPinScope)
       const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
+      const [workspaceSearchQuery, setWorkspaceSearchQuery] = useState('')
       const [moreOpen, setMoreOpen] = useState(false)
       const [moveMenuOpen, setMoveMenuOpen] = useState(false)
       const [pinnedDrag, setPinnedDrag] = useState(null)
       const [pinnedDrop, setPinnedDrop] = useState(null)
+      const [manualDrag, setManualDrag] = useState(null)
+      const [manualDrop, setManualDrop] = useState(null)
+      const [manualGroupDrag, setManualGroupDrag] = useState(null)
+      const [manualGroupDrop, setManualGroupDrop] = useState(null)
       const [expandedGroupRows, setExpandedGroupRows] = useState({})
       const moreButtonRef = useRef(null)
       const workspaceList = workspaces?.items || []
@@ -3698,13 +3890,45 @@ window.__ModuleLoader__.load({
           nextId: index < list.length - 1 ? list[index + 1].id : null,
         }
       }
-      const workspaceItems = [
-        { id: 'ws:all', label: t('workspace.all') },
-        ...workspaceList.map(workspace => ({ id: `ws:${workspace.workspaceId}`, label: workspaceTitle(workspace, t) })),
-        { type: 'separator', id: 'ws-sep' },
-        { id: 'ws:add', label: t('workspace.add') },
-      ]
+      const showWorkspaceSearch = workspaceList.length > 1
+      const workspaceSearchTerms = normalizeSearchQuery(workspaceSearchQuery).split(/\s+/).filter(Boolean)
+      const workspaceMenuRows = workspaceList.map(workspace => ({
+        id: `ws:${workspace.workspaceId}`,
+        title: workspaceTitle(workspace, t),
+        path: typeof workspace.path === 'string' ? workspace.path : '',
+      }))
+      const workspacePathSuffixes = distinguishingPathSuffixes(workspaceMenuRows)
+      const matchedWorkspaceRows = workspaceSearchTerms.length === 0
+        ? workspaceMenuRows
+        : workspaceMenuRows.filter(row => {
+          const haystack = `${row.title} ${row.path}`.toLocaleLowerCase()
+          return workspaceSearchTerms.every(term => haystack.includes(term))
+        })
+      const workspaceItems = []
+      if (workspaceSearchTerms.length === 0
+        || workspaceSearchTerms.every(term => t('workspace.all').toLocaleLowerCase().includes(term))) {
+        workspaceItems.push({ id: 'ws:all', label: t('workspace.all') })
+      }
+      for (const row of matchedWorkspaceRows) {
+        const suffix = workspacePathSuffixes.get(row.id) || ''
+        workspaceItems.push({
+          id: row.id,
+          label: suffix
+            ? h('span', { className: 'dsh-sc-workspace-menu-label', title: row.path },
+              h('span', { className: 'dsh-sc-workspace-menu-title' }, row.title),
+              ' ',
+              h('span', { className: 'dsh-sc-workspace-menu-suffix' }, suffix),
+            )
+            : h('span', { className: 'dsh-sc-workspace-menu-label', title: row.path || row.title }, row.title),
+        })
+      }
+      if (workspaceSearchTerms.length > 0 && matchedWorkspaceRows.length === 0) {
+        workspaceItems.push({ id: 'ws:search-empty', label: t('workspace.searchEmpty'), disabled: true })
+      }
+      workspaceItems.push({ type: 'separator', id: 'ws-sep' })
+      workspaceItems.push({ id: 'ws:add', label: t('workspace.add') })
       const moreItems = []
+      const archivedMode = archivedFilterForView(view)
       const viewLabel = t(view.viewMode === 'flat' ? 'more.flat' : 'more.grouped')
       const sortLabel = t(sortLabelKey(activeSortBy))
       const menuOption = (label, active) => h('span', { className: 'dsh-sc-menu-option' },
@@ -3729,9 +3953,18 @@ window.__ModuleLoader__.load({
             { id: 'sort:updated', label: menuOption(t('more.updated'), activeSortBy === 'updated') },
             { id: 'sort:visited', label: menuOption(t('more.visited'), activeSortBy === 'visited') },
             { id: 'sort:created', label: menuOption(t('more.created'), activeSortBy === 'created') },
+            { id: 'sort:manual', label: menuOption(t('more.manual'), activeSortBy === 'manual') },
           ],
         })
       }
+      moreItems.push({
+        id: 'archived-filter',
+        label: `${t('more.archivedFilter')} · ${t(`archive.filter.${archivedMode}`)}`,
+        submenu: ARCHIVED_FILTERS.map(mode => ({
+          id: `archived-filter:${mode}`,
+          label: menuOption(t(`archive.filter.${mode}`), archivedMode === mode),
+        })),
+      })
       if (singleWorkspace && currentWorkspace) {
         moreItems.push({ id: 'workspace-manage', label: t('workspace.manage') })
       }
@@ -3744,6 +3977,7 @@ window.__ModuleLoader__.load({
       const selectedIds = []
       if (config.showViewSwitch && !singleWorkspace) selectedIds.push(`view:${view.viewMode}`)
       if (config.showSortMenu) selectedIds.push(`sort:${activeSortBy}`)
+      selectedIds.push(`archived-filter:${archivedMode}`)
       const handleMoreSelect = (id) => {
         setMoreOpen(false)
         if (id === 'view:grouped') actions.setViewMode('grouped')
@@ -3751,6 +3985,8 @@ window.__ModuleLoader__.load({
         else if (id === 'sort:updated') actions.setSortBy('updated')
         else if (id === 'sort:visited') actions.setSortBy('visited')
         else if (id === 'sort:created') actions.setSortBy('created')
+        else if (id === 'sort:manual') actions.setSortBy('manual')
+        else if (id.startsWith('archived-filter:')) actions.setArchivedFilter(id.slice('archived-filter:'.length))
         else if (id === 'new-folder') actions.openFolderDialog()
         else if (id === 'archived') actions.openArchivedDialog()
         else if (id === 'multiselect') actions.toggleSelectionMode()
@@ -3808,6 +4044,88 @@ window.__ModuleLoader__.load({
         ...(folders.folders || []).map(folder => ({ id: `folder:${folder.id}`, label: folder.name })),
         { id: 'folder:none', label: t('folder.none') },
       ]
+      const manualDropBefore = (event, element) => {
+        const rect = typeof element?.getBoundingClientRect === 'function' ? element.getBoundingClientRect() : null
+        if (!rect || !(rect.height > 0)) return true
+        return Number(event?.clientY) < rect.top + rect.height / 2
+      }
+      const canManualRowDrag = row => activeSortBy === 'manual' && !selection.active
+        && row.archived !== true && row.pinnedSession !== true && row.blank !== true
+      const canDropManualRow = row => Boolean(manualDrag) && row.id !== manualDrag.id
+        && activeSortBy === 'manual' && !selection.active
+        && row.archived !== true && row.pinnedSession !== true && row.blank !== true
+        && rowGroupKey(row) === manualDrag.groupKey
+      const startManualRowDrag = (event, row) => {
+        if (!canManualRowDrag(row)) return
+        setManualDrag({ id: row.id, groupKey: rowGroupKey(row) })
+        setManualDrop(null)
+        try {
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', row.id)
+        } catch {}
+      }
+      const overManualRow = (event, row) => {
+        if (!canDropManualRow(row)) return
+        event.preventDefault()
+        const before = manualDropBefore(event, event.currentTarget)
+        setManualDrop(previous => previous && previous.id === row.id && previous.before === before
+          ? previous
+          : { id: row.id, before })
+      }
+      const dropManualRow = (event, row) => {
+        if (!canDropManualRow(row)) return
+        event.preventDefault()
+        const before = manualDrop && manualDrop.id === row.id
+          ? manualDrop.before
+          : manualDropBefore(event, event.currentTarget)
+        actions.moveManualSession?.(manualDrag.id, row.id, !before)
+        setManualDrag(null)
+        setManualDrop(null)
+      }
+      const endManualRowDrag = () => {
+        setManualDrag(null)
+        setManualDrop(null)
+      }
+      const canManualGroupDrag = group => activeSortBy === 'manual' && !selection.active
+        && group.type === 'workspace' && group.pinned !== true
+      const canDropManualGroup = group => Boolean(manualGroupDrag) && group.key !== manualGroupDrag.key
+        && activeSortBy === 'manual' && !selection.active && group.type === 'workspace' && group.pinned !== true
+        && (group.parentWorkspaceId || null) === (manualGroupDrag.parentWorkspaceId || null)
+      const startManualGroupDrag = (event, group) => {
+        if (!canManualGroupDrag(group)) return
+        setManualGroupDrag({
+          key: group.key,
+          workspaceId: group.workspaceId,
+          parentWorkspaceId: group.parentWorkspaceId || null,
+        })
+        setManualGroupDrop(null)
+        try {
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', group.workspaceId || '')
+        } catch {}
+      }
+      const overManualGroup = (event, group) => {
+        if (!canDropManualGroup(group)) return
+        event.preventDefault()
+        const before = manualDropBefore(event, event.currentTarget)
+        setManualGroupDrop(previous => previous && previous.key === group.key && previous.before === before
+          ? previous
+          : { key: group.key, before })
+      }
+      const dropManualGroup = (event, group) => {
+        if (!canDropManualGroup(group)) return
+        event.preventDefault()
+        const before = manualGroupDrop && manualGroupDrop.key === group.key
+          ? manualGroupDrop.before
+          : manualDropBefore(event, event.currentTarget)
+        actions.moveManualWorkspace?.(manualGroupDrag.workspaceId, group.workspaceId, !before)
+        setManualGroupDrag(null)
+        setManualGroupDrop(null)
+      }
+      const endManualGroupDrag = () => {
+        setManualGroupDrag(null)
+        setManualGroupDrop(null)
+      }
       const renderRow = (row, showWorkspace, suppressCurrent = false, inTimeGroup = false, hidePinAction = false) => h(SessionRow, {
         key: row.id,
         row,
@@ -3819,6 +4137,9 @@ window.__ModuleLoader__.load({
         onOpen: actions.openSession,
         onPin: actions.pinSession,
         onArchive: actions.archiveSession,
+        onUnarchive: actions.unarchiveSession,
+        onArchivedOpen: actions.notifyArchivedNotOpenable,
+        onRename: actions.renameSession,
         onMove: actions.moveToFolder,
         useContextMenu,
         showWorkspace,
@@ -3832,6 +4153,13 @@ window.__ModuleLoader__.load({
         located: locateHighlightId === row.id,
         inTimeGroup,
         hidePinAction,
+        manualDragEnabled: canManualRowDrag(row),
+        manualDragging: manualDrag?.id === row.id,
+        manualDropBefore: manualDrop?.id === row.id ? (manualDrop.before ? 'before' : 'after') : null,
+        onManualDragStart: startManualRowDrag,
+        onManualDragOver: overManualRow,
+        onManualDrop: dropManualRow,
+        onManualDragEnd: endManualRowDrag,
       })
       const startPinDrag = (event, row) => {
         if (!pinDragEnabled || selection.active || row.pinnedSession !== true) return
@@ -4061,7 +4389,14 @@ window.__ModuleLoader__.load({
           'data-dsh-sc-workspace-group': group.type === 'workspace' && group.parentWorkspaceId ? 'child' : undefined,
         },
           h('div', {
-            className: 'dsh-sc-group-head' + (pinnedDrop && pinnedDrop.type === 'group' && pinnedDrop.key === group.key ? ' is-drop-target' : ''),
+            className: 'dsh-sc-group-head' + (pinnedDrop && pinnedDrop.type === 'group' && pinnedDrop.key === group.key ? ' is-drop-target' : '')
+              + (manualGroupDrag?.key === group.key ? ' is-manual-dragging' : '')
+              + (manualGroupDrop?.key === group.key ? ` is-drop-${manualGroupDrop.before ? 'before' : 'after'}` : ''),
+            draggable: canManualGroupDrag(group) ? true : undefined,
+            onDragStart: canManualGroupDrag(group) ? (event => startManualGroupDrag(event, group)) : undefined,
+            onDragOver: canManualGroupDrag(group) || manualGroupDrag ? (event => overManualGroup(event, group)) : undefined,
+            onDrop: canManualGroupDrag(group) || manualGroupDrag ? (event => dropManualGroup(event, group)) : undefined,
+            onDragEnd: canManualGroupDrag(group) || manualGroupDrag ? (() => endManualGroupDrag()) : undefined,
             ...groupDropProps(group),
             ...workspaceTriggerProps(group),
           },
@@ -4264,7 +4599,7 @@ window.__ModuleLoader__.load({
           )) : h('span', { className: 'dsh-sc-workspace-folder-static', 'aria-hidden': true }, h(IconFolderOpenRegular, { size: 15 })),
           h(Menu, {
             open: workspaceMenuOpen,
-            onClose: () => setWorkspaceMenuOpen(false),
+            onClose: () => { setWorkspaceMenuOpen(false); setWorkspaceSearchQuery('') },
             anchor: h('button', {
               type: 'button',
               className: 'dsh-sc-workspace-btn' + (recentGlobal ? ' is-global' : ''),
@@ -4272,15 +4607,27 @@ window.__ModuleLoader__.load({
               title: currentWorkspace ? workspaceTitle(currentWorkspace, t) : t('workspace.all'),
               'aria-haspopup': 'menu',
               'aria-expanded': workspaceMenuOpen,
-              onClick: () => setWorkspaceMenuOpen(value => !value),
+              onClick: () => setWorkspaceMenuOpen(value => {
+                if (value) setWorkspaceSearchQuery('')
+                return !value
+              }),
             },
               h('span', { className: 'dsh-sc-workspace-name' }, currentWorkspace ? workspaceTitle(currentWorkspace, t) : t('workspace.all')),
               h(IconChevronDownOutlineRegular, { size: 14 }),
             ),
             items: workspaceItems,
+            search: showWorkspaceSearch ? {
+              label: t('workspace.searchLabel'),
+              value: workspaceSearchQuery,
+              onChange: setWorkspaceSearchQuery,
+              emptyMessage: t('workspace.searchEmpty'),
+              skipAutoFocusOnTouch: true,
+            } : undefined,
             selectedId: recentGlobal || !view.workspaceId ? 'ws:all' : `ws:${view.workspaceId}`,
             onSelect: (id) => {
               setWorkspaceMenuOpen(false)
+              setWorkspaceSearchQuery('')
+              if (id === 'ws:search-empty') return
               if (id === 'ws:add') actions.addWorkspace()
               else if (id === 'ws:all') actions.setWorkspace(null)
               else if (id.startsWith('ws:')) actions.setWorkspace(id.slice(3))
@@ -4372,6 +4719,12 @@ window.__ModuleLoader__.load({
             onClick: () => search.onClear?.(),
           }, '×') : null,
         ) : null,
+        !topContentHidden && search && search.open && search.query && (search.pending || search.hasMore || search.error) ? h('div', {
+          key: 'search-status',
+          className: 'dsh-sc-search-status' + (search.error ? ' is-error' : ''),
+          role: 'status',
+          'aria-live': 'polite',
+        }, t(search.error ? 'search.error' : search.pending ? 'search.pending' : 'search.hasMore')) : null,
         !topContentHidden && config.showViewSwitch && !singleWorkspace ? h('div', { className: 'dsh-sc-view-switch-row' },
           h(CompactTabs, {
             id: 'dsh-sc-view-switch',
@@ -4398,10 +4751,12 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'dsh-sc-link', onClick: actions.selectAll }, t('selection.selectAll')),
           h('button', { type: 'button', className: 'dsh-sc-link', onClick: actions.exitSelection }, t('selection.done')),
         ) : null,
-        !topContentHidden ? (derived.rows.length === 0
+        !topContentHidden ? (derived.rows.length === 0 && !(search && search.open && search.pending)
           ? h('div', { className: 'dsh-sc-empty', role: 'status' },
             h('span', { className: 'dsh-sc-empty-text' },
-              t((hasAnyRows === false || (hasAnyRows === undefined && view.filter === 'all' && !effectiveWorkspaceId(view))) ? 'empty.noSessions' : 'empty.noMatch')),
+              t(archivedFilterForView(view) === 'only' && hasAnyRows === false
+                ? 'empty.noArchived'
+                : ((hasAnyRows === false || (hasAnyRows === undefined && view.filter === 'all' && !effectiveWorkspaceId(view))) ? 'empty.noSessions' : 'empty.noMatch'))),
             (view.filter !== 'all' || Boolean(effectiveWorkspaceId(view)) || Boolean(search && String(search.query || '').trim())) && typeof actions.clearFilters === 'function'
               ? h('button', { type: 'button', className: 'dsh-sc-empty-clear', onClick: actions.clearFilters }, t('empty.clearFilters'))
               : null,
@@ -4498,6 +4853,39 @@ window.__ModuleLoader__.load({
       const [searchQuery, setSearchQuery] = useState('')
       const searchInputRef = useRef(null)
       const searchToggleRef = useRef(null)
+      const normalizedSearchQuery = normalizeSearchQuery(searchQuery)
+      const [remoteSearch, setRemoteSearch] = useState({ query: '', status: 'idle', items: [], hasMore: false })
+      useEffect(() => {
+        const query = normalizedSearchQuery
+        const sessionSearch = services.sessions
+        if (!searchOpen || !query || typeof sessionSearch?.search !== 'function') {
+          setRemoteSearch(previous => previous.status === 'idle' ? previous : { query: '', status: 'idle', items: [], hasMore: false })
+          return undefined
+        }
+        let fallbackAborted = false
+        const controller = typeof AbortController === 'function'
+          ? new AbortController()
+          : {
+            signal: { get aborted() { return fallbackAborted } },
+            abort() { fallbackAborted = true },
+          }
+        setRemoteSearch({ query, status: 'loading', items: [], hasMore: false })
+        const timer = setTimeout(() => {
+          Promise.resolve().then(() => sessionSearch.search(query, controller.signal)).then(result => {
+            if (controller.signal.aborted) return
+            if (!result?.ok) throw new Error(result?.error?.message || 'session search failed')
+            const items = Array.isArray(result.value?.items) ? result.value.items : []
+            setRemoteSearch({ query, status: 'ready', items, hasMore: result.value?.hasMore === true })
+          }).catch(() => {
+            if (controller.signal.aborted) return
+            setRemoteSearch({ query, status: 'error', items: [], hasMore: false })
+          })
+        }, 180)
+        return () => {
+          clearTimeout(timer)
+          controller.abort()
+        }
+      }, [searchOpen, normalizedSearchQuery, services.sessions])
       const sidebarScrollRef = useRef(null)
       const scrollPositionsRef = useRef(new Map())
       const rememberScrollRef = useRef(config.rememberScroll !== false)
@@ -4722,16 +5110,47 @@ window.__ModuleLoader__.load({
       }, [currentSessionId, stores.visited])
 
       const rememberedUnread = useMemo(() => new Set(unread.ids || []), [unread.ids])
+      const archivedFilter = archivedFilterForView(view)
+      const includeArchived = archivedFilter !== 'hide'
       const allRows = useMemo(() => buildAllRows({
-        list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t,
-      }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t])
-      const searchedRows = useMemo(() => filterRowsBySearch(allRows, searchQuery), [allRows, searchQuery])
+        list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived,
+      }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived])
+      const activeRows = useMemo(() => allRows.filter(row => row.archived !== true), [allRows])
+      const remoteContent = useMemo(() => {
+        if (!normalizedSearchQuery || remoteSearch.status !== 'ready' || remoteSearch.query !== normalizedSearchQuery) return null
+        return new Map(remoteSearch.items
+          .filter(item => item && item.sessionId !== undefined && item.sessionId !== null)
+          .map(item => [item.sessionId, item]))
+      }, [normalizedSearchQuery, remoteSearch.status, remoteSearch.query, remoteSearch.items])
+      const searchedRows = useMemo(() => {
+        const local = filterRowsBySearch(allRows, searchQuery)
+        if (!remoteContent || remoteContent.size === 0) return local
+        const rowsById = new Map(allRows.map(row => [row.id, row]))
+        const seen = new Set()
+        const merged = []
+        for (const row of local) {
+          seen.add(row.id)
+          const match = remoteContent.get(row.id)
+          merged.push(match ? { ...row, snippet: typeof match.snippet === 'string' ? match.snippet : '' } : row)
+        }
+        for (const item of remoteSearch.items) {
+          const id = item?.sessionId
+          if (id === undefined || id === null || seen.has(id)) continue
+          const row = rowsById.get(id)
+          if (!row) continue
+          seen.add(id)
+          merged.push({ ...row, snippet: typeof item.snippet === 'string' ? item.snippet : '' })
+        }
+        return merged
+      }, [allRows, searchQuery, remoteContent, remoteSearch.items])
       const selectionView = useMemo(() => ({
         viewMode: view.viewMode,
         workspaceId: view.workspaceId,
         filter: view.filter,
         sortBy: activeSortBy,
-      }), [view.viewMode, view.workspaceId, view.filter, activeSortBy])
+        archivedFilter,
+        manualSessionOrder: view.manualSessionOrder,
+      }), [view.viewMode, view.workspaceId, view.filter, activeSortBy, archivedFilter, view.manualSessionOrder])
       const selectedRows = useMemo(
         () => selectRows(searchedRows, selectionView, config, view.pinnedOrder),
         [searchedRows, selectionView, config, view.pinnedOrder],
@@ -4747,7 +5166,7 @@ window.__ModuleLoader__.load({
       const currentVisitedAt = currentSessionId ? (visited?.seen?.[currentSessionId] || '') : ''
       const stableOrderKey = `${scrollScope}|${activeSortBy}|${view.filter}|${normalizeSearchQuery(searchQuery)}|${currentSessionId || ''}|${currentVisitedAt}|${timeDimensionSignature(config)}`
       const derived = useMemo(() => {
-        if (config.stableOrder === false) return naturalDerived
+        if (config.stableOrder === false || activeSortBy === 'manual') return naturalDerived
         const previous = stableOrderRef.current.get(stableOrderKey) || []
         const rank = new Map()
         for (const [index, id] of previous.entries()) if (!rank.has(id)) rank.set(id, index)
@@ -4772,22 +5191,24 @@ window.__ModuleLoader__.load({
       const groupView = useMemo(() => ({
         sortBy: activeSortBy,
         pinnedWorkspaces: view.pinnedWorkspaces,
-      }), [activeSortBy, view.pinnedWorkspaces])
+        showEmptyPinned: archivedFilter !== 'only',
+        manualWorkspaceOrder: view.manualWorkspaceOrder,
+      }), [activeSortBy, view.pinnedWorkspaces, archivedFilter, view.manualWorkspaceOrder])
       const groups = useMemo(
         () => (singleWorkspaceId ? [] : groupRows(listRows, workspaces, groupView, config, folders, t)),
         [singleWorkspaceId, listRows, workspaces, groupView, config, folders, t],
       )
       const dockRows = useMemo(() => selectRows(
         allRows,
-        { ...view, filter: 'all', workspaceId: null },
+        { ...view, filter: 'all', workspaceId: null, archivedFilter: 'hide' },
         config,
         view.pinnedOrder,
       ).rows, [allRows, view.sortBy, config])
       const workspaceScopeCounts = useMemo(() => {
         const scopeId = singleWorkspaceId || null
-        const rows = scopeId ? allRows.filter(row => row.workspaceId === scopeId) : allRows
+        const rows = scopeId ? activeRows.filter(row => row.workspaceId === scopeId) : activeRows
         return countRowStates(rows)
-      }, [allRows, singleWorkspaceId])
+      }, [activeRows, singleWorkspaceId])
       const archivedRows = useMemo(() => {
         const archived = new Set(workspaces?.archivedSessionIds || [])
         const maps = buildWorkspaceMaps(workspaces)
@@ -4809,8 +5230,8 @@ window.__ModuleLoader__.load({
         return rows
       }, [list, workspaces, t])
       const locateTargetRow = useMemo(
-        () => (currentSessionId ? allRows.find(row => row.id === currentSessionId) || null : null),
-        [allRows, currentSessionId],
+        () => (currentSessionId ? activeRows.find(row => row.id === currentSessionId) || null : null),
+        [activeRows, currentSessionId],
       )
       const canLocateCurrent = config.locateCurrentSession !== false && Boolean(locateTargetRow)
 
@@ -5015,7 +5436,32 @@ window.__ModuleLoader__.load({
           showToast(t('toast.unarchiveFailed'))
         }
       }
+      const notifyArchivedNotOpenable = () => showToast(t('toast.archivedNotOpenable'))
+      const renameSession = async (id, nextTitle) => {
+        const title = String(nextTitle ?? '').trim()
+        if (!id || !title) return
+        try {
+          const sessionService = services.sessions
+          if (typeof sessionService?.using !== 'function') throw new Error('session rename unavailable')
+          const result = await sessionService.using(
+            id,
+            { source: 'workspaceOperation' },
+            reference => reference?.binding?.session?.rename?.(title),
+          )
+          if (result && typeof result === 'object' && result.ok === false) {
+            throw new Error(result.error?.message || 'session rename failed')
+          }
+        } catch {
+          showToast(t('toast.renameFailed'))
+        }
+      }
       const setFilter = (filter) => stores.view.set({ ...stores.view.getSnapshot(), filter })
+      const setArchivedFilter = (nextFilter) => {
+        if (!ARCHIVED_FILTERS.includes(nextFilter)) return
+        const current = stores.view.getSnapshot()
+        if (archivedFilterForView(current) === nextFilter) return
+        stores.view.set({ ...current, archivedFilter: nextFilter })
+      }
       const setViewMode = (viewMode) => {
         const current = stores.view.getSnapshot()
         if (singleWorkspaceIdFor(current)) return
@@ -5032,6 +5478,45 @@ window.__ModuleLoader__.load({
           })
         }
         else stores.view.set({ ...current, sortBy })
+      }
+      const moveManualSession = (sourceId, targetId, after = false) => {
+        if (!sourceId || !targetId || sourceId === targetId) return
+        const current = stores.view.getSnapshot()
+        const available = new Set(allRows.filter(row => row.archived !== true).map(row => row.id))
+        const order = []
+        const seen = new Set()
+        for (const id of [...(Array.isArray(current.manualSessionOrder) ? current.manualSessionOrder : []), ...allRows.map(row => row.id)]) {
+          if (!available.has(id) || seen.has(id)) continue
+          seen.add(id)
+          order.push(id)
+        }
+        const from = order.indexOf(sourceId)
+        if (from < 0) return
+        order.splice(from, 1)
+        const targetIndex = order.indexOf(targetId)
+        if (targetIndex < 0) return
+        order.splice(targetIndex + (after ? 1 : 0), 0, sourceId)
+        stores.view.set({ ...current, manualSessionOrder: order })
+      }
+      const moveManualWorkspace = (sourceId, targetId, after = false) => {
+        if (!sourceId || !targetId || sourceId === targetId) return
+        const current = stores.view.getSnapshot()
+        const all = (workspaces?.items || []).map(workspace => workspace.workspaceId).filter(Boolean)
+        const available = new Set(all)
+        const order = []
+        const seen = new Set()
+        for (const id of [...(Array.isArray(current.manualWorkspaceOrder) ? current.manualWorkspaceOrder : []), ...all]) {
+          if (!available.has(id) || seen.has(id)) continue
+          seen.add(id)
+          order.push(id)
+        }
+        const from = order.indexOf(sourceId)
+        if (from < 0) return
+        order.splice(from, 1)
+        const targetIndex = order.indexOf(targetId)
+        if (targetIndex < 0) return
+        order.splice(targetIndex + (after ? 1 : 0), 0, sourceId)
+        stores.view.set({ ...current, manualWorkspaceOrder: order })
       }
       const setWorkspace = (workspaceId) => {
         const current = stores.view.getSnapshot()
@@ -5148,7 +5633,7 @@ window.__ModuleLoader__.load({
       }
       const selectAll = () => {
         const current = stores.selection.getSnapshot()
-        stores.selection.set({ ...current, ids: derived.rows.map(row => row.id) })
+        stores.selection.set({ ...current, ids: derived.rows.filter(row => row.archived !== true).map(row => row.id) })
       }
       const clearSelection = () => stores.selection.set({ ...stores.selection.getSnapshot(), ids: [] })
       const exitSelection = () => stores.selection.set({ active: false, ids: [] })
@@ -5596,9 +6081,14 @@ window.__ModuleLoader__.load({
         closeSettings,
         archiveSession,
         unarchiveSession,
+        notifyArchivedNotOpenable,
+        renameSession,
         setFilter,
+        setArchivedFilter,
         setViewMode,
         setSortBy,
+        moveManualSession,
+        moveManualWorkspace,
         setWorkspace,
         togglePinnedArea,
         movePinned,
@@ -5651,6 +6141,10 @@ window.__ModuleLoader__.load({
         onChange: setSearchQuery,
         onClear: () => setSearchQuery(''),
         onClose: closeSearch,
+        pending: Boolean(normalizedSearchQuery) && typeof services.sessions?.search === 'function'
+          && (remoteSearch.query !== normalizedSearchQuery || remoteSearch.status === 'loading'),
+        hasMore: Boolean(normalizedSearchQuery) && remoteSearch.query === normalizedSearchQuery && remoteSearch.status === 'ready' && remoteSearch.hasMore,
+        error: Boolean(normalizedSearchQuery) && remoteSearch.query === normalizedSearchQuery && remoteSearch.status === 'error',
       }
       const enhancedContent = enhancedActive && mountNode ? createPortal(h(EnhancedErrorBoundary, {
         key: `enhanced-${retryKey}`,
@@ -5662,7 +6156,7 @@ window.__ModuleLoader__.load({
           useContextMenu, now, compact: config.compact, animations: config.animations, workspaces,
           globalPinnedRows, pinnedCollapsed, visibleRows: listRows,
           scopeCounts: workspaceScopeCounts,
-          search, hasAnyRows: allRows.length > 0,
+          search, hasAnyRows: archivedFilter === 'only' ? allRows.some(row => row.archived === true) : activeRows.length > 0,
           pinAllowed: isPinAllowed,
           sessionCreateAllowed: isSessionCreateAllowed,
           canLocateCurrent,
@@ -5873,6 +6367,8 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
   background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 19px;
 }
 .dsh-sc-search-input::placeholder { color: var(--dsh-sc-tertiary); opacity: 1; }
+.dsh-sc-search-status { margin: -1px 4px 2px; color: var(--dsh-sc-secondary); font-size: 12px; line-height: 17px; }
+.dsh-sc-search-status.is-error { color: var(--dsw-alias-state-error-primary); }
 .dsh-sc-search-clear {
   display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px;
   padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--dsh-sc-secondary);
@@ -6114,14 +6610,36 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
   display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--dsw-alias-label-primary); font-size: 15px; line-height: 21px; font-weight: 400;
 }
+.dsh-sc-rename-input {
+  flex: 1 1 auto; min-width: 0; width: 100%; height: 26px; padding: 0 5px; border-radius: 5px; outline: none;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l1));
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit;
+  font-size: 15px; line-height: 21px;
+}
+.dsh-sc-row:has(.dsh-sc-rename-input) .dsh-sc-row-aux { opacity: 0; }
 .dsh-sc-row-meta {
   display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; max-width: 60%; overflow: hidden;
   color: var(--dsh-sc-secondary); font-size: 12px; line-height: 18px; white-space: nowrap; transition: opacity 120ms ease;
 }
 .dsh-sc-row-meta > span { flex: none; }
 .dsh-sc-row-meta > .dsh-sc-row-ws, .dsh-sc-row-meta > .dsh-sc-row-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dsh-sc-row.is-archived .dsh-sc-row-title { color: var(--dsh-sc-tertiary); }
+.dsh-sc-row.is-archived .dsh-sc-row-aux { opacity: .72; }
+.dsh-sc-row.is-archived .dsh-sc-row-open { cursor: default; }
+.dsh-sc-row.is-archived .dsh-sc-row-unarchive { color: var(--dsh-sc-secondary); }
+.dsh-sc-row.is-manual-dragging, .dsh-sc-group-head.is-manual-dragging { opacity: .45; }
+.dsh-sc-row.is-drop-before::before, .dsh-sc-row.is-drop-after::after,
+.dsh-sc-group-head.is-drop-before::before, .dsh-sc-group-head.is-drop-after::after {
+  content: ''; position: absolute; left: 34px; right: 8px; height: 2px; z-index: 3; border-radius: 2px;
+  background: var(--dsw-alias-state-business-primary); pointer-events: none;
+}
+.dsh-sc-row.is-drop-before::before, .dsh-sc-group-head.is-drop-before::before { top: -2px; }
+.dsh-sc-row.is-drop-after::after, .dsh-sc-group-head.is-drop-after::after { bottom: -2px; }
+.dsh-sc-group-head { position: relative; }
+.dsh-sc-group-head.is-drop-before::before, .dsh-sc-group-head.is-drop-after::after { left: 12px; }
 .dsh-sc-row-ws { max-width: 76px; }
 .dsh-sc-row-folder { max-width: 72px; }
+.dsh-sc-row-snippet { flex: 0 1 auto; min-width: 0; max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-row-branch { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; color: var(--dsh-sc-secondary); }
 .dsh-sc-row-branch-name { flex: 0 1 auto; min-width: 0; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-branch-icon { flex: none; opacity: .72; }
@@ -6194,6 +6712,9 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
   background: var(--dsw-alias-bg-layer-1);
 }
 .dsh-sc-menu-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
+.dsh-sc-workspace-menu-label { display: inline-flex; align-items: baseline; min-width: 0; max-width: 240px; overflow: hidden; }
+.dsh-sc-workspace-menu-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-workspace-menu-suffix { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; opacity: .8; }
 .dsh-sc-menu-option svg { flex: none; color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-selection-info { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dsh-sc-selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -6369,6 +6890,7 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-compact .dsh-sc-row { min-height: 30px; padding: 0 8px 0 32px; }
 .dsh-sc-compact .dsh-sc-row-main { gap: 1px; }
 .dsh-sc-compact .dsh-sc-row-title { font-size: 14px; line-height: 19px; }
+.dsh-sc-compact .dsh-sc-rename-input { height: 24px; font-size: 14px; line-height: 19px; }
 .dsh-sc-compact .dsh-sc-row-meta { font-size: 12px; line-height: 16px; }
 .dsh-sc-compact .dsh-sc-row.is-recent-row { min-height: 30px; }
 .dsh-sc-compact .dsh-sc-pinned-section .dsh-sc-row, .dsh-sc-compact .dsh-sc-pinned-item .dsh-sc-row { min-height: 30px; padding: 0 8px 0 32px; }
@@ -6418,11 +6940,14 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         view: createStore(STORAGE.view, {
           viewMode: 'grouped',
           sortBy: 'updated',
+          archivedFilter: 'hide',
           filter: 'all',
           workspaceId: null,
           sidebarMode: 'enhanced',
           allViewMode: 'grouped',
           workspaceSortBy: {},
+          manualSessionOrder: [],
+          manualWorkspaceOrder: [],
           collapsed: {},
           pinnedOrder: [],
           pinScopes: {},
@@ -6796,6 +7321,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         filterRowsBySearch,
         formatCompactCount,
         effectiveWorkspaceId,
+        archivedFilterForView,
         singleWorkspaceIdFor,
         sortByForView,
         sortLabelKey,
@@ -6820,6 +7346,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         rowGroupKey,
         buildWorkspaceMaps,
         workspaceTitle,
+        distinguishingPathSuffixes,
         sortRows,
         reconcilePinnedOrder,
         orderPinnedRows,
