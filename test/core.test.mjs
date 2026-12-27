@@ -862,7 +862,7 @@ test('time grouping mode covers off, recent, recent-single, single, and all view
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views applies time at the top-level folder layer')
-  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), false, 'All workspaces applies time only at the top-level folder layer, not to session rows')
+  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'each workspace group receives independent session time buckets')
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
   const recent = core.normalizeConfig({ timeGroupsMode: 'recent' }, { timeGroupsMode: 'recent' })

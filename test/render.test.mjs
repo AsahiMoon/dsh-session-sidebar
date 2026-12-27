@@ -394,7 +394,7 @@ test('collapsed sidebar regions hide rows but keep their headers and status hint
   assert.ok(html.includes('dsh-sc-row-title'), 'rows stay mounted so collapse and expand can animate')
 })
 
-test('global pinned area sits above the workspace switcher and shows workspace and time in its subtitle', () => {
+test('global pinned area sits above the workspace switcher with a workspace subtitle, no repeated pin action, and hidden default time', () => {
   const pinnedRow = { ...row, pinnedSession: true, workspaceName: 'One' }
   const html = renderToStaticMarkup(React.createElement(core.DailySidebar, {
     config,
@@ -420,8 +420,10 @@ test('global pinned area sits above the workspace switcher and shows workspace a
   assert.ok(html.includes('全局置顶'))
   assert.ok(html.includes('dsh-sc-row-ws'))
   assert.ok(html.includes('>One<'))
-  assert.ok(html.includes('dsh-sc-meta-sep'))
-  assert.ok(html.includes('>·<'))
+  assert.ok(html.includes('data-dsh-sc-time-hidden=""'), 'smart time strategy hides concrete time on pinned rows')
+  assert.ok(html.includes('data-dsh-sc-time-display="smart-hidden"'))
+  assert.ok(!html.includes('dsh-sc-row-pin'), 'global pinned rows do not duplicate the pin glyph as a row action')
+  assert.ok(html.includes('dsh-sc-row-more'), 'the hover-revealed menu remains available for unpin and scope actions')
   assert.ok(html.includes('运行中'))
   assert.ok(html.includes('max-height:min(32vh, 220px)'))
 })

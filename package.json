@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-sidebar",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "A compact daily sidebar for DeepSeek Harness sessions, with native-sidebar switching, quick local search, unified status filters, global and workspace-scoped pins, folders, collapsible regions, an in-progress dock, and native plugin settings.",
   "repository": {
     "type": "git",
