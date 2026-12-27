@@ -165,9 +165,11 @@ test('settings page renders compact top master, four category tabs, list control
   assert.ok(advanced.includes('data-dsh-sc-setting="reset"'))
 
   const pins = renderSettings({ initialCategory: 'pins' })
-  for (const text of ['启用置顶', '默认置顶范围', '全局工作区置顶', '拖拽排序', '置顶行显示所属工作区', '隐藏普通列表中的重复置顶会话', '全局置顶区域最大高度', '记住置顶区域折叠']) {
+  for (const text of ['启用置顶', '默认置顶范围', '全局工作区置顶', '拖拽排序', '置顶行显示所属工作区', '在普通列表中保留全局置顶会话', '全局置顶区域最大高度', '记住置顶区域折叠']) {
     assert.ok(pins.includes(text), `missing Pins text ${text}`)
   }
+  assert.ok(pins.includes('data-dsh-sc-setting="pinKeepGlobalDuplicates"'))
+  assert.ok(!pins.includes('隐藏普通列表中的重复置顶会话'), 'the legacy inverse duplicate-hiding toggle is replaced by the requested retention switch')
   for (const option of ['自动限制', '120 px', '180 px', '260 px']) assert.ok(pins.includes(`>${option}</option>`))
 
   const quick = renderSettings({ initialCategory: 'quick' })
@@ -204,11 +206,11 @@ test('settings children follow parent switches and restore when parent returns',
 
   const pinsOff = renderSettings({ pinSessions: false }, 'pins')
   assert.ok(pinsOff.includes('data-dsh-sc-setting="pinSessions"'))
-  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinShowWorkspace', 'pinHideDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
+  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinShowWorkspace', 'pinKeepGlobalDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
     assert.ok(!pinsOff.includes(`data-dsh-sc-setting="${key}"`), `${key} should hide when pins are off`)
   }
   const pinsRestored = renderSettings({ pinSessions: true }, 'pins')
-  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinShowWorkspace', 'pinHideDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
+  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinShowWorkspace', 'pinKeepGlobalDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
     assert.ok(pinsRestored.includes(`data-dsh-sc-setting="${key}"`), `${key} should restore when pins return`)
   }
   const pinsRememberOff = renderSettings({ pinSessions: true, rememberCollapsed: false }, 'pins')
@@ -341,7 +343,7 @@ test('compact dock renders nothing when empty or disabled', () => {
 test('a duplicated global pin keeps only one current-row highlight', () => {
   const pinnedRow = { ...row, id: 'a', pinnedSession: true, workspaceName: 'One' }
   const html = renderToStaticMarkup(React.createElement(core.DailySidebar, {
-    config: { ...config, pinHideDuplicates: false, pinShowWorkspace: true },
+    config: { ...config, pinKeepGlobalDuplicates: true, pinShowWorkspace: true },
     view: { ...view, viewMode: 'flat', pinScopes: { a: 'global' } },
     folders: { folders: [] },
     selection: { active: false, ids: [] },

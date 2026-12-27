@@ -82,7 +82,7 @@ test('manifest exposes one native settings section and the expected config field
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
     'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 49)
+  assert.equal(core.CONFIG_FIELDS.length, 50)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -91,6 +91,7 @@ test('manifest exposes one native settings section and the expected config field
   assert.equal(core.DEFAULTS.dockPersistCollapsed, true)
   assert.equal(core.DEFAULTS.pinMode, 'global')
   assert.equal(core.DEFAULTS.pinMaxHeight, 'auto')
+  assert.equal(core.DEFAULTS.pinKeepGlobalDuplicates, false)
   assert.equal(core.DEFAULTS.nestSubfolderWorkspaces, true)
   for (const key of ['pinShowWorkspace', 'pinDragSort', 'pinPersistCollapsed', 'pinHideDuplicates']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
@@ -127,6 +128,12 @@ test('normalizeConfig keeps defaults and only accepts booleans', () => {
   assert.equal(pins.pinMode, 'workspace')
   assert.equal(pins.pinMaxHeight, '180')
   assert.equal(pins.pinHideDuplicates, false)
+  assert.equal(pins.pinKeepGlobalDuplicates, true, 'legacy pinHideDuplicates:false migrates to keeping global pinned sessions in ordinary lists')
+  assert.equal(core.normalizeConfig({ pinHideDuplicates: true }).pinKeepGlobalDuplicates, false)
+  assert.equal(core.normalizeConfig({ pinKeepGlobalDuplicates: true }).pinKeepGlobalDuplicates, true)
+  assert.equal(core.normalizeConfig({ pinKeepGlobalDuplicates: true, pinHideDuplicates: true }, {}).pinKeepGlobalDuplicates, true, 'new explicit field wins over legacy value')
+  assert.equal(core.normalizeConfig({ pinKeepGlobalDuplicates: false, pinHideDuplicates: false }, {}).pinKeepGlobalDuplicates, false)
+  assert.equal(core.normalizeConfig({ pinKeepGlobalDuplicates: 'yes' }, {}).pinKeepGlobalDuplicates, false)
   assert.equal(core.normalizeConfig({ pinMode: 'auto' }).pinMode, 'auto')
   assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: false }).nestSubfolderWorkspaces, false)
   assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: 'off' }).nestSubfolderWorkspaces, true)
@@ -731,6 +738,25 @@ test('orderPinnedRows follows manual pin order independently of row order', () =
   assert.deepEqual(core.orderPinnedRows(rows, []).map(row => row.id), ['b', 'a', 'd'])
 })
 
+test('unique session IDs drive counts and partitioned rows when display rows repeat', () => {
+  const config = core.normalizeConfig({})
+  const now = new Date(2026, 5, 17, 12).getTime()
+  const rowA = { id: 'a', workspaceId: 'w1', folderId: null, workspaceName: 'One', title: 'A', updatedAt: now - 60_000, createdAt: now - 86_400_000, state: { primary: 'running' } }
+  const rowB = { id: 'b', workspaceId: 'w1', folderId: null, workspaceName: 'One', title: 'B', updatedAt: now - 86_400_000, createdAt: now - 172_800_000, state: { primary: 'unread' } }
+  const rows = [rowA, { ...rowA }, rowB, { ...rowB }]
+  const workspaces = { items: [{ workspaceId: 'w1', title: 'One', sessionIds: ['a', 'b'] }] }
+  const view = { viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: 'updated' }
+  const derived = core.selectRows(rows, view, config, [])
+  assert.deepEqual(derived.counts, { all: 2, running: 1, pending: 0, unread: 1 }, 'duplicate row references do not inflate filter counts')
+  assert.deepEqual(derived.rows.map(row => row.id), ['a', 'b'])
+  const groups = core.groupRows(rows, workspaces, { sortBy: 'updated', pinnedWorkspaces: [] }, config, { folders: [] }, t)
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].count, 2)
+  assert.deepEqual(groups[0].rows.map(row => row.id), ['a', 'b'])
+  const buckets = core.buildTimeGroups(rows, 'updated', now)
+  assert.deepEqual(buckets.map(group => [group.bucket, group.rows.map(row => row.id)]), [['today', ['a']], ['yesterday', ['b']]])
+})
+
 test('global-scoped pins stay independent of workspace, filter, and ordinary sort', () => {
   const { list, statuses, workspaces } = sample()
   const pinnedWorkspaces = { ...workspaces, pinnedSessionIds: ['b', 'a'] }
@@ -753,7 +779,7 @@ test('global-scoped pins stay independent of workspace, filter, and ordinary sor
 
   const allView = { ...baseView, pinnedOrder: ['b', 'a'], pinScopes: { a: 'global', b: 'global' } }
   const allDerived = core.selectRows(allRows, allView, globalConfig, allView.pinnedOrder)
-  const kept = core.buildPinView(allRows, allDerived, allView, { ...globalConfig, pinHideDuplicates: false })
+  const kept = core.buildPinView(allRows, allDerived, allView, { ...globalConfig, pinKeepGlobalDuplicates: true })
   assert.deepEqual(kept.globalPinnedRows.map(row => row.id), ['b', 'a'])
   assert.ok(kept.listRows.some(row => row.id === 'b'), 'turning duplicate hiding off keeps pinned rows in the ordinary list')
   const keptGroups = core.groupRows(kept.listRows, pinnedWorkspaces, allView, globalConfig, { folders: [] }, t)
@@ -777,7 +803,7 @@ test('global and workspace scopes coexist on the same session set and sort in th
     folders: { folders: [] }, firstSeen: { seen: {} }, t,
   }
   const allRows = core.buildAllRows(args)
-  const pinConfig = { ...config, pinHideDuplicates: false }
+  const pinConfig = { ...config, pinKeepGlobalDuplicates: true }
   const order = ['d', 'b', 'a']
   const pinScopes = { a: 'global', b: 'workspace', d: 'workspace' }
   const view = { ...baseView, pinnedOrder: order, pinScopes }
@@ -791,7 +817,7 @@ test('global and workspace scopes coexist on the same session set and sort in th
   assert.deepEqual(w1.rows.map(row => row.id), ['b', 'a'])
   assert.deepEqual(w2.rows.map(row => row.id), ['d', 'c'])
 
-  const withoutGlobalDuplicate = core.buildPinView(allRows, derived, view, { ...pinConfig, pinHideDuplicates: true })
+  const withoutGlobalDuplicate = core.buildPinView(allRows, derived, view, { ...pinConfig, pinKeepGlobalDuplicates: false })
   assert.deepEqual(withoutGlobalDuplicate.globalPinnedRows.map(row => row.id), ['a'])
   const groupsWithoutGlobal = core.groupRows(withoutGlobalDuplicate.listRows, pinnedWorkspaces, view, pinConfig, { folders: [] }, t)
   assert.deepEqual(groupsWithoutGlobal.find(group => group.key === 'workspace:w1').rows.map(row => row.id), ['b'])
@@ -929,8 +955,8 @@ test('time grouping mode covers off, recent, recent-single, single, and all view
   const all = core.normalizeConfig({ timeGroupsMode: 'all' }, { timeGroupsMode: 'all' })
   assert.equal(core.timeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
-  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views groups sessions inside every workspace')
-  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'each workspace independently partitions its own sessions by time')
+  assert.equal(core.timeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), true, 'all views groups top-level folders by time')
+  assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: null }, all), false, 'sessions inside folders are never time-partitioned')
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'flat' }, all), true)
   assert.equal(core.sessionTimeGroupingForView({ viewMode: 'grouped', workspaceId: 'w1' }, all), true)
   const now = new Date(2026, 5, 17, 12).getTime()
@@ -1050,6 +1076,6 @@ test('settings categories cover every config field once with the four requested 
     assert.ok(!publicKeys.includes(hidden), `${hidden} is a legacy field hidden from the redesigned page`)
   }
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
-  assert.equal(core.CONFIG_FIELDS.length, 49)
+  assert.equal(core.CONFIG_FIELDS.length, 50)
   assert.deepEqual(core.TIME_GROUPS_MODE_OPTIONS, ['off', 'recent', 'recent-single', 'all'])
 })

@@ -52,7 +52,8 @@ export const Config = z.object({
   pinShowWorkspace: bool(true, 'Show the owning workspace name on pinned session rows beside the updated time.'),
   pinDragSort: bool(true, 'Allow dragging pinned sessions to change pin order independently of ordinary sorting.'),
   pinPersistCollapsed: bool(true, 'Remember whether the global pinned area is collapsed across reloads.'),
-  pinHideDuplicates: bool(true, 'Hide globally pinned sessions from ordinary lists by default so they are not repeated.'),
+  pinHideDuplicates: bool(true, 'Legacy hide-global-pin-duplicates preference retained for lossless migration; superseded by pinKeepGlobalDuplicates.'),
+  pinKeepGlobalDuplicates: bool(false, 'Keep globally pinned sessions in ordinary workspace, Recent and single-workspace lists in addition to the top Global pins area. Off by default so global pins are shown only once.'),
   pinMaxHeight: text('auto', 'Maximum height of the global pinned area: auto, 120, 180, or 260 (pixels).'),
   pinWorkspaces: bool(true, 'Enable global workspace pinning across the sidebar.'),
 

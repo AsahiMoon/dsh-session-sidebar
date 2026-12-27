@@ -82,6 +82,7 @@ window.__ModuleLoader__.load({
       pinHideDuplicates: true,
       pinMaxHeight: 'auto',
       pinWorkspaces: true,
+      pinKeepGlobalDuplicates: false,
       collapseWorkspaces: true,
       collapseIndividualWorkspaces: true,
       collapseFunctions: true,
@@ -220,7 +221,7 @@ window.__ModuleLoader__.load({
             child: true, visible: config => config.pinSessions !== false,
           },
           {
-            key: 'pinHideDuplicates', labelKey: 'setting.pinHideDuplicates', descKey: 'setting.pinHideDuplicatesDesc',
+            key: 'pinKeepGlobalDuplicates', labelKey: 'setting.pinKeepGlobalDuplicates', descKey: 'setting.pinKeepGlobalDuplicatesDesc',
             child: true, visible: config => config.pinSessions !== false,
           },
           {
@@ -285,7 +286,7 @@ window.__ModuleLoader__.load({
       },
     ])
     const HIDDEN_CONFIG_KEYS = Object.freeze([
-      'timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt',
+      'timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt', 'pinHideDuplicates',
     ])
     const SETTINGS_GROUPS = SETTINGS_CATEGORIES
     const CONFIG_FIELDS = Object.freeze([
@@ -393,6 +394,8 @@ window.__ModuleLoader__.load({
         'setting.pinPersistCollapsedDesc': '刷新或重启后恢复全局置顶区域的折叠状态。',
         'setting.pinHideDuplicates': '隐藏普通列表中的重复置顶会话',
         'setting.pinHideDuplicatesDesc': '全局置顶模式下，默认从普通列表隐藏已置顶会话，避免同一会话重复出现；关闭后普通列表仍保留。',
+        'setting.pinKeepGlobalDuplicates': '在普通列表中保留全局置顶会话',
+        'setting.pinKeepGlobalDuplicatesDesc': '关闭时全局置顶会话仅显示在顶部全局置顶区域；开启后还会保留在所属工作区、最近会话及单独工作区等普通列表中。',
         'setting.pinMaxHeight': '全局置顶区域最大高度',
         'setting.pinMaxHeightDesc': '限制全局置顶区域高度；超出后在置顶区域内独立滚动。',
         'setting.pinMaxHeightAuto': '自动限制',
@@ -711,6 +714,8 @@ window.__ModuleLoader__.load({
         'setting.pinPersistCollapsedDesc': 'Restore the global pinned area expanded or collapsed state after reloads or restarts.',
         'setting.pinHideDuplicates': 'Hide pinned duplicates in ordinary lists',
         'setting.pinHideDuplicatesDesc': 'In global pin mode, hide pinned sessions from ordinary lists by default to avoid duplicates; turn off to keep them in the ordinary list too.',
+        'setting.pinKeepGlobalDuplicates': 'Keep globally pinned sessions in ordinary lists',
+        'setting.pinKeepGlobalDuplicatesDesc': 'Off: globally pinned sessions appear only in the top Global pins area. On: they also remain in their workspace, Recent and single-workspace lists.',
         'setting.pinMaxHeight': 'Global pinned area max height',
         'setting.pinMaxHeightDesc': 'Limit the height of the global pinned area; excess pinned sessions scroll inside it.',
         'setting.pinMaxHeightAuto': 'Auto limit',
@@ -1009,6 +1014,16 @@ window.__ModuleLoader__.load({
           }
         }
       }
+      if (!hasExplicitNewField(raw, user, 'pinKeepGlobalDuplicates')) {
+        const legacyPinPreferenceExplicit = user && typeof user === 'object'
+          ? Object.prototype.hasOwnProperty.call(user, 'pinHideDuplicates')
+          : Boolean(raw && typeof raw === 'object'
+            && Object.prototype.hasOwnProperty.call(raw, 'pinHideDuplicates')
+            && raw.pinHideDuplicates !== DEFAULTS.pinHideDuplicates)
+        if (legacyPinPreferenceExplicit) {
+          next.pinKeepGlobalDuplicates = raw.pinHideDuplicates === false
+        }
+      }
       if (hasExplicitNewField(raw, user, 'timeGroupsMode') && TIME_GROUPS_MODES.includes(raw.timeGroupsMode)) {
         next.timeGroupsMode = raw.timeGroupsMode
       }
@@ -1185,10 +1200,6 @@ window.__ModuleLoader__.load({
       return `time-group:${bucket}`
     }
 
-    function workspaceTimeGroupCollapseKey(groupKey, bucket) {
-      return `${timeGroupCollapseKey(bucket)}:${groupKey}`
-    }
-
     function timeGroupingForView(view, config) {
       if (!view || !config) return false
       const mode = resolvedTimeGroupsMode(config)
@@ -1200,7 +1211,12 @@ window.__ModuleLoader__.load({
     }
 
     function sessionTimeGroupingForView(view, config) {
-      return timeGroupingForView(view, config)
+      if (!view || !config) return false
+      const mode = resolvedTimeGroupsMode(config)
+      if (mode === 'off') return false
+      if (view.viewMode === 'flat') return mode === 'recent' || mode === 'recent-single' || mode === 'all'
+      if (view.viewMode === 'grouped' && view.workspaceId) return mode === 'recent-single' || mode === 'single' || mode === 'all'
+      return false
     }
 
     function localTimeGroupBounds(now) {
@@ -1230,7 +1246,7 @@ window.__ModuleLoader__.load({
 
     function buildTimeGroups(rows, sortBy, now) {
       const buckets = new Map(TIME_GROUP_BUCKETS.map(bucket => [bucket, []]))
-      for (const row of rows || []) {
+      for (const row of uniqueRowsById(rows)) {
         const bucket = timeGroupForTimestamp(rowSortTime(row, sortBy), now)
         buckets.get(bucket).push(row)
       }
@@ -1413,36 +1429,40 @@ window.__ModuleLoader__.load({
 
     function buildPinView(allRows, derived, view, config) {
       const defaultScope = defaultPinScopeFor(config, view)
+      const uniqueAllRows = uniqueRowsById(allRows)
+      const uniqueDerivedRows = uniqueRowsById(derived.rows)
       if (config.pinSessions !== true) {
         return {
           active: false,
           defaultScope,
           globalPinnedRows: [],
           workspacePinnedRows: [],
-          listRows: derived.rows,
-          flatRows: derived.rows,
-          groupedListRows: derived.rows,
+          listRows: uniqueDerivedRows,
+          flatRows: uniqueDerivedRows,
+          groupedListRows: uniqueDerivedRows,
           hidePinnedDuplicates: false,
         }
       }
       const scopes = view.pinScopes || {}
       const scopeOf = row => resolvePinScope(scopes[row.id], defaultScope)
       const globalPinnedRows = orderPinnedRows(
-        allRows.filter(row => row.pinnedSession === true && scopeOf(row) === 'global'),
+        uniqueAllRows.filter(row => row.pinnedSession === true && scopeOf(row) === 'global'),
         view.pinnedOrder,
       )
       const workspacePinnedRows = orderPinnedRows(
-        derived.rows.filter(row => row.pinnedSession === true && scopeOf(row) === 'workspace'),
+        uniqueDerivedRows.filter(row => row.pinnedSession === true && scopeOf(row) === 'workspace'),
         view.pinnedOrder,
       )
-      const hidePinnedDuplicates = config.pinHideDuplicates === true
-      const flatRows = derived.rows.filter(row => !(row.pinnedSession === true && scopeOf(row) === 'global' && hidePinnedDuplicates))
-      const groupedOrdinaryRows = derived.rows.filter(row => {
+      const keepGlobalPinnedDuplicates = config.pinKeepGlobalDuplicates === true
+        || (config.pinKeepGlobalDuplicates === undefined && config.pinHideDuplicates === false)
+      const hidePinnedDuplicates = !keepGlobalPinnedDuplicates
+      const flatRows = uniqueDerivedRows.filter(row => !(row.pinnedSession === true && scopeOf(row) === 'global' && hidePinnedDuplicates))
+      const groupedOrdinaryRows = uniqueDerivedRows.filter(row => {
         if (row.pinnedSession !== true) return true
         if (scopeOf(row) === 'workspace') return false
-        return !hidePinnedDuplicates
+        return keepGlobalPinnedDuplicates
       })
-      const groupedListRows = [...workspacePinnedRows, ...groupedOrdinaryRows]
+      const groupedListRows = uniqueRowsById([...workspacePinnedRows, ...groupedOrdinaryRows])
       return {
         active: true,
         defaultScope,
@@ -1515,9 +1535,23 @@ window.__ModuleLoader__.load({
       return rows
     }
 
+    function uniqueRowsById(rows) {
+      const seen = new Set()
+      const unique = []
+      for (const row of rows || []) {
+        const id = row?.id
+        if (id !== undefined && id !== null) {
+          if (seen.has(id)) continue
+          seen.add(id)
+        }
+        unique.push(row)
+      }
+      return unique
+    }
+
     function selectRows(rows, view, config, pinnedOrder) {
       const workspaceId = effectiveWorkspaceId(view)
-      const scoped = workspaceId ? rows.filter(row => row.workspaceId === workspaceId) : rows
+      const scoped = uniqueRowsById(rows).filter(row => !workspaceId || row.workspaceId === workspaceId)
       const counts = { all: scoped.length, running: 0, pending: 0, unread: 0 }
       for (const row of scoped) {
         const primary = primaryState(row.state)
@@ -1588,7 +1622,7 @@ window.__ModuleLoader__.load({
       for (const folder of folderList) folderBuckets.set(folder.id, [])
       const workspaceBuckets = new Map()
       const ungroupedRows = []
-      for (const row of rows) {
+      for (const row of uniqueRowsById(rows)) {
         if (row.folderId && folderBuckets.has(row.folderId)) {
           folderBuckets.get(row.folderId).push(row)
         }
@@ -2901,7 +2935,7 @@ window.__ModuleLoader__.load({
 
     function countRowStates(rows) {
       const counts = { running: 0, pending: 0, unread: 0 }
-      for (const row of rows || []) {
+      for (const row of uniqueRowsById(rows)) {
         const primary = primaryState(row.state)
         if (primary === 'running') counts.running++
         else if (primary === 'pending') counts.pending++
@@ -3765,7 +3799,7 @@ window.__ModuleLoader__.load({
           'data-dsh-sc-time-pinned': 'workspace',
         }, workspacePinnedRows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
         : null
-      const renderTimeGroupsFor = (rows, showWorkspace, nested = false, scopeKey = null) => {
+      const renderTimeGroupsFor = (rows, showWorkspace, nested = false) => {
         const timeGroupList = buildTimeGroups(rows || [], activeSortBy, now)
         return timeGroupList.length > 0
           ? h('div', {
@@ -3774,11 +3808,10 @@ window.__ModuleLoader__.load({
             'data-dsh-sc-time-groups-nested': nested ? '' : undefined,
           }, timeGroupList.map(group => {
             const title = t(group.titleKey)
-            const collapseKey = scopeKey ? workspaceTimeGroupCollapseKey(scopeKey, group.bucket) : group.key
-            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[collapseKey])
+            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[group.key])
             const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
             return h('section', {
-              key: group.bucket,
+              key: group.key,
               className: 'dsh-sc-time-group',
               'data-dsh-sc-time-group': group.bucket,
               'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
@@ -3790,7 +3823,7 @@ window.__ModuleLoader__.load({
                   'aria-expanded': !collapsed,
                   'aria-label': actionLabel,
                   title: actionLabel,
-                  onClick: () => actions.toggleTimeGroup?.(collapseKey),
+                  onClick: () => actions.toggleTimeGroup?.(group.key),
                 },
                   renderChevron(collapsed, 12),
                   h('span', { className: 'dsh-sc-time-title' }, title),
@@ -3840,25 +3873,27 @@ window.__ModuleLoader__.load({
             },
           }, t('row.showMoreSessions', { count: remainingOrdinaryRows }))
           : null
-        const ordinaryContent = timeGroupingEnabled
-          ? renderTimeGroupsFor(visibleOrdinaryRows, false, true, group.key)
-          : visibleOrdinaryRows.length > 0
-            ? h('div', { className: 'dsh-sc-rows' }, visibleOrdinaryRows.map(renderGroupRow))
-            : null
-        const bodyContent = [
-          pinnedRowsInGroup.length > 0
-            ? h('div', { key: 'pinned', className: 'dsh-sc-rows', 'data-dsh-sc-time-pinned': 'workspace' }, pinnedRowsInGroup.map(renderGroupRow))
-            : null,
-          childGroups.length > 0
-            ? h('div', {
+        const ordinaryContent = [...visibleOrdinaryRows.map(renderGroupRow), showMoreButton]
+        let bodyContent = null
+        if (childGroups.length > 0) {
+          bodyContent = [
+            pinnedRowsInGroup.length > 0
+              ? h('div', { key: 'pinned', className: 'dsh-sc-rows' }, pinnedRowsInGroup.map(renderGroupRow))
+              : null,
+            h('div', {
               key: 'children',
               className: 'dsh-sc-workspace-children',
               'data-dsh-sc-workspace-children': '',
-            }, childGroups.map(child => renderGroupSection(child)))
-            : null,
-          ordinaryContent ? h(Fragment, { key: 'ordinary' }, ordinaryContent) : null,
-          showMoreButton,
-        ]
+            }, childGroups.map(child => renderGroupSection(child))),
+            ordinaryContent.some(Boolean)
+              ? h('div', { key: 'rows', className: 'dsh-sc-rows' }, ordinaryContent)
+              : null,
+          ]
+        }
+        else {
+          const flatContent = [...pinnedRowsInGroup.map(renderGroupRow), ...ordinaryContent]
+          bodyContent = flatContent.some(Boolean) ? h('div', { className: 'dsh-sc-rows' }, flatContent) : null
+        }
         const headerContent = [
           collapseIndividualEnabled
             ? renderChevron(collapsed, 12, 'chevron')
@@ -3936,6 +3971,66 @@ window.__ModuleLoader__.load({
             ),
           ),
         )
+      }
+      const renderFolderTimeGroups = () => {
+        const pinnedGroups = groups.filter(group => group.pinned === true)
+        const countSessions = groupsInBucket => {
+          const ids = new Set()
+          const collect = group => {
+            for (const row of group.rows || []) {
+              if (row?.id !== undefined && row?.id !== null) ids.add(row.id)
+            }
+            for (const child of group.children || []) collect(child)
+          }
+          for (const group of groupsInBucket) collect(group)
+          return ids.size
+        }
+        const buckets = TIME_GROUP_BUCKETS.map(bucket => ({
+          bucket,
+          groups: groups.filter(group => group.pinned !== true && timeGroupForGroup(group, activeSortBy, now) === bucket),
+        })).filter(entry => entry.groups.length > 0 && isTimeDimensionEnabled(entry.bucket, config))
+        if (pinnedGroups.length === 0 && buckets.length === 0) return null
+        return [
+          ...pinnedGroups.map(group => renderGroupSection(group)),
+          buckets.length > 0 ? h('div', {
+            key: 'folder-time-groups',
+            className: 'dsh-sc-time-groups dsh-sc-folder-time-groups',
+            'data-dsh-sc-folder-time-groups': '',
+          }, buckets.map(entry => {
+            const key = timeGroupCollapseKey(entry.bucket)
+            const title = t(TIME_GROUP_TITLE_KEYS[entry.bucket])
+            const collapsed = timeGroupsCollapsibleEnabled && Boolean(view.collapsed?.[key])
+            const count = countSessions(entry.groups)
+            const actionLabel = t(collapsed ? 'region.expand' : 'region.collapse', { title })
+            return h('section', {
+              key: `folder-${entry.bucket}`,
+              className: 'dsh-sc-time-group dsh-sc-folder-time-group',
+              'data-dsh-sc-time-group': entry.bucket,
+              'data-dsh-sc-folder-time-group': '',
+              'data-dsh-sc-time-group-collapsed': collapsed ? 'true' : 'false',
+            },
+              timeGroupsCollapsibleEnabled
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-sc-time-head has-toggle',
+                  'aria-expanded': !collapsed,
+                  'aria-label': actionLabel,
+                  title: actionLabel,
+                  onClick: () => actions.toggleTimeGroup?.(key),
+                },
+                  renderChevron(collapsed, 12),
+                  h('span', { className: 'dsh-sc-time-title' }, title),
+                  collapsed ? renderCountNumber(count, 'dsh-sc-time-count', `${title} ${count}`) : null,
+                )
+                : h('div', { className: 'dsh-sc-time-head is-static' },
+                  h('span', { className: 'dsh-sc-time-title' }, title),
+                ),
+              h(CollapseWrap, { collapsed },
+                h('div', { className: 'dsh-sc-folder-time-list' }, entry.groups.map(group => renderGroupSection(group))),
+              ),
+            )
+          })) : null,
+        ]
       }
       return h('div', {
         ref: scrollRef,
@@ -4160,7 +4255,11 @@ window.__ModuleLoader__.load({
             )
             : h(CollapseWrap, { collapsed: workspacesCollapsed },
             view.viewMode === 'grouped'
-              ? groups.map(group => renderGroupSection(group))
+              ? folderTimeGroupingEnabled
+                ? (renderFolderTimeGroups() || h('div', { className: 'dsh-sc-empty', role: 'status' },
+                  h('span', { className: 'dsh-sc-empty-text' }, t('empty.noMatch')),
+                ))
+                : groups.map(group => renderGroupSection(group))
               : timeGroupingEnabled
                 ? h('div', { className: 'dsh-sc-recent-time-list', 'data-dsh-sc-recent-time-list': '' },
                   renderWorkspacePinnedTop(true),
@@ -5133,6 +5232,8 @@ window.__ModuleLoader__.load({
           showToast(t(key))
           return false
         }
+        let targetFolderBucket = null
+        let targetGroupPinned = false
         let targetGroupChainKeys = []
         if (!globalPin) {
           const singleId = singleWorkspaceIdFor(current)
@@ -5151,6 +5252,7 @@ window.__ModuleLoader__.load({
             }
           }
           const allGroupedTarget = targetView.viewMode === 'grouped' && !targetView.workspaceId
+          const folderLevelTime = timeGroupingForView(targetView, config) && allGroupedTarget
           if (allGroupedTarget) {
             const baseSelected = selectRows(allRows, {
               viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
@@ -5165,9 +5267,17 @@ window.__ModuleLoader__.load({
             const lineage = findGroupLineage(fullGroups, rowGroupKey(targetRow))
             if (lineage) {
               targetGroupChainKeys = lineage.map(group => group.key)
+              const rootGroup = lineage[0]
+              targetGroupPinned = rootGroup.pinned === true
+              if (folderLevelTime && !targetGroupPinned) {
+                targetFolderBucket = timeGroupForGroup(rootGroup, targetSort, now)
+                if (!isTimeDimensionEnabled(targetFolderBucket, config)) {
+                  return blocked('toast.locateBlockedTimeDimension')
+                }
+              }
             }
           }
-          if (!targetIsWorkspacePin
+          else if (!targetIsWorkspacePin
             && sessionTimeGroupingForView(targetView, config)
             && !rowTimeDimensionEnabled(targetRow, targetSort, now, config)) {
             return blocked('toast.locateBlockedTimeDimension')
@@ -5219,11 +5329,11 @@ window.__ModuleLoader__.load({
                 }
                 if (config.timeGroupsCollapsible === true) {
                   const targetSort = sortByForView({ ...current, viewMode: restore, workspaceId: null })
-                  if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
-                    const bucket = timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now)
-                    timeGroupKey = restore === 'grouped'
-                      ? workspaceTimeGroupCollapseKey(targetGroupKey, bucket)
-                      : timeGroupCollapseKey(bucket)
+                  if (restore === 'grouped' && targetFolderBucket && !targetGroupPinned) {
+                    timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
+                  }
+                  else if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
+                    timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                   }
                 }
               }
@@ -5255,11 +5365,11 @@ window.__ModuleLoader__.load({
               }
             }
             if (config.timeGroupsCollapsible === true) {
-              if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
-                const bucket = timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now)
-                timeGroupKey = current.viewMode === 'grouped'
-                  ? workspaceTimeGroupCollapseKey(targetGroupKey, bucket)
-                  : timeGroupCollapseKey(bucket)
+              if (current.viewMode === 'grouped' && targetFolderBucket && !targetGroupPinned) {
+                timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
+              }
+              else if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
+                timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
               }
             }
           }
@@ -5689,6 +5799,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-workspace-group-body > .dsh-sc-rows + .dsh-sc-workspace-children { margin-top: 2px; }
 .dsh-sc-workspace-children + .dsh-sc-rows { margin-top: 2px; }
+.dsh-sc-folder-time-list { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-time-groups.is-nested { gap: 0; margin-top: 0; }
 .dsh-sc-time-groups.is-nested .dsh-sc-time-group { margin-top: 14px; }
 .dsh-sc-time-head {
@@ -6432,7 +6543,6 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         sortLabelKey,
         rowSortTime,
         timeGroupCollapseKey,
-        workspaceTimeGroupCollapseKey,
         timeGroupingForView,
         sessionTimeGroupingForView,
         timeGroupForGroup,
@@ -6462,6 +6572,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         reconcilePinScopes,
         movePinnedRecord,
         buildPinView,
+        uniqueRowsById,
         PIN_MAX_HEIGHT_CSS,
         groupSortValue,
         compareGroupOrder,
