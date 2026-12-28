@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Control",
-    "description": "A compact DSH session sidebar organized by workspace, time, and status, with search, current-session locate, global and workspace pins, folding, and an in-progress dock. Open its settings from Settings → Session Control or the sidebar's More menu, and switch back to the native sidebar at any time without losing preferences.",
+    "description": "A compact DSH session sidebar organized by workspace, time, and status. The global pinned region is the only separate pin area and contains globally pinned sessions only. Workspace pins merely prioritize folder rows, and workspace-scoped session pins only sort sessions inside their owning folder. The three mechanisms stay independent, with direct buttons, dragging, undo, search, locate, workspace Emoji, and on-demand answer previews.",
     "detail": "docs/DETAIL.md"
   }
 }

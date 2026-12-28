@@ -50,6 +50,7 @@ window.__ModuleLoader__.load({
       firstSeen: 'dsh-session-control:first-seen:v1',
       visited: 'dsh-session-control:visited:v1',
       unread: 'dsh-session-control:unread:v1',
+      workspaceIcons: 'dsh-session-control:workspace-icons:v1',
     }
 
     const DEFAULTS = Object.freeze({
@@ -62,6 +63,11 @@ window.__ModuleLoader__.load({
       showCounts: true,
       showViewSwitch: true,
       showSortMenu: true,
+      defaultViewMode: 'grouped',
+      defaultFilter: 'all',
+      workspaceIcons: true,
+      replyPreviewMode: 'none',
+      previewSessionLimit: '5',
       timeGroupsMode: 'all',
       timeGroupsRecent: true,
       timeGroupsSingle: true,
@@ -98,6 +104,9 @@ window.__ModuleLoader__.load({
       collapseDock: true,
       rememberCollapsed: true,
       dockEnabled: true,
+      dockDisplayMode: 'auto',
+      dockHideWhenEmpty: false,
+      dockNarrowBadge: true,
       dockCounts: true,
       dockPersistCollapsed: true,
       stopSession: true,
@@ -108,6 +117,11 @@ window.__ModuleLoader__.load({
     })
 
     const PIN_MODES = Object.freeze(['global', 'workspace', 'auto'])
+    const DOCK_DISPLAY_MODES = Object.freeze(['auto', 'always', 'hidden'])
+    const VIEW_MODES = Object.freeze(['grouped', 'flat'])
+    const FILTER_MODES = Object.freeze(['all', 'running', 'pending', 'unread'])
+    const REPLY_PREVIEW_MODES = Object.freeze(['none', 'hover', 'inline'])
+    const PREVIEW_SESSION_LIMITS = Object.freeze(['3', '5', '8', '10'])
     const DENSITY_MODES = Object.freeze(['comfortable', 'compact'])
     const PIN_MAX_HEIGHTS = Object.freeze(['auto', '120', '180', '260'])
     const TIME_GROUPS_MODES = Object.freeze(['off', 'recent', 'recent-single', 'single', 'all'])
@@ -138,7 +152,32 @@ window.__ModuleLoader__.load({
       earlier: 'timeGroup.earlier',
     })
     const EMPTY_PINNED_IDS = Object.freeze([])
+    const NO_PIN_STATE = Object.freeze({ global: false, workspace: false })
     const UNDO_TOAST_MS = 8000
+    const REPLY_PREVIEW_MAX_CHARS = 280
+    const REPLY_PREVIEW_CACHE_LIMIT = 120
+    const REPLY_PREVIEW_CONCURRENCY = 3
+    const REPLY_PREVIEW_TIMEOUT_MS = 10000
+    const REPLY_PREVIEW_TEXT_TYPES = new Set(['text', 'output_text', 'output-text', 'message', 'final'])
+    const WORKSPACE_EMOJIS = Object.freeze([
+      ['🚀', 'launch ship 发布 上线 启动'], ['🧪', 'test experiment 测试 实验'], ['🐛', 'bug debug 调试 缺陷'],
+      ['💻', 'code dev computer 代码 开发 电脑'], ['⚙️', 'settings config gear 设置 配置'], ['🛠️', 'tools build 工具 构建'],
+      ['📦', 'package release 包 发布'], ['🗂️', 'files folder organize 文件 整理'], ['📝', 'notes memo 笔记 记录'],
+      ['📚', 'docs books 文档 学习'], ['🎨', 'design art 设计 美术'], ['🎯', 'goal focus target 目标 专注'],
+      ['🔥', 'hot urgent fire 紧急 热门'], ['⚡', 'fast speed 快速'], ['✅', 'done check review 完成 检查'],
+      ['🧩', 'plugin module 插件 模块'], ['🔍', 'search research 搜索 研究'], ['🧠', 'ai brain think 智能 思考'],
+      ['🤖', 'bot automation robot 机器人 自动化'], ['📊', 'data chart analytics 数据 图表 分析'],
+      ['📈', 'growth metrics 增长 指标'], ['💡', 'idea light 想法 灵感'], ['🏠', 'home personal 家庭 个人'],
+      ['🏢', 'work office company 工作 公司'], ['🌱', 'growth seed 成长 新芽'], ['🌙', 'night moon 夜晚'],
+      ['☀️', 'day sun 白天 太阳'], ['⭐', 'star favorite 收藏 星标'], ['❤️', 'love heart 喜欢 爱心'],
+      ['🐱', 'cat pet 猫 宠物'], ['🐶', 'dog pet 狗 宠物'], ['🦊', 'fox 狐狸'], ['🍀', 'luck clover 幸运 四叶草'],
+      ['🎵', 'music audio 音乐'], ['🎮', 'game play 游戏'], ['🧭', 'explore compass 探索 指南针'],
+      ['🛒', 'shop store 商店 购物'], ['🔒', 'security lock 安全 锁'], ['🔑', 'key auth 密钥 访问'],
+      ['📅', 'calendar schedule 日历 日程'], ['✉️', 'mail inbox 邮件 收件箱'], ['☁️', 'cloud sync 云 同步'],
+      ['🧳', 'travel trip 旅行 行李'], ['🍵', 'break tea 休息 茶'], ['🏆', 'award trophy 成就 奖杯'],
+    ])
+    const WORKSPACE_EMOJI_SET = new Set(WORKSPACE_EMOJIS.map(item => item[0]))
+    const WORKSPACE_EMOJI_RECENT_LIMIT = 12
 
     const SETTINGS_MASTER_ITEM = Object.freeze({
       key: 'enabled', labelKey: 'setting.enabled', descKey: 'setting.enabledDesc',
@@ -146,10 +185,21 @@ window.__ModuleLoader__.load({
 
     const SETTINGS_CATEGORIES = Object.freeze([
       {
-        id: 'list',
-        titleKey: 'settings.category.list',
+        id: 'general',
+        titleKey: 'settings.category.general',
         items: Object.freeze([
           { key: 'sidebarMode', special: 'sidebarMode', labelKey: 'setting.sidebarMode' },
+          {
+            key: 'defaultViewMode', type: 'select', labelKey: 'setting.defaultViewMode', descKey: 'setting.defaultViewModeDesc',
+            options: [
+              { value: 'grouped', labelKey: 'setting.defaultViewGrouped' },
+              { value: 'flat', labelKey: 'setting.defaultViewRecent' },
+            ],
+          },
+          {
+            key: 'defaultFilter', type: 'select', labelKey: 'setting.defaultFilter', descKey: 'setting.defaultFilterDesc',
+            options: FILTER_MODES.map(value => ({ value, labelKey: `filter.${value}` })),
+          },
           {
             key: 'displayDensity', type: 'select', labelKey: 'setting.displayDensity', descKey: 'setting.displayDensityDesc',
             options: [
@@ -157,15 +207,64 @@ window.__ModuleLoader__.load({
               { value: 'compact', labelKey: 'setting.displayDensityCompact' },
             ],
           },
-          { key: 'showViewSwitch', labelKey: 'setting.showViewSwitch', descKey: 'setting.showViewSwitchDesc' },
-          { key: 'showSortMenu', labelKey: 'setting.showSortMenu', descKey: 'setting.showSortMenuDesc' },
-          { key: 'showWorkspaceName', labelKey: 'setting.showWorkspaceName', descKey: 'setting.showWorkspaceNameDesc' },
-          { key: 'nestSubfolderWorkspaces', labelKey: 'setting.nestSubfolderWorkspaces', descKey: 'setting.nestSubfolderWorkspacesDesc' },
-          { key: 'showFilters', labelKey: 'setting.showFilters', descKey: 'setting.showFiltersDesc' },
+          { key: 'rememberScroll', labelKey: 'setting.rememberScroll', descKey: 'setting.rememberScrollDesc' },
+          { key: 'rememberCollapsed', labelKey: 'setting.rememberCollapsed', descKey: 'setting.rememberCollapsedDesc' },
+        ]),
+      },
+      {
+        id: 'session',
+        titleKey: 'settings.category.session',
+        items: Object.freeze([
+          { key: 'pinSessions', labelKey: 'setting.pinSessions', descKey: 'setting.pinSessionsDesc' },
           {
-            key: 'showCounts', labelKey: 'setting.showCounts', descKey: 'setting.showCountsDesc',
-            child: true, visible: config => config.showFilters !== false,
+            key: 'pinMode', type: 'select', labelKey: 'setting.pinMode', descKey: 'setting.pinModeDesc',
+            child: true, visible: config => config.pinSessions !== false,
+            options: [
+              { value: 'global', labelKey: 'setting.pinModeGlobal' },
+              { value: 'workspace', labelKey: 'setting.pinModeWorkspace' },
+              { value: 'auto', labelKey: 'setting.pinModeAuto' },
+            ],
           },
+          {
+            key: 'pinWorkspaces', labelKey: 'setting.pinWorkspaces', descKey: 'setting.pinWorkspacesDesc',
+            child: true, visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'pinDragSort', labelKey: 'setting.pinDragSort', descKey: 'setting.pinDragSortDesc',
+            child: true, visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'pinKeepGlobalDuplicates', labelKey: 'setting.pinHideDuplicatesLabel', descKey: 'setting.pinHideDuplicatesDesc',
+            child: true, invert: true, visible: config => config.pinSessions !== false,
+          },
+          {
+            key: 'pinMaxHeight', type: 'select', labelKey: 'setting.pinMaxHeight', descKey: 'setting.pinMaxHeightDesc',
+            child: true, visible: config => config.pinSessions !== false,
+            options: [
+              { value: 'auto', labelKey: 'setting.pinMaxHeightAuto' },
+              { value: '120', labelKey: 'setting.pinMaxHeight120' },
+              { value: '180', labelKey: 'setting.pinMaxHeight180' },
+              { value: '260', labelKey: 'setting.pinMaxHeight260' },
+            ],
+          },
+          {
+            key: 'pinPersistCollapsed', labelKey: 'setting.pinPersistCollapsed', descKey: 'setting.pinPersistCollapsedDesc',
+            child: true, visible: config => config.pinSessions !== false && config.collapsePinned !== false && config.rememberCollapsed !== false,
+          },
+          { key: 'workspaceIcons', labelKey: 'setting.workspaceIcons', descKey: 'setting.workspaceIconsDesc' },
+          {
+            key: 'replyPreviewMode', type: 'select', labelKey: 'setting.replyPreviewMode', descKey: 'setting.replyPreviewModeDesc',
+            options: [
+              { value: 'none', labelKey: 'setting.replyPreviewNone' },
+              { value: 'hover', labelKey: 'setting.replyPreviewHover' },
+              { value: 'inline', labelKey: 'setting.replyPreviewInline' },
+            ],
+          },
+          {
+            key: 'previewSessionLimit', type: 'select', labelKey: 'setting.previewSessionLimit', descKey: 'setting.previewSessionLimitDesc',
+            options: PREVIEW_SESSION_LIMITS.map(value => ({ value, labelKey: `setting.previewLimit${value}` })),
+          },
+          { key: 'nestSubfolderWorkspaces', labelKey: 'setting.nestSubfolderWorkspaces', descKey: 'setting.nestSubfolderWorkspacesDesc' },
           {
             key: 'timeGroupsMode', type: 'select', labelKey: 'setting.timeGroupsMode', descKey: 'setting.timeGroupsModeDesc',
             options: [
@@ -195,89 +294,44 @@ window.__ModuleLoader__.load({
             ],
           },
           { key: 'showSessionBranch', labelKey: 'setting.showSessionBranch', descKey: 'setting.showSessionBranchDesc' },
-          { key: 'collapseWorkspaces', labelKey: 'setting.collapseWorkspaces', descKey: 'setting.collapseWorkspacesDesc' },
-          { key: 'collapseIndividualWorkspaces', labelKey: 'setting.collapseIndividualWorkspaces', descKey: 'setting.collapseIndividualWorkspacesDesc' },
-          { key: 'collapseFunctions', labelKey: 'setting.collapseFunctions', descKey: 'setting.collapseFunctionsDesc' },
-          { key: 'collapsePlugins', labelKey: 'setting.collapsePlugins', descKey: 'setting.collapsePluginsDesc' },
+          { key: 'showFilters', labelKey: 'setting.showFilters', descKey: 'setting.showFiltersDesc' },
           {
-            key: 'collapsePinned', labelKey: 'setting.collapsePinned', descKey: 'setting.collapsePinnedDesc',
-            visible: config => config.pinSessions !== false,
+            key: 'showCounts', labelKey: 'setting.showCounts', descKey: 'setting.showCountsDesc',
+            child: true, visible: config => config.showFilters !== false,
+          },
+        ]),
+      },
+      {
+        id: 'activity',
+        titleKey: 'settings.category.activity',
+        items: Object.freeze([
+          { key: 'dockEnabled', labelKey: 'setting.dockEnabled', descKey: 'setting.dockEnabledDesc' },
+          { key: 'showWorkspaceName', labelKey: 'setting.showWorkspaceName', descKey: 'setting.showWorkspaceNameDesc' },
+          { key: 'completionUnread', labelKey: 'setting.completionUnread', descKey: 'setting.completionUnreadDesc' },
+          {
+            key: 'dockCounts', labelKey: 'setting.dockCounts', descKey: 'setting.dockCountsDesc',
+            child: true, visible: config => config.dockEnabled !== false,
+          },
+          {
+            key: 'dockDisplayMode', type: 'select', labelKey: 'setting.dockDisplayMode', descKey: 'setting.dockDisplayModeDesc',
+            child: true, visible: config => config.dockEnabled !== false,
+            options: [
+              { value: 'auto', labelKey: 'setting.dockModeAuto' },
+              { value: 'always', labelKey: 'setting.dockModeAlways' },
+              { value: 'hidden', labelKey: 'setting.dockModeHidden' },
+            ],
+          },
+          {
+            key: 'dockNarrowBadge', labelKey: 'setting.dockNarrowBadge', descKey: 'setting.dockNarrowBadgeDesc',
+            child: true, visible: config => config.dockEnabled !== false,
           },
           {
             key: 'collapseDock', labelKey: 'setting.collapseDock', descKey: 'setting.collapseDockDesc',
-            visible: config => config.dockEnabled !== false,
-          },
-          { key: 'rememberCollapsed', labelKey: 'setting.rememberCollapsed', descKey: 'setting.rememberCollapsedDesc' },
-        ]),
-      },
-      {
-        id: 'pins',
-        titleKey: 'settings.category.pins',
-        items: Object.freeze([
-          { key: 'pinSessions', labelKey: 'setting.pinSessions', descKey: 'setting.pinSessionsDesc' },
-          {
-            key: 'pinMode', type: 'select', labelKey: 'setting.pinMode', descKey: 'setting.pinModeDesc',
-            child: true, visible: config => config.pinSessions !== false,
-            options: [
-              { value: 'global', labelKey: 'setting.pinModeGlobal' },
-              { value: 'workspace', labelKey: 'setting.pinModeWorkspace' },
-              { value: 'auto', labelKey: 'setting.pinModeAuto' },
-            ],
+            child: true, visible: config => config.dockEnabled !== false,
           },
           {
-            key: 'pinWorkspaces', labelKey: 'setting.pinWorkspaces', descKey: 'setting.pinWorkspacesDesc',
-            child: true, visible: config => config.pinSessions !== false,
-          },
-          {
-            key: 'pinDragSort', labelKey: 'setting.pinDragSort', descKey: 'setting.pinDragSortDesc',
-            child: true, visible: config => config.pinSessions !== false,
-          },
-          {
-            key: 'pinShowWorkspace', labelKey: 'setting.pinShowWorkspace', descKey: 'setting.pinShowWorkspaceDesc',
-            child: true, visible: config => config.pinSessions !== false,
-          },
-          {
-            key: 'pinKeepGlobalDuplicates', labelKey: 'setting.pinKeepGlobalDuplicates', descKey: 'setting.pinKeepGlobalDuplicatesDesc',
-            child: true, visible: config => config.pinSessions !== false,
-          },
-          {
-            key: 'pinMaxHeight', type: 'select', labelKey: 'setting.pinMaxHeight', descKey: 'setting.pinMaxHeightDesc',
-            child: true, visible: config => config.pinSessions !== false,
-            options: [
-              { value: 'auto', labelKey: 'setting.pinMaxHeightAuto' },
-              { value: '120', labelKey: 'setting.pinMaxHeight120' },
-              { value: '180', labelKey: 'setting.pinMaxHeight180' },
-              { value: '260', labelKey: 'setting.pinMaxHeight260' },
-            ],
-          },
-          {
-            key: 'pinPersistCollapsed', labelKey: 'setting.pinPersistCollapsed', descKey: 'setting.pinPersistCollapsedDesc',
-            child: true, visible: config => config.pinSessions !== false && config.collapsePinned !== false && config.rememberCollapsed !== false,
-          },
-        ]),
-      },
-      {
-        id: 'quick',
-        titleKey: 'settings.category.quick',
-        items: Object.freeze([
-          { key: 'locateCurrentSession', labelKey: 'setting.locateCurrentSession', descKey: 'setting.locateCurrentSessionDesc' },
-          {
-            key: 'locateSwitchWorkspace', labelKey: 'setting.locateSwitchWorkspace', descKey: 'setting.locateSwitchWorkspaceDesc',
-            child: true, visible: config => config.locateCurrentSession !== false,
-          },
-          {
-            key: 'locateExpandCollapsed', labelKey: 'setting.locateExpandCollapsed', descKey: 'setting.locateExpandCollapsedDesc',
-            child: true, visible: config => config.locateCurrentSession !== false,
-          },
-          { key: 'sessionSearch', labelKey: 'setting.sessionSearch', descKey: 'setting.sessionSearchDesc' },
-          { key: 'stopSession', labelKey: 'setting.stopSession', descKey: 'setting.stopSessionDesc' },
-          {
-            key: 'confirmStop', labelKey: 'setting.confirmStop', descKey: 'setting.confirmStopDesc',
-            child: true, visible: config => config.stopSession !== false,
-          },
-          {
-            key: 'hideUnavailableStop', labelKey: 'setting.hideUnavailableStop', descKey: 'setting.hideUnavailableStopDesc',
-            child: true, visible: config => config.stopSession !== false,
+            key: 'dockPersistCollapsed', labelKey: 'setting.dockPersistCollapsed', descKey: 'setting.dockPersistCollapsedDesc',
+            child: true, visible: config => config.dockEnabled !== false && config.collapseDock !== false && config.rememberCollapsed !== false,
           },
         ]),
       },
@@ -285,24 +339,42 @@ window.__ModuleLoader__.load({
         id: 'advanced',
         titleKey: 'settings.category.advanced',
         items: Object.freeze([
-          { key: 'dockEnabled', labelKey: 'setting.dockEnabled', descKey: 'setting.dockEnabledDesc' },
+          { key: 'stableOrder', fold: 'performance', labelKey: 'setting.stableOrder', descKey: 'setting.stableOrderDesc' },
+          { key: 'animations', fold: 'performance', labelKey: 'setting.animations', descKey: 'setting.animationsDesc' },
+          { key: 'showViewSwitch', fold: 'compatibility', labelKey: 'setting.showViewSwitch', descKey: 'setting.showViewSwitchDesc' },
+          { key: 'showSortMenu', fold: 'compatibility', labelKey: 'setting.showSortMenu', descKey: 'setting.showSortMenuDesc' },
+          { key: 'collapseWorkspaces', fold: 'compatibility', labelKey: 'setting.collapseWorkspaces', descKey: 'setting.collapseWorkspacesDesc' },
+          { key: 'collapseIndividualWorkspaces', fold: 'compatibility', labelKey: 'setting.collapseIndividualWorkspaces', descKey: 'setting.collapseIndividualWorkspacesDesc' },
+          { key: 'collapseFunctions', fold: 'compatibility', labelKey: 'setting.collapseFunctions', descKey: 'setting.collapseFunctionsDesc' },
+          { key: 'collapsePlugins', fold: 'compatibility', labelKey: 'setting.collapsePlugins', descKey: 'setting.collapsePluginsDesc' },
           {
-            key: 'dockCounts', labelKey: 'setting.dockCounts', descKey: 'setting.dockCountsDesc',
-            child: true, visible: config => config.dockEnabled !== false,
+            key: 'collapsePinned', fold: 'compatibility', labelKey: 'setting.collapsePinned', descKey: 'setting.collapsePinnedDesc',
+            visible: config => config.pinSessions !== false,
+          },
+          { key: 'locateCurrentSession', fold: 'compatibility', labelKey: 'setting.locateCurrentSession', descKey: 'setting.locateCurrentSessionDesc' },
+          {
+            key: 'locateSwitchWorkspace', fold: 'compatibility', labelKey: 'setting.locateSwitchWorkspace', descKey: 'setting.locateSwitchWorkspaceDesc',
+            child: true, visible: config => config.locateCurrentSession !== false,
           },
           {
-            key: 'dockPersistCollapsed', labelKey: 'setting.dockPersistCollapsed', descKey: 'setting.dockPersistCollapsedDesc',
-            child: true, visible: config => config.dockEnabled !== false && config.collapseDock !== false && config.rememberCollapsed !== false,
+            key: 'locateExpandCollapsed', fold: 'compatibility', labelKey: 'setting.locateExpandCollapsed', descKey: 'setting.locateExpandCollapsedDesc',
+            child: true, visible: config => config.locateCurrentSession !== false,
           },
-          { key: 'completionUnread', labelKey: 'setting.completionUnread', descKey: 'setting.completionUnreadDesc' },
-          { key: 'stableOrder', labelKey: 'setting.stableOrder', descKey: 'setting.stableOrderDesc' },
-          { key: 'rememberScroll', labelKey: 'setting.rememberScroll', descKey: 'setting.rememberScrollDesc' },
-          { key: 'animations', labelKey: 'setting.animations', descKey: 'setting.animationsDesc' },
+          { key: 'sessionSearch', fold: 'compatibility', labelKey: 'setting.sessionSearch', descKey: 'setting.sessionSearchDesc' },
+          { key: 'stopSession', fold: 'compatibility', labelKey: 'setting.stopSession', descKey: 'setting.stopSessionDesc' },
+          {
+            key: 'confirmStop', fold: 'compatibility', labelKey: 'setting.confirmStop', descKey: 'setting.confirmStopDesc',
+            child: true, visible: config => config.stopSession !== false,
+          },
+          {
+            key: 'hideUnavailableStop', fold: 'compatibility', labelKey: 'setting.hideUnavailableStop', descKey: 'setting.hideUnavailableStopDesc',
+            child: true, visible: config => config.stopSession !== false,
+          },
         ]),
       },
     ])
     const HIDDEN_CONFIG_KEYS = Object.freeze([
-      'timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt', 'pinHideDuplicates', 'compact',
+      'timeGroupsRecent', 'timeGroupsSingle', 'timeGroupsHideRowTime', 'showUpdatedAt', 'pinHideDuplicates', 'compact', 'dockHideWhenEmpty', 'pinShowWorkspace',
     ])
     const SETTINGS_GROUPS = SETTINGS_CATEGORIES
     const CONFIG_FIELDS = Object.freeze([
@@ -315,7 +387,7 @@ window.__ModuleLoader__.load({
     const DICTS = {
       zh: {
         'settings.title': 'Session Control',
-        'settings.subtitle': '会话列表、置顶、快捷操作与高级选项的统一设置。',
+        'settings.subtitle': '常规布局、会话与工作区、活动组件和高级选项的统一设置。',
         'settings.loading': '正在读取配置…',
         'settings.unavailable': '当前环境未提供 Session Control 配置。',
         'settings.readOnly': '当前配置为只读，无法保存修改。',
@@ -323,11 +395,23 @@ window.__ModuleLoader__.load({
         'settings.resetDone': '已恢复默认设置。',
         'settings.resetFailed': '恢复默认设置失败，请重试。',
         'settings.categoriesLabel': '设置分类',
+        'settings.category.general': '常规与布局',
+        'settings.category.session': '会话与工作区',
+        'settings.category.activity': '活动会话',
+        'settings.category.advanced': '高级设置',
         'settings.category.list': '会话列表',
         'settings.category.pins': '置顶',
         'settings.category.quick': '快捷操作',
-        'settings.category.advanced': '高级',
+        'settings.fold.performance': '高级性能选项',
+        'settings.fold.compatibility': '兼容性选项',
+        'settings.foldHint': '点击展开',
         'setting.sidebarMode': '侧栏模式',
+        'setting.defaultViewMode': '默认会话视图',
+        'setting.defaultViewModeDesc': '新建本地视图状态时默认打开工作区或最近会话；不覆盖已经保存的当前视图。',
+        'setting.defaultViewGrouped': '工作区',
+        'setting.defaultViewRecent': '最近会话',
+        'setting.defaultFilter': '默认状态筛选',
+        'setting.defaultFilterDesc': '某个视图首次打开时使用的状态筛选；每个视图随后分别记住自己的选择。',
         'setting.sidebarModeDesc': '当前使用增强会话侧栏，可在这里切换到 DSH 原生工作区浏览器。',
         'setting.sidebarModeNativeDesc': '当前使用 DSH 原生工作区浏览器，可在这里恢复增强会话侧栏。',
         'group.basic': '基础设置',
@@ -365,7 +449,7 @@ window.__ModuleLoader__.load({
         'setting.timeGroupDimensions': '时间维度',
         'setting.timeGroupDimensionsDesc': '默认按 今天 / 本周 / 更早 三段分组。启用 昨天 / 本月 可拆出独立区间；关闭 昨天 时并入本周，关闭 本月 时并入更早。关闭 今天 / 本周 / 更早 会隐藏该区间，置顶会话不受影响；至少保留一个维度。',
         'setting.timeGroupDimensionsKeepOne': '至少保留一个时间维度',
-        'setting.sessionTimeDisplay': '会话时间',
+        'setting.sessionTimeDisplay': '相对时间',
         'setting.sessionTimeDisplayDesc': '智能模式在时间分组内隐藏重复时间并保留悬停提示；其他模式可独立于时间分组设置。',
         'setting.showSessionBranch': '分支标识',
         'setting.showSessionBranchDesc': '在会话行右侧显示当前分支；没有分支信息的会话不占位。',
@@ -394,15 +478,15 @@ window.__ModuleLoader__.load({
         'toast.locateBlockedTimeDimension': '当前会话所在的时间维度已关闭；请在会话列表设置中启用。',
         'toast.locateNotFound': '未找到当前会话的位置。',
         'setting.showWorkspaceName': '显示所属工作区',
-        'setting.showWorkspaceNameDesc': '在会话行与会话坞行中显示所属工作区。',
+        'setting.showWorkspaceNameDesc': '在会话行与活动组件条目中显示所属工作区。',
         'setting.nestSubfolderWorkspaces': '嵌套子文件夹工作区',
         'setting.nestSubfolderWorkspacesDesc': '当一个工作区的目录位于另一个工作区目录内时，将子工作区缩进显示在其父工作区下方。关闭后所有工作区保持平级。',
         'setting.showUpdatedAt': '显示更新时间',
         'setting.showUpdatedAtDesc': '在会话行与会话坞行中显示最近更新时间。',
         'setting.completionUnread': '完成未读提醒',
         'setting.completionUnreadDesc': '会话在后台完成后保留未读标记，刷新后仍可看到。',
-        'setting.pinSessions': '启用置顶',
-        'setting.pinSessionsDesc': '关闭后隐藏置顶区域与入口，但保留已有置顶记录，重新启用后自动恢复。',
+        'setting.pinSessions': '启用全局置顶区',
+        'setting.pinSessionsDesc': '在侧栏顶部同时展示全局置顶工作区和独立会话。关闭后隐藏置顶入口与区域，但保留已有置顶记录。',
         'setting.pinMode': '默认置顶范围',
         'setting.pinModeDesc': '默认置顶范围：全局、工作区或自动推荐。它只决定置顶操作时的初始选项，仍可在每次置顶时手动选择其他范围。',
         'setting.pinModeGlobal': '全局置顶',
@@ -411,13 +495,28 @@ window.__ModuleLoader__.load({
         'setting.pinShowWorkspace': '置顶行显示所属工作区',
         'setting.pinShowWorkspaceDesc': '在置顶会话副标题中显示所属工作区名称，与更新时间用分隔点连接。',
         'setting.pinDragSort': '拖拽排序',
-        'setting.pinDragSortDesc': '拖动置顶会话调整置顶顺序；置顶顺序独立于普通会话排序。',
+        'setting.pinDragSortDesc': '拖动置顶工作区或置顶会话调整全局置顶顺序；置顶顺序独立于普通会话排序。',
         'setting.pinPersistCollapsed': '记住置顶区域折叠',
-        'setting.pinPersistCollapsedDesc': '刷新或重启后恢复全局置顶区域的折叠状态。',
+        'setting.pinPersistCollapsedDesc': '刷新或重启后恢复全局置顶区域及其置顶工作区的折叠状态。',
         'setting.pinHideDuplicates': '隐藏普通列表中的重复置顶会话',
         'setting.pinHideDuplicatesDesc': '全局置顶模式下，默认从普通列表隐藏已置顶会话，避免同一会话重复出现；关闭后普通列表仍保留。',
         'setting.pinKeepGlobalDuplicates': '在普通列表中保留全局置顶会话',
         'setting.pinKeepGlobalDuplicatesDesc': '关闭时全局置顶会话仅显示在顶部全局置顶区域；开启后还会保留在所属工作区、最近会话及单独工作区等普通列表中。',
+        'setting.pinHideDuplicatesLabel': '隐藏重复置顶对象',
+        'setting.pinHideDuplicatesDesc': '默认开启：全局置顶会话和工作区不重复出现在普通列表中。关闭后，全局置顶会话也会保留在所属工作区的普通列表里。',
+        'setting.workspaceIcons': '自定义工作区图标',
+        'setting.workspaceIconsDesc': '允许右键工作区选择 Emoji 或还原文件夹图标。图标按工作区 ID 保存，不替代展开 / 折叠箭头。',
+        'setting.replyPreviewMode': '最近回答预览',
+        'setting.replyPreviewModeDesc': '按需读取已有会话中最后一条有效助手文字，不调用模型生成摘要；默认不显示。',
+        'setting.replyPreviewNone': '不显示预览',
+        'setting.replyPreviewHover': '悬停时显示预览',
+        'setting.replyPreviewInline': '最近会话列表内显示预览',
+        'setting.previewSessionLimit': '默认展示会话数量',
+        'setting.previewSessionLimitDesc': '工作区或文件夹展开时先显示多少条普通会话；其余通过「显示更多」增量展示。',
+        'setting.previewLimit3': '3 条',
+        'setting.previewLimit5': '5 条',
+        'setting.previewLimit8': '8 条',
+        'setting.previewLimit10': '10 条',
         'setting.pinMaxHeight': '全局置顶区域最大高度',
         'setting.pinMaxHeightDesc': '限制全局置顶区域高度；超出后在置顶区域内独立滚动。',
         'setting.pinMaxHeightAuto': '自动限制',
@@ -428,8 +527,8 @@ window.__ModuleLoader__.load({
         'pin.scopeWorkspace': '项目',
         'pin.scopeGlobal': '全局',
         'pin.dropGlobal': '拖到此处设为全局置顶',
-        'setting.pinWorkspaces': '全局工作区置顶',
-        'setting.pinWorkspacesDesc': '允许把常用工作区固定在分组列表顶部。',
+        'setting.pinWorkspaces': '置顶工作区',
+        'setting.pinWorkspacesDesc': '允许把常用工作区固定在顶部全局置顶区，直接展开访问内部会话或新建会话。',
         'setting.collapseWorkspaces': '启用工作区区域折叠',
         'setting.collapseWorkspacesDesc': '在工作区列表上方显示折叠箭头，可整体折叠所有工作区与会话。',
         'setting.collapseIndividualWorkspaces': '启用独立工作区折叠',
@@ -444,10 +543,19 @@ window.__ModuleLoader__.load({
         'setting.collapseDockDesc': '允许独立折叠进行中会话坞；关闭后会话坞始终展开。',
         'setting.rememberCollapsed': '记住折叠状态',
         'setting.rememberCollapsedDesc': '自动保存各区域与每个工作区的折叠状态，刷新或重启后恢复。',
-        'setting.dockEnabled': '进行中会话坞',
-        'setting.dockEnabledDesc': '在侧栏底部动作区显示进行中、待确认与未读会话。',
-        'setting.dockCounts': '显示会话坞数量统计',
-        'setting.dockCountsDesc': '在会话坞标题中显示运行中、待确认、未读数量。',
+        'setting.dockEnabled': '启用活动组件',
+        'setting.dockEnabledDesc': '在侧栏底部动作区显示运行中、待确认与完成未读会话，并聚合运行中的子智能体。',
+        'setting.dockCounts': '显示详细状态',
+        'setting.dockCountsDesc': '在活动组件标题右侧显示运行、待确认、未读的紧凑数量，并在条目中显示状态文字。',
+        'setting.dockHideWhenEmpty': '无活动时自动隐藏',
+        'setting.dockHideWhenEmptyDesc': '没有活动会话时完全不显示活动组件；关闭时保留轻量的空状态。',
+        'setting.dockDisplayMode': '进行中组件显示模式',
+        'setting.dockDisplayModeDesc': '自动显示：有活动会话时出现，空闲时隐藏；始终显示：空闲时仅保留一行标题；完全隐藏：任何状态都不渲染该组件。',
+        'setting.dockModeAuto': '自动显示',
+        'setting.dockModeAlways': '始终显示',
+        'setting.dockModeHidden': '完全隐藏',
+        'setting.dockNarrowBadge': '窄侧边栏状态徽标',
+        'setting.dockNarrowBadgeDesc': '主侧边栏缩成窄图标模式时，用紧凑数字徽标显示活动会话数量。',
         'setting.dockPersistCollapsed': '记住会话坞折叠状态',
         'setting.dockPersistCollapsedDesc': '刷新后保持会话坞的展开或折叠状态。',
         'setting.stopSession': '右键停止操作',
@@ -462,8 +570,8 @@ window.__ModuleLoader__.load({
         'setting.sessionSearchDesc': '在工具栏显示会话搜索（标题、工作区名与聊天内容）；关闭后不显示搜索控件，原生搜索仍可使用。',
         'setting.stableOrder': '列表顺序稳定模式',
         'setting.stableOrderDesc': '后台任务更新时间变化时不跳动已有行；切换排序、视图、筛选、搜索或当前会话时重新排序。',
-        'setting.rememberScroll': '滚动位置记忆',
-        'setting.rememberScrollDesc': '在当前插件会话内记住每个工作区与视图的滚动位置；关闭后切换列表回到顶部。',
+        'setting.rememberScroll': '记忆视图及滚动位置',
+        'setting.rememberScrollDesc': '在当前插件会话内分别记住最近会话、全部工作区和每个工作区的滚动位置；关闭后切换列表回到顶部。',
         'filter.all': '全部',
         'filter.running': '运行中',
         'filter.pending': '待确认',
@@ -506,6 +614,9 @@ window.__ModuleLoader__.load({
         'workspace.unpin': '取消置顶工作区',
         'workspace.newSession': '在「{name}」新建会话',
         'workspace.manage': '管理工作区…',
+        'workspace.expandAll': '展开全部工作区',
+        'workspace.collapseAll': '折叠全部工作区',
+        'icon.change': '更换工作区图标…',
         'pinned.title': '全局置顶',
         'region.workspaces': '工作区',
         'region.functions': '功能',
@@ -520,6 +631,8 @@ window.__ModuleLoader__.load({
         'folder.delete': '删除文件夹',
         'row.pin': '置顶会话',
         'row.unpin': '取消置顶',
+        'row.unpinGlobal': '取消全局置顶',
+        'row.unpinWorkspace': '取消工作区内置顶',
         'row.more': '会话操作',
         'row.showMoreSessions': '显示更多',
         'row.showMoreAria': '显示更多剩余 {count} 个会话',
@@ -540,18 +653,29 @@ window.__ModuleLoader__.load({
         'state.done': '已完成',
         'dock.title': '进行中',
         'dock.empty': '暂无进行中',
+        'dock.badgeLabel': '{n} 个活动会话：运行中 {running}，待确认 {pending}，未读 {unread}',
         'dock.collapse': '收起会话坞',
         'dock.expand': '展开会话坞',
         'dock.running': '运行中',
         'dock.pending': '待确认',
         'dock.unread': '未读',
         'archive.title': '已归档会话',
+        'icon.title': '工作区图标',
+        'icon.restore': '恢复默认文件夹',
+        'icon.searchPlaceholder': '搜索 Emoji，例如：测试、文档、工具…',
+        'icon.recent': '最近使用',
+        'icon.results': '搜索结果',
+        'icon.all': '选择 Emoji',
+        'icon.empty': '没有匹配的 Emoji',
         'archive.empty': '没有已归档会话',
         'archive.restore': '恢复',
         'archive.close': '关闭',
         'stop.session': '停止会话',
         'stop.sessionUnavailable': '停止会话（没有可停止的任务）',
+        'stop.children': '停止所有子智能体',
+        'stop.childrenUnavailable': '停止所有子智能体（没有运行中的子智能体）',
         'stop.none': '没有可停止的运行任务。',
+        'stop.noChildren': '该会话没有运行中的子智能体。',
         'stop.failure': '停止操作失败',
         'stop.mainLabel': '主会话',
         'stop.queueLabel': '排队消息',
@@ -559,6 +683,7 @@ window.__ModuleLoader__.load({
         'stop.unknown': '未知错误',
         'stop.stopping': '正在停止…',
         'toast.stopping': '正在停止会话及其运行中的任务…',
+        'toast.stoppingChildren': '正在停止该会话的子智能体…',
         'confirm.sessionTitle': '停止会话？',
         'confirm.sessionDesc': '将停止「{title}」的主会话当前运行、清除该会话待处理的排队消息，并停止其 {n} 个子智能体。',
         'confirm.sessionDescNoSubagents': '将停止「{title}」的主会话当前运行，并清除该会话待处理的排队消息。',
@@ -570,6 +695,9 @@ window.__ModuleLoader__.load({
         'confirm.failedReasons': '停止失败：{reasons}',
         'confirm.cancel': '取消',
         'confirm.stop': '停止',
+        'confirm.childrenTitle': '停止所有子智能体？',
+        'confirm.childrenDesc': '只中断「{title}」的 {n} 个运行中子智能体；主会话和其他会话不受影响。',
+        'confirm.stopChildren': '停止子智能体',
         'toast.pinFailed': '置顶失败，请重试。',
         'toast.unpinFailed': '取消置顶失败，请重试。',
         'toast.archiveFailed': '归档失败；运行中的会话需要先停止或等待完成。',
@@ -587,6 +715,8 @@ window.__ModuleLoader__.load({
         'toast.multiSelectOff': '已退出多选模式。',
         'toast.pinnedGlobal': '已置顶到全局置顶区域。',
         'toast.pinnedWorkspace': '已置顶到工作区置顶区域。',
+        'toast.unpinnedGlobal': '已取消全局置顶。',
+        'toast.unpinnedWorkspace': '已取消工作区内置顶。',
         'toast.pinUndone': '已撤销置顶。',
         'toast.undoUnavailable': '该会话已不再置顶，无需撤销。',
         'toast.undoFailed': '撤销置顶失败，请重试。',
@@ -662,7 +792,7 @@ window.__ModuleLoader__.load({
       },
       en: {
         'settings.title': 'Session Control',
-        'settings.subtitle': 'Session list, pins, quick actions, and advanced options in one compact place.',
+        'settings.subtitle': 'General layout, sessions and workspaces, activity, and advanced options in one compact place.',
         'settings.loading': 'Reading configuration…',
         'settings.unavailable': 'Session Control configuration is not available in this environment.',
         'settings.readOnly': 'Configuration is read-only; changes cannot be saved.',
@@ -674,7 +804,19 @@ window.__ModuleLoader__.load({
         'settings.category.pins': 'Pins',
         'settings.category.quick': 'Quick actions',
         'settings.category.advanced': 'Advanced',
+        'settings.category.general': 'General & layout',
+        'settings.category.session': 'Sessions & workspaces',
+        'settings.category.activity': 'Activity',
+        'settings.fold.performance': 'Advanced performance',
+        'settings.fold.compatibility': 'Compatibility options',
+        'settings.foldHint': 'Click to expand',
         'setting.sidebarMode': 'Sidebar mode',
+        'setting.defaultViewMode': 'Default session view',
+        'setting.defaultViewModeDesc': 'View used when a fresh local view state is created. Does not replace the current saved view.',
+        'setting.defaultViewGrouped': 'Workspaces',
+        'setting.defaultViewRecent': 'Recent',
+        'setting.defaultFilter': 'Default status filter',
+        'setting.defaultFilterDesc': 'Status filter used when a view is first opened. Each view remembers its own selection afterwards.',
         'setting.sidebarModeDesc': 'Using the enhanced session sidebar. Switch to the native DSH workspace browser here.',
         'setting.sidebarModeNativeDesc': 'Using the native DSH workspace browser. Restore the enhanced session sidebar here.',
         'group.basic': 'Basics',
@@ -712,7 +854,7 @@ window.__ModuleLoader__.load({
         'setting.timeGroupDimensions': 'Time dimensions',
         'setting.timeGroupDimensionsDesc': 'Defaults to Today / This week / Earlier. Enable Yesterday or This month to split out separate headings; with them off, yesterday folds into This week and this month folds into Earlier. Turning off Today, This week, or Earlier hides that range; pinned sessions are unaffected. Keep at least one bucket.',
         'setting.timeGroupDimensionsKeepOne': 'Keep at least one time dimension',
-        'setting.sessionTimeDisplay': 'Session time',
+        'setting.sessionTimeDisplay': 'Relative time',
         'setting.sessionTimeDisplayDesc': 'Smart hides repeated time inside time groups and keeps a hover hint; other modes are independent of time grouping.',
         'setting.showSessionBranch': 'Branch label',
         'setting.showSessionBranchDesc': 'Show the current branch on the right side of a session row; rows without branch metadata reserve no space.',
@@ -741,15 +883,15 @@ window.__ModuleLoader__.load({
         'toast.locateBlockedTimeDimension': 'The current session is in a disabled time dimension. Enable it in Session list settings first.',
         'toast.locateNotFound': 'Could not find the current session.',
         'setting.showWorkspaceName': 'Show owning workspace',
-        'setting.showWorkspaceNameDesc': 'Show the owning workspace on session and dock rows.',
+        'setting.showWorkspaceNameDesc': 'Show the owning workspace on session rows and activity entries.',
         'setting.nestSubfolderWorkspaces': 'Nest subfolder workspaces',
         'setting.nestSubfolderWorkspacesDesc': 'When one workspace directory is inside another workspace directory, indent the child workspace beneath its parent. Turn off to keep every workspace flat.',
         'setting.showUpdatedAt': 'Show updated time',
         'setting.showUpdatedAtDesc': 'Show the last-updated time on session and dock rows.',
         'setting.completionUnread': 'Completion unread reminders',
         'setting.completionUnreadDesc': 'Keep background completions marked unread across reloads.',
-        'setting.pinSessions': 'Enable pins',
-        'setting.pinSessionsDesc': 'Turning this off hides pin areas and entries while keeping existing pin records for when it is enabled again.',
+        'setting.pinSessions': 'Enable the global pinned area',
+        'setting.pinSessionsDesc': 'Show pinned workspaces and standalone pinned sessions together above the sidebar. Turning this off hides pin entries while keeping existing records.',
         'setting.pinMode': 'Default pin scope',
         'setting.pinModeDesc': 'Default scope for a new pin action: global, workspace, or auto recommended from the current view. It only sets the initial choice and never restricts manual selection.',
         'setting.pinModeGlobal': 'Global pins',
@@ -758,13 +900,28 @@ window.__ModuleLoader__.load({
         'setting.pinShowWorkspace': 'Show workspace on pinned rows',
         'setting.pinShowWorkspaceDesc': 'Show the owning workspace name in the pinned subtitle, separated from the updated time by a dot.',
         'setting.pinDragSort': 'Drag to reorder',
-        'setting.pinDragSortDesc': 'Drag pinned sessions to change pin order independently of ordinary sorting.',
+        'setting.pinDragSortDesc': 'Drag pinned workspaces or sessions to reorder global pins independently of ordinary sorting.',
         'setting.pinPersistCollapsed': 'Remember pinned-area fold',
-        'setting.pinPersistCollapsedDesc': 'Restore the global pinned area expanded or collapsed state after reloads or restarts.',
+        'setting.pinPersistCollapsedDesc': 'Restore the global pinned area and its pinned workspaces after reloads or restarts.',
         'setting.pinHideDuplicates': 'Hide pinned duplicates in ordinary lists',
         'setting.pinHideDuplicatesDesc': 'In global pin mode, hide pinned sessions from ordinary lists by default to avoid duplicates; turn off to keep them in the ordinary list too.',
         'setting.pinKeepGlobalDuplicates': 'Keep globally pinned sessions in ordinary lists',
         'setting.pinKeepGlobalDuplicatesDesc': 'Off: globally pinned sessions appear only in the top Global pins area. On: they also remain in their workspace, Recent and single-workspace lists.',
+        'setting.pinHideDuplicatesLabel': 'Hide duplicate pinned objects',
+        'setting.pinHideDuplicatesDesc': 'On by default: globally pinned sessions and workspaces are not repeated in ordinary lists. Turn off to keep global session pins in their workspace list too.',
+        'setting.workspaceIcons': 'Custom workspace icons',
+        'setting.workspaceIconsDesc': 'Allow right-clicking a workspace to pick an Emoji or restore the folder icon. Saved by workspace ID and never replaces the expand/collapse arrow.',
+        'setting.replyPreviewMode': 'Recent-answer preview',
+        'setting.replyPreviewModeDesc': 'Read the last valid assistant text from an existing session on demand. No model summary is generated; off by default.',
+        'setting.replyPreviewNone': 'No preview',
+        'setting.replyPreviewHover': 'Show preview on hover',
+        'setting.replyPreviewInline': 'Show preview in the Recent list',
+        'setting.previewSessionLimit': 'Default sessions shown',
+        'setting.previewSessionLimitDesc': 'Number of ordinary sessions initially shown inside an expanded workspace or folder; load the rest incrementally.',
+        'setting.previewLimit3': '3 sessions',
+        'setting.previewLimit5': '5 sessions',
+        'setting.previewLimit8': '8 sessions',
+        'setting.previewLimit10': '10 sessions',
         'setting.pinMaxHeight': 'Global pinned area max height',
         'setting.pinMaxHeightDesc': 'Limit the height of the global pinned area; excess pinned sessions scroll inside it.',
         'setting.pinMaxHeightAuto': 'Auto limit',
@@ -775,8 +932,8 @@ window.__ModuleLoader__.load({
         'pin.scopeWorkspace': 'Project',
         'pin.scopeGlobal': 'Global',
         'pin.dropGlobal': 'Drop here to pin globally',
-        'setting.pinWorkspaces': 'Global workspace pins',
-        'setting.pinWorkspacesDesc': 'Keep frequently used workspaces at the top of the grouped list.',
+        'setting.pinWorkspaces': 'Pin workspaces',
+        'setting.pinWorkspacesDesc': 'Keep frequently used workspaces in the global pinned area, where they can expand to show sessions and start new ones.',
         'setting.collapseWorkspaces': 'Enable workspace region collapse',
         'setting.collapseWorkspacesDesc': 'Show a fold arrow above the workspace list to collapse all workspaces and sessions at once.',
         'setting.collapseIndividualWorkspaces': 'Enable per-workspace collapse',
@@ -787,14 +944,23 @@ window.__ModuleLoader__.load({
         'setting.collapsePluginsDesc': 'Show a fold arrow above the bottom third-party plugin entries while keeping their components and slots mounted.',
         'setting.collapsePinned': 'Enable pinned region collapse',
         'setting.collapsePinnedDesc': 'Allow the pinned sessions region to collapse independently.',
-        'setting.collapseDock': 'Enable in-progress dock collapse',
-        'setting.collapseDockDesc': 'Allow the in-progress session dock to collapse independently; when off it stays expanded.',
+        'setting.collapseDock': 'Allow collapsing the activity component',
+        'setting.collapseDockDesc': 'Allow the activity component to collapse to its title and counts independently; when off it stays expanded.',
         'setting.rememberCollapsed': 'Remember collapsed state',
         'setting.rememberCollapsedDesc': 'Automatically save region and per-workspace collapse state and restore it after reloads or restarts.',
-        'setting.dockEnabled': 'In-progress dock',
-        'setting.dockEnabledDesc': 'Show running, pending, and unread sessions above the sidebar footer.',
-        'setting.dockCounts': 'Show dock counts',
-        'setting.dockCountsDesc': 'Show running, pending, and unread counts in the dock header.',
+        'setting.dockEnabled': 'Enable activity component',
+        'setting.dockEnabledDesc': 'Show running, pending, and completed-unread sessions above the sidebar footer, aggregating running subagents under their parent.',
+        'setting.dockCounts': 'Show detailed status',
+        'setting.dockCountsDesc': 'Show compact running, pending, and unread counts at the right of the activity title and status text on entries.',
+        'setting.dockHideWhenEmpty': 'Hide automatically when empty',
+        'setting.dockHideWhenEmptyDesc': 'Hide the activity component completely when nothing is active. Off leaves a lightweight empty state.',
+        'setting.dockDisplayMode': 'In-progress component display',
+        'setting.dockDisplayModeDesc': 'Auto shows it only while something is active; Always keeps one compact title row while idle; Hidden never renders it.',
+        'setting.dockModeAuto': 'Auto',
+        'setting.dockModeAlways': 'Always',
+        'setting.dockModeHidden': 'Hidden',
+        'setting.dockNarrowBadge': 'Narrow-sidebar status badge',
+        'setting.dockNarrowBadgeDesc': 'Show a compact numeric active-session badge when the main sidebar is in narrow icon mode.',
         'setting.dockPersistCollapsed': 'Remember dock fold',
         'setting.dockPersistCollapsedDesc': 'Keep the dock expanded or collapsed across reloads.',
         'setting.stopSession': 'Right-click stop action',
@@ -809,8 +975,8 @@ window.__ModuleLoader__.load({
         'setting.sessionSearchDesc': 'Show toolbar search for titles, workspace names, and chat content; when off, the search control is hidden and native search remains available.',
         'setting.stableOrder': 'Stable list order',
         'setting.stableOrderDesc': 'Keep established rows in place when background updates change timestamps; sorting, view, filter, search, workspace, or current-session changes establish a new order.',
-        'setting.rememberScroll': 'Remember scroll positions',
-        'setting.rememberScrollDesc': 'Remember each workspace and view scroll position while the plugin session stays mounted; when off, switching lists starts at the top.',
+        'setting.rememberScroll': 'Remember views and scroll positions',
+        'setting.rememberScrollDesc': 'Remember separate scroll positions for Recent, all workspaces, and each workspace while the plugin session stays mounted; when off, switching lists starts at the top.',
         'filter.all': 'All',
         'filter.running': 'Running',
         'filter.pending': 'Pending',
@@ -853,6 +1019,9 @@ window.__ModuleLoader__.load({
         'workspace.unpin': 'Unpin workspace',
         'workspace.newSession': 'New session in “{name}”',
         'workspace.manage': 'Manage workspace…',
+        'workspace.expandAll': 'Expand all workspaces',
+        'workspace.collapseAll': 'Collapse all workspaces',
+        'icon.change': 'Change workspace icon…',
         'pinned.title': 'Global pins',
         'region.workspaces': 'Workspaces',
         'region.functions': 'Functions',
@@ -867,6 +1036,8 @@ window.__ModuleLoader__.load({
         'folder.delete': 'Delete folder',
         'row.pin': 'Pin session',
         'row.unpin': 'Unpin',
+        'row.unpinGlobal': 'Unpin from global',
+        'row.unpinWorkspace': 'Unpin from workspace',
         'row.more': 'Session actions',
         'row.showMoreSessions': 'Show more',
         'row.showMoreAria': 'Show {count} more sessions',
@@ -887,18 +1058,29 @@ window.__ModuleLoader__.load({
         'state.done': 'Completed',
         'dock.title': 'In progress',
         'dock.empty': 'Nothing in progress',
+        'dock.badgeLabel': '{n} active sessions: {running} running, {pending} pending, {unread} unread',
         'dock.collapse': 'Collapse dock',
         'dock.expand': 'Expand dock',
         'dock.running': 'Running',
         'dock.pending': 'Pending',
         'dock.unread': 'Unread',
         'archive.title': 'Archived sessions',
+        'icon.title': 'Workspace icon',
+        'icon.restore': 'Restore folder icon',
+        'icon.searchPlaceholder': 'Search Emoji, for example: test, docs, tools…',
+        'icon.recent': 'Recently used',
+        'icon.results': 'Results',
+        'icon.all': 'Choose an Emoji',
+        'icon.empty': 'No matching Emoji',
         'archive.empty': 'No archived sessions',
         'archive.restore': 'Restore',
         'archive.close': 'Close',
         'stop.session': 'Stop session',
         'stop.sessionUnavailable': 'Stop session (nothing to stop)',
+        'stop.children': 'Stop all subagents',
+        'stop.childrenUnavailable': 'Stop all subagents (nothing running)',
         'stop.none': 'Nothing is running to stop.',
+        'stop.noChildren': 'This session has no running subagents.',
         'stop.failure': 'Stop action failed',
         'stop.mainLabel': 'Main session',
         'stop.queueLabel': 'Queued messages',
@@ -906,6 +1088,7 @@ window.__ModuleLoader__.load({
         'stop.unknown': 'Unknown error',
         'stop.stopping': 'Stopping…',
         'toast.stopping': 'Stopping the session and its running tasks…',
+        'toast.stoppingChildren': 'Stopping this session’s subagents…',
         'confirm.sessionTitle': 'Stop session?',
         'confirm.sessionDesc': 'Stops the main session\'s active turn for “{title}”, clears its pending queued messages, and stops its {n} subagents.',
         'confirm.sessionDescNoSubagents': 'Stops the main session\'s active turn for “{title}” and clears its pending queued messages.',
@@ -917,6 +1100,9 @@ window.__ModuleLoader__.load({
         'confirm.failedReasons': 'Stop failed: {reasons}',
         'confirm.cancel': 'Cancel',
         'confirm.stop': 'Stop',
+        'confirm.childrenTitle': 'Stop all subagents?',
+        'confirm.childrenDesc': 'Interrupt only the {n} running subagents of “{title}”; the main session and other sessions are not affected.',
+        'confirm.stopChildren': 'Stop subagents',
         'toast.pinFailed': 'Could not pin. Try again.',
         'toast.unpinFailed': 'Could not unpin. Try again.',
         'toast.archiveFailed': 'Could not archive; running sessions must stop or finish first.',
@@ -934,6 +1120,8 @@ window.__ModuleLoader__.load({
         'toast.multiSelectOff': 'Multi-select is off.',
         'toast.pinnedGlobal': 'Pinned to the global pins area.',
         'toast.pinnedWorkspace': 'Pinned to the workspace pins area.',
+        'toast.unpinnedGlobal': 'Unpinned from the global area.',
+        'toast.unpinnedWorkspace': 'Unpinned from the workspace.',
         'toast.pinUndone': 'Pin undone.',
         'toast.undoUnavailable': 'The session is no longer pinned; nothing to undo.',
         'toast.undoFailed': 'Could not undo the pin. Try again.',
@@ -1085,6 +1273,21 @@ window.__ModuleLoader__.load({
           else if (key === 'displayDensity') {
             if (DENSITY_MODES.includes(value[key])) next[key] = value[key]
           }
+          else if (key === 'defaultViewMode') {
+            if (VIEW_MODES.includes(value[key])) next[key] = value[key]
+          }
+          else if (key === 'defaultFilter') {
+            if (FILTER_MODES.includes(value[key])) next[key] = value[key]
+          }
+          else if (key === 'replyPreviewMode') {
+            if (REPLY_PREVIEW_MODES.includes(value[key])) next[key] = value[key]
+          }
+          else if (key === 'previewSessionLimit') {
+            if (PREVIEW_SESSION_LIMITS.includes(value[key])) next[key] = value[key]
+          }
+          else if (key === 'dockDisplayMode') {
+            if (DOCK_DISPLAY_MODES.includes(value[key])) next[key] = value[key]
+          }
         }
       }
       if (!hasExplicitNewField(raw, user, 'pinKeepGlobalDuplicates')) {
@@ -1096,6 +1299,13 @@ window.__ModuleLoader__.load({
         if (legacyPinPreferenceExplicit) {
           next.pinKeepGlobalDuplicates = raw.pinHideDuplicates === false
         }
+      }
+      if (!hasExplicitNewField(raw, user, 'dockDisplayMode')) {
+        const legacyDockExplicit = user && typeof user === 'object'
+          ? Object.prototype.hasOwnProperty.call(user, 'dockHideWhenEmpty')
+          : Boolean(raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'dockHideWhenEmpty')
+            && raw.dockHideWhenEmpty !== DEFAULTS.dockHideWhenEmpty)
+        if (legacyDockExplicit) next.dockDisplayMode = raw.dockHideWhenEmpty === false ? 'always' : 'auto'
       }
       if (hasExplicitNewField(raw, user, 'displayDensity') && DENSITY_MODES.includes(raw.displayDensity)) {
         next.displayDensity = raw.displayDensity
@@ -1340,8 +1550,8 @@ window.__ModuleLoader__.load({
       return bucket
     }
 
-    function buildTimeGroups(rows, sortBy, now, config) {
-      const bounds = localTimeGroupBounds(now)
+    function buildTimeGroups(rows, sortBy, now, config, providedBounds) {
+      const bounds = providedBounds || localTimeGroupBounds(now)
       const buckets = new Map()
       const seen = new Set()
       for (const row of rows || []) {
@@ -1391,8 +1601,130 @@ window.__ModuleLoader__.load({
       return workspaceId ? `workspace:${workspaceId}` : `all:${view?.viewMode === 'flat' ? 'flat' : 'grouped'}`
     }
 
+    function viewScopeKey(view) {
+      const workspaceId = singleWorkspaceIdFor(view)
+      if (workspaceId) return `workspace:${workspaceId}`
+      return view?.viewMode === 'flat' ? 'recent' : 'workspaces'
+    }
+
+    function scopedViewDefaults(config) {
+      return {
+        filter: FILTER_MODES.includes(config?.defaultFilter) ? config.defaultFilter : 'all',
+        archivedFilter: 'hide',
+        collapsed: {},
+        workspacesCollapsed: false,
+        pinnedAreaCollapsed: false,
+      }
+    }
+
+    function captureViewScope(view) {
+      return {
+        filter: FILTER_MODES.includes(view?.filter) ? view.filter : 'all',
+        archivedFilter: ARCHIVED_FILTERS.includes(view?.archivedFilter) ? view.archivedFilter : 'hide',
+        collapsed: { ...(view?.collapsed || {}) },
+        workspacesCollapsed: view?.workspacesCollapsed === true,
+        pinnedAreaCollapsed: view?.pinnedAreaCollapsed === true,
+      }
+    }
+
+    function hydrateViewContexts(view, config, migrateLegacy = false) {
+      if (view?.contexts && typeof view.contexts === 'object' && !Array.isArray(view.contexts)
+        && Object.keys(view.contexts).length > 0) return view
+      const legacy = captureViewScope(view)
+      const copy = () => ({ ...legacy, collapsed: { ...legacy.collapsed } })
+      const currentKey = viewScopeKey(view)
+      const contexts = { [currentKey]: copy() }
+      if (migrateLegacy) {
+        if (!contexts.workspaces) contexts.workspaces = copy()
+        if (!contexts.recent) contexts.recent = copy()
+        for (const key of Object.keys(legacy.collapsed)) {
+          if (!key.startsWith('single-workspace:') || legacy.collapsed[key] !== true) continue
+          const id = key.slice('single-workspace:'.length)
+          if (!id) continue
+          contexts[`workspace:${id}`] = {
+            filter: legacy.filter,
+            archivedFilter: legacy.archivedFilter,
+            collapsed: { [key]: true },
+            workspacesCollapsed: false,
+            pinnedAreaCollapsed: legacy.pinnedAreaCollapsed,
+          }
+        }
+      }
+      return { ...view, contexts }
+    }
+
+    function activateViewScope(view, target, config) {
+      const base = hydrateViewContexts(view, config)
+      const fromKey = viewScopeKey(base)
+      const next = {
+        viewMode: target?.viewMode === 'flat' ? 'flat' : 'grouped',
+        workspaceId: target?.viewMode === 'grouped' ? (target.workspaceId || null) : null,
+      }
+      const toKey = viewScopeKey(next)
+      if (fromKey === toKey) {
+        return {
+          ...base,
+          viewMode: next.viewMode,
+          workspaceId: next.workspaceId,
+          allViewMode: target?.allViewMode || next.viewMode,
+        }
+      }
+      const contexts = { ...(base.contexts || {}), [fromKey]: captureViewScope(base) }
+      const restored = contexts[toKey] || scopedViewDefaults(config)
+      return {
+        ...base,
+        ...restored,
+        collapsed: { ...(restored.collapsed || {}) },
+        // The global session pinned area remains a single cross-view region.
+        // Workspace priorities are ordinary per-view folder folds.
+        pinnedAreaCollapsed: base.pinnedAreaCollapsed === true,
+        viewMode: next.viewMode,
+        workspaceId: next.workspaceId,
+        allViewMode: target?.allViewMode || base.allViewMode || next.viewMode,
+        contexts,
+      }
+    }
+
     function singleWorkspaceCollapseKey(workspaceId) {
       return workspaceId ? `single-workspace:${workspaceId}` : null
+    }
+
+    function pinnedWorkspaceCollapseKey(workspaceId) {
+      return workspaceId ? `pinned-workspace:${workspaceId}` : null
+    }
+
+    function migratePinnedWorkspaceState(view) {
+      if (!view || typeof view !== 'object') return view
+      const current = [...new Set((Array.isArray(view.pinnedWorkspaces) ? view.pinnedWorkspaces : [])
+        .filter(id => typeof id === 'string' && id))]
+      const pinnedSet = new Set(current)
+      const mixedOrder = []
+      for (const token of Array.isArray(view.pinnedMixedOrder) ? view.pinnedMixedOrder : []) {
+        const parsed = parseGlobalPinToken(token)
+        if (!parsed || parsed.kind !== 'workspace' || !pinnedSet.has(parsed.id) || mixedOrder.includes(parsed.id)) continue
+        mixedOrder.push(parsed.id)
+      }
+      const nextOrder = [...mixedOrder, ...current.filter(id => !mixedOrder.includes(id))]
+      const collapsed = { ...(view.collapsed || {}) }
+      let collapsedChanged = false
+      for (const id of nextOrder) {
+        const legacyKey = pinnedWorkspaceCollapseKey(id)
+        const standardKey = `workspace:${id}`
+        if (!Object.prototype.hasOwnProperty.call(collapsed, legacyKey)) continue
+        if (collapsed[legacyKey] === true) {
+          if (collapsed[standardKey] !== true) {
+            collapsed[standardKey] = true
+            collapsedChanged = true
+          }
+        }
+        else if (Object.prototype.hasOwnProperty.call(collapsed, standardKey)) {
+          delete collapsed[standardKey]
+          collapsedChanged = true
+        }
+      }
+      const orderChanged = nextOrder.length !== current.length || nextOrder.some((id, index) => id !== current[index])
+      if (!orderChanged && !collapsedChanged) return view
+      return { ...view, pinnedWorkspaces: nextOrder, collapsed }
     }
 
     function rowGroupKey(row) {
@@ -1520,6 +1852,30 @@ window.__ModuleLoader__.load({
       return fallback === 'workspace' ? 'workspace' : 'global'
     }
 
+    function pinStateForScope(scope, fallback) {
+      if (scope === 'both') return { global: true, workspace: true }
+      const resolved = resolvePinScope(scope, fallback)
+      return { global: resolved === 'global', workspace: resolved === 'workspace' }
+    }
+
+    function pinScopeValue(state) {
+      const global = state?.global === true
+      const workspace = state?.workspace === true
+      if (global && workspace) return 'both'
+      if (global) return 'global'
+      if (workspace) return 'workspace'
+      return null
+    }
+
+    function pinStateForView(view, id, config) {
+      return pinStateForScope(view?.pinScopes?.[id], defaultPinScopeFor(config, view))
+    }
+
+    function pinStateForRow(view, row, config) {
+      if (row?.pinnedSession !== true) return NO_PIN_STATE
+      return pinStateForScope(view?.pinScopes?.[row.id], defaultPinScopeFor(config, view))
+    }
+
     function recommendPinScope(view) {
       if (view?.workspaceId) return 'workspace'
       return view?.viewMode === 'grouped' ? 'workspace' : 'global'
@@ -1535,14 +1891,14 @@ window.__ModuleLoader__.load({
       const next = {}
       for (const id of pinned) {
         const existing = currentScopes?.[id]
-        next[id] = existing === 'global' || existing === 'workspace'
+        next[id] = existing === 'global' || existing === 'workspace' || existing === 'both'
           ? existing
           : resolvePinScope(undefined, fallback)
       }
       return next
     }
 
-    function movePinnedRecord(pinnedOrder, pinScopes, sourceId, target) {
+    function movePinnedRecord(pinnedOrder, pinScopes, sourceId, target, options = {}) {
       const targetScope = target?.scope === 'workspace' ? 'workspace' : 'global'
       const original = Array.isArray(pinnedOrder) ? [...pinnedOrder] : []
       const withoutSource = original.filter(id => id !== sourceId)
@@ -1554,16 +1910,319 @@ window.__ModuleLoader__.load({
       else {
         nextOrder = [sourceId, ...withoutSource]
       }
+      const currentFlags = pinStateForScope(pinScopes?.[sourceId], options.fallback)
+      const scopeValue = options.independent === true
+        ? pinScopeValue({ ...currentFlags, [targetScope]: true })
+        : targetScope
       return {
         pinnedOrder: nextOrder,
-        pinScopes: { ...(pinScopes || {}), [sourceId]: targetScope },
+        pinScopes: { ...(pinScopes || {}), [sourceId]: scopeValue },
       }
     }
 
-    function buildPinView(allRows, derived, view, config) {
+    function globalPinToken(kind, id) {
+      return `${kind}:${id}`
+    }
+
+    function parseGlobalPinToken(token) {
+      if (typeof token !== 'string') return null
+      const index = token.indexOf(':')
+      if (index <= 0 || index === token.length - 1) return null
+      const kind = token.slice(0, index)
+      if (kind !== 'workspace' && kind !== 'session') return null
+      return { kind, id: token.slice(index + 1) }
+    }
+
+    function effectivePinnedWorkspaces(view, config) {
+      if (!view || config?.pinSessions === false || config?.pinWorkspaces === false) return EMPTY_PINNED_IDS
+      return [...new Set(Array.isArray(view.pinnedWorkspaces) ? view.pinnedWorkspaces : [])]
+    }
+
+    function reconcileGlobalPinOrder(currentOrder, pinnedWorkspaces, globalSessionIds) {
+      const valid = new Set([
+        ...(pinnedWorkspaces || []).map(id => globalPinToken('workspace', id)),
+        ...(globalSessionIds || []).map(id => globalPinToken('session', id)),
+      ])
+      const seen = new Set()
+      const next = []
+      const accept = (token) => {
+        if (!valid.has(token) || seen.has(token)) return
+        seen.add(token)
+        next.push(token)
+      }
+      for (const token of Array.isArray(currentOrder) ? currentOrder : []) accept(token)
+      for (const id of pinnedWorkspaces || []) accept(globalPinToken('workspace', id))
+      for (const id of globalSessionIds || []) accept(globalPinToken('session', id))
+      return next
+    }
+
+    function moveGlobalPinRecord(view, sourceToken, targetToken, after, config) {
+      const parsed = parseGlobalPinToken(sourceToken)
+      if (!parsed || !view) return view
+      const pinScopes = { ...(view.pinScopes || {}) }
+      const pinnedOrder = [...(Array.isArray(view.pinnedOrder) ? view.pinnedOrder : [])]
+      const workspaces = effectivePinnedWorkspaces(view, config)
       const defaultScope = defaultPinScopeFor(config, view)
-      const uniqueAllRows = uniqueRowsById(allRows)
-      const uniqueDerivedRows = uniqueRowsById(derived.rows)
+      const isGlobal = id => pinStateForScope(pinScopes[id], defaultScope).global
+      const globalIds = pinnedOrder.filter(isGlobal)
+      const currentMixed = reconcileGlobalPinOrder(view.pinnedMixedOrder, workspaces, globalIds)
+      if (parsed.kind === 'session') {
+        if (!pinnedOrder.includes(parsed.id)) return view
+        const wasGlobal = isGlobal(parsed.id)
+        if (!wasGlobal) {
+          const flags = pinStateForScope(pinScopes[parsed.id], defaultScope)
+          pinScopes[parsed.id] = pinScopeValue({ ...flags, global: true })
+          globalIds.unshift(parsed.id)
+        }
+      }
+      else if (!workspaces.includes(parsed.id)) {
+        return view
+      }
+      if (targetToken === sourceToken) return view
+      const without = currentMixed.filter(token => token !== sourceToken)
+      let nextMixed
+      if (!targetToken || !without.includes(targetToken)) {
+        nextMixed = [sourceToken, ...without]
+      }
+      else {
+        const index = without.indexOf(targetToken) + (after ? 1 : 0)
+        nextMixed = [...without.slice(0, index), sourceToken, ...without.slice(index)]
+      }
+      const nextWorkspaces = nextMixed
+        .map(parseGlobalPinToken)
+        .filter(item => item?.kind === 'workspace')
+        .map(item => item.id)
+      const nextGlobalSessions = nextMixed
+        .map(parseGlobalPinToken)
+        .filter(item => item?.kind === 'session')
+        .map(item => item.id)
+      const globalSet = new Set(nextGlobalSessions)
+      const restOrder = pinnedOrder.filter(id => !globalSet.has(id) && !globalIds.includes(id))
+      return {
+        ...view,
+        pinnedOrder: [...nextGlobalSessions, ...restOrder],
+        pinScopes,
+        pinnedWorkspaces: nextWorkspaces,
+        pinnedMixedOrder: nextMixed,
+      }
+    }
+
+    function toggleWorkspacePinRecord(view, workspaceId, config) {
+      if (!view || !workspaceId || config?.pinSessions === false || config?.pinWorkspaces === false) return view
+      const pinned = Array.isArray(view.pinnedWorkspaces) ? view.pinnedWorkspaces : []
+      const removing = pinned.includes(workspaceId)
+      const nextPinned = removing ? pinned.filter(id => id !== workspaceId) : [workspaceId, ...pinned]
+      const fallbackScope = defaultPinScopeFor(config, view)
+      const globalIds = (Array.isArray(view.pinnedOrder) ? view.pinnedOrder : [])
+        .filter(id => pinStateForScope(view.pinScopes?.[id], fallbackScope).global)
+      const token = globalPinToken('workspace', workspaceId)
+      let mixed = reconcileGlobalPinOrder(view.pinnedMixedOrder, pinned, globalIds)
+      mixed = removing ? mixed.filter(item => item !== token) : [token, ...mixed.filter(item => item !== token)]
+      return { ...view, pinnedWorkspaces: nextPinned, pinnedMixedOrder: mixed }
+    }
+
+    function reorderOrderedIds(order, sourceId, targetId, after = false) {
+      const original = Array.isArray(order) ? [...order] : []
+      if (!sourceId || !targetId || sourceId === targetId) return original
+      const sourceIndex = original.indexOf(sourceId)
+      const targetIndex = original.indexOf(targetId)
+      if (sourceIndex < 0 || targetIndex < 0) return original
+      const next = [...original]
+      next.splice(sourceIndex, 1)
+      const nextTargetIndex = next.indexOf(targetId)
+      next.splice(nextTargetIndex + (after ? 1 : 0), 0, sourceId)
+      return next
+    }
+
+    function movePinnedWorkspaceRecord(view, sourceId, targetId, after, config) {
+      if (!view || !sourceId || !targetId || sourceId === targetId) return view
+      const pinned = effectivePinnedWorkspaces(view, config)
+      if (!pinned.includes(sourceId) || !pinned.includes(targetId)) return view
+      const nextPinned = reorderOrderedIds(pinned, sourceId, targetId, after === true)
+      if (nextPinned.every((id, index) => id === pinned[index])) return view
+      const fallback = defaultPinScopeFor(config, view)
+      const globalIds = (Array.isArray(view.pinnedOrder) ? view.pinnedOrder : [])
+        .filter(id => pinStateForScope(view.pinScopes?.[id], fallback).global)
+      // Keep the legacy mixed token order in sync for old readers, but
+      // pinnedWorkspaces is the sole priority order for folder rendering.
+      const mixed = reconcileGlobalPinOrder(view.pinnedMixedOrder, pinned, globalIds)
+      const nextMixed = reorderOrderedIds(
+        mixed,
+        globalPinToken('workspace', sourceId),
+        globalPinToken('workspace', targetId),
+        after === true,
+      )
+      return { ...view, pinnedWorkspaces: nextPinned, pinnedMixedOrder: nextMixed }
+    }
+
+    function planPinScopeToggle(view, id, scope, config, nativePinned) {
+      if (!view || !id || (scope !== 'global' && scope !== 'workspace')) {
+        return { changed: false, nativeAction: null, active: false, nextView: view }
+      }
+      const currentScopes = { ...(view.pinScopes || {}) }
+      const fallback = defaultPinScopeFor(config, view)
+      const wasNativePinned = typeof nativePinned === 'boolean'
+        ? nativePinned
+        : (Array.isArray(view.pinnedOrder) && view.pinnedOrder.includes(id))
+      const flags = currentScopes[id] === undefined && !wasNativePinned
+        ? { global: false, workspace: false }
+        : pinStateForScope(currentScopes[id], fallback)
+      const active = flags[scope] !== true
+      const nextFlags = { ...flags, [scope]: active }
+      const scopeValue = pinScopeValue(nextFlags)
+      if (scopeValue) currentScopes[id] = scopeValue
+      else delete currentScopes[id]
+      const hasAny = Boolean(scopeValue)
+      const nativeAction = hasAny && !wasNativePinned ? 'pin' : !hasAny && wasNativePinned ? 'unpin' : null
+      let nextOrder = Array.isArray(view.pinnedOrder) ? [...view.pinnedOrder] : []
+      if (hasAny) {
+        if (!nextOrder.includes(id)) nextOrder = [id, ...nextOrder]
+      }
+      else nextOrder = nextOrder.filter(item => item !== id)
+      const fallbackAfter = defaultPinScopeFor(config, view)
+      const globalIds = nextOrder.filter(item => pinStateForScope(currentScopes[item], fallbackAfter).global)
+      let nextMixed = reconcileGlobalPinOrder(
+        view.pinnedMixedOrder,
+        effectivePinnedWorkspaces(view, config),
+        globalIds,
+      )
+      const token = globalPinToken('session', id)
+      if (nextFlags.global) {
+        if (!flags.global) nextMixed = [token, ...nextMixed.filter(item => item !== token)]
+        else if (!nextMixed.includes(token)) nextMixed = [token, ...nextMixed]
+      }
+      else nextMixed = nextMixed.filter(item => item !== token)
+      return {
+        changed: true,
+        nativeAction,
+        active,
+        scope,
+        scopeValue,
+        flags: nextFlags,
+        nextView: { ...view, pinnedOrder: nextOrder, pinScopes: currentScopes, pinnedMixedOrder: nextMixed },
+      }
+    }
+
+    async function togglePinScopeBusiness({ services, stores, config, sessionId, scope }) {
+      const current = stores.view.getSnapshot()
+      const snapshot = typeof services?.workspaces?.list?.getSnapshot === 'function'
+        ? services.workspaces.list.getSnapshot()
+        : null
+      const nativeIds = snapshot && Array.isArray(snapshot.pinnedSessionIds) ? snapshot.pinnedSessionIds : null
+      const nativePinned = nativeIds ? nativeIds.includes(sessionId) : Boolean(current.pinnedOrder?.includes(sessionId))
+      const plan = planPinScopeToggle(current, sessionId, scope, config, nativePinned)
+      if (!plan.changed) return { ok: true, changed: false, nativeAction: null, active: false, scope }
+      try {
+        if (plan.nativeAction === 'pin') {
+          if (typeof services?.uiWorkspace?.pinSession !== 'function') throw new Error('pin unavailable')
+          ensureRemoteAccepted(await services.uiWorkspace.pinSession(sessionId))
+        }
+        else if (plan.nativeAction === 'unpin') {
+          if (typeof services?.uiWorkspace?.unpinSession !== 'function') throw new Error('unpin unavailable')
+          ensureRemoteAccepted(await services.uiWorkspace.unpinSession(sessionId))
+        }
+        stores.view.set(plan.nextView)
+        return { ok: true, changed: true, nativeAction: plan.nativeAction, active: plan.active, scope, flags: plan.flags }
+      } catch (error) {
+        return { ok: false, changed: false, nativeAction: plan.nativeAction, active: false, scope, error }
+      }
+    }
+
+    function setWorkspaceGroupsCollapsedRecord(view, workspaceIds, folderIds, collapsed) {
+      if (!view) return view
+      const next = { ...(view.collapsed || {}) }
+      for (const id of workspaceIds || []) {
+        if (!id) continue
+        for (const key of [`workspace:${id}`, `pinned-workspace:${id}`]) {
+          if (collapsed) next[key] = true
+          else delete next[key]
+        }
+      }
+      for (const id of folderIds || []) {
+        if (!id) continue
+        const key = `folder:${id}`
+        if (collapsed) next[key] = true
+        else delete next[key]
+      }
+      return { ...view, collapsed: next }
+    }
+
+    function excludePinnedWorkspaceGroups(groups, pinnedWorkspaceIds) {
+      const pinned = pinnedWorkspaceIds instanceof Set ? pinnedWorkspaceIds : new Set(pinnedWorkspaceIds || [])
+      if (pinned.size === 0) return groups || []
+      const filterLevel = (list) => {
+        const out = []
+        for (const group of list || []) {
+          const children = filterLevel(group.children || [])
+          if (group.type === 'workspace' && pinned.has(group.workspaceId)) {
+            out.push(...children)
+            continue
+          }
+          out.push(children.length === (group.children || []).length && children.every((child, index) => child === group.children[index])
+            ? group
+            : { ...group, children })
+        }
+        return out
+      }
+      return filterLevel(groups)
+    }
+
+    function parsePreviewSessionLimit(config) {
+      const value = Number(config?.previewSessionLimit)
+      return PREVIEW_SESSION_LIMITS.includes(String(config?.previewSessionLimit)) && Number.isFinite(value) ? value : 5
+    }
+
+    function normalizeWorkspaceIconState(value) {
+      const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+      const byWorkspace = {}
+      if (raw.byWorkspace && typeof raw.byWorkspace === 'object' && !Array.isArray(raw.byWorkspace)) {
+        for (const [workspaceId, glyph] of Object.entries(raw.byWorkspace)) {
+          if (workspaceId && typeof glyph === 'string' && WORKSPACE_EMOJI_SET.has(glyph)) byWorkspace[workspaceId] = glyph
+        }
+      }
+      const recent = []
+      for (const glyph of Array.isArray(raw.recent) ? raw.recent : []) {
+        if (typeof glyph !== 'string' || !WORKSPACE_EMOJI_SET.has(glyph) || recent.includes(glyph)) continue
+        recent.push(glyph)
+        if (recent.length >= WORKSPACE_EMOJI_RECENT_LIMIT) break
+      }
+      return { byWorkspace, recent }
+    }
+
+    function workspaceEmojiFor(iconState, workspaceId) {
+      if (!workspaceId) return ''
+      const glyph = iconState?.byWorkspace?.[workspaceId]
+      return typeof glyph === 'string' && WORKSPACE_EMOJI_SET.has(glyph) ? glyph : ''
+    }
+
+    function setWorkspaceEmojiRecord(iconState, workspaceId, glyph) {
+      const current = normalizeWorkspaceIconState(iconState)
+      const byWorkspace = { ...current.byWorkspace }
+      if (!glyph) {
+        delete byWorkspace[workspaceId]
+        return { byWorkspace, recent: current.recent }
+      }
+      if (!WORKSPACE_EMOJI_SET.has(glyph)) return current
+      byWorkspace[workspaceId] = glyph
+      return {
+        byWorkspace,
+        recent: [glyph, ...current.recent.filter(item => item !== glyph)].slice(0, WORKSPACE_EMOJI_RECENT_LIMIT),
+      }
+    }
+
+    function searchWorkspaceEmojis(query) {
+      const terms = normalizeSearchQuery(query).split(/\s+/).filter(Boolean)
+      if (terms.length === 0) return WORKSPACE_EMOJIS
+      return WORKSPACE_EMOJIS.filter(([glyph, keywords]) => {
+        const haystack = `${glyph} ${keywords}`.toLocaleLowerCase()
+        return terms.every(term => haystack.includes(term))
+      })
+    }
+
+    function buildPinView(allRows, derived, view, config, options = {}) {
+      const defaultScope = defaultPinScopeFor(config, view)
+      const uniqueAllRows = options.unique === true ? allRows : uniqueRowsById(allRows)
+      const uniqueDerivedRows = options.unique === true ? derived.rows : uniqueRowsById(derived.rows)
       if (config.pinSessions !== true) {
         return {
           active: false,
@@ -1577,22 +2236,25 @@ window.__ModuleLoader__.load({
         }
       }
       const scopes = view.pinScopes || {}
-      const scopeOf = row => resolvePinScope(scopes[row.id], defaultScope)
+      const scopeOf = row => pinStateForScope(scopes[row.id], defaultScope)
       const globalPinnedRows = orderPinnedRows(
-        uniqueAllRows.filter(row => row.pinnedSession === true && scopeOf(row) === 'global'),
+        uniqueAllRows.filter(row => row.pinnedSession === true && scopeOf(row).global),
         view.pinnedOrder,
       )
       const workspacePinnedRows = orderPinnedRows(
-        uniqueDerivedRows.filter(row => row.pinnedSession === true && scopeOf(row) === 'workspace'),
+        uniqueDerivedRows.filter(row => row.pinnedSession === true && scopeOf(row).workspace),
         view.pinnedOrder,
       )
       const keepGlobalPinnedDuplicates = config.pinKeepGlobalDuplicates === true
         || (config.pinKeepGlobalDuplicates === undefined && config.pinHideDuplicates === false)
       const hidePinnedDuplicates = !keepGlobalPinnedDuplicates
-      const flatRows = uniqueDerivedRows.filter(row => !(row.pinnedSession === true && scopeOf(row) === 'global' && hidePinnedDuplicates))
+      // A workspace pin keeps a dual-pinned session in the workspace area even
+      // when its global copy is deduplicated from ordinary lists.
+      const flatRows = uniqueDerivedRows.filter(row => !(row.pinnedSession === true
+        && scopeOf(row).global && !scopeOf(row).workspace && hidePinnedDuplicates))
       const groupedOrdinaryRows = uniqueDerivedRows.filter(row => {
         if (row.pinnedSession !== true) return true
-        if (scopeOf(row) === 'workspace') return false
+        if (scopeOf(row).workspace) return false
         return keepGlobalPinnedDuplicates
       })
       const groupedListRows = uniqueRowsById([...workspacePinnedRows, ...groupedOrdinaryRows])
@@ -1661,44 +2323,138 @@ window.__ModuleLoader__.load({
         || normalizeBranchLabel(workspace?.git?.currentBranch)
     }
 
-    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived = false }) {
-      const maps = buildWorkspaceMaps(workspaces)
-      const archived = new Set(workspaces?.archivedSessionIds || [])
-      const nativePinned = Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
+    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived = false, cache = null }) {
+      const tracked = cache && typeof cache.rows?.get === 'function' && typeof cache.rows?.set === 'function' ? cache : null
+      if (tracked?.last) {
+        const last = tracked.last
+        if (last.list === list && last.statuses === statuses && last.workspaces === workspaces
+          && last.rememberedUnread === rememberedUnread && last.config === config && last.folders === folders
+          && last.firstSeen === firstSeen && last.visited === visited && last.t === t && last.includeArchived === includeArchived) {
+          return tracked.result
+        }
+      }
+      let meta = tracked?.meta
+      if (!meta || meta.workspaces !== workspaces || meta.folders !== folders) {
+        const nativePinned = Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
+        const pinRanks = new Map()
+        for (let index = 0; index < nativePinned.length; index++) {
+          if (!pinRanks.has(nativePinned[index])) pinRanks.set(nativePinned[index], index)
+        }
+        const folderBySession = new Map()
+        for (const folder of folders?.folders || []) {
+          for (const id of folder.sessionIds || []) folderBySession.set(id, folder)
+        }
+        meta = {
+          workspaces,
+          folders,
+          maps: buildWorkspaceMaps(workspaces),
+          archived: new Set(workspaces?.archivedSessionIds || []),
+          nativePinned,
+          pinRanks,
+          folderBySession,
+        }
+        if (tracked) tracked.meta = meta
+      }
+      const { maps, archived, pinRanks, folderBySession } = meta
+      const nativePinned = meta.nativePinned
       const pinnedSessions = new Set(config.pinSessions ? nativePinned : [])
-      const pinRanks = new Map()
-      for (let index = 0; index < nativePinned.length; index++) {
-        if (!pinRanks.has(nativePinned[index])) pinRanks.set(nativePinned[index], index)
-      }
-      const folderBySession = new Map()
-      for (const folder of folders?.folders || []) {
-        for (const id of folder.sessionIds || []) folderBySession.set(id, folder)
-      }
       const rows = []
+      const seenIds = tracked ? new Set() : null
       for (const id of list?.ids || []) {
         const summary = list.byId?.[id]
         const isArchived = archived.has(id)
         if (!summary || summary.origin === 'subagent' || summary.origin === 'side' || (isArchived && !includeArchived)) continue
         const workspace = maps.bySession.get(id) || (summary.cwd ? maps.byPath.get(summary.cwd) : undefined)
-        const state = sessionState(id, summary, list, statuses, rememberedUnread, config)
         const folder = folderBySession.get(id)
-        rows.push({
-          id,
-          title: summary.blank === true ? t('session.new') : (summary.displayTitle || summary.title || id),
-          blank: summary.blank === true,
-          workspaceId: workspace?.workspaceId || null,
-          workspaceName: workspace ? workspaceTitle(workspace, t) : '',
-          branch: sessionBranchLabel(summary, workspace),
-          updatedAt: Number(summary.updatedAt) || 0,
-          createdAt: Number(firstSeen?.seen?.[id]) || Number(summary.updatedAt) || 0,
-          visitedAt: Number(visited?.seen?.[id]) || Number(summary.updatedAt) || 0,
-          state,
-          pinnedSession: !isArchived && pinnedSessions.has(id),
-          pinRank: pinRanks.get(id) ?? -1,
-          archived: isArchived,
-          folderId: folder?.id || null,
-          folderName: folder?.name || '',
-        })
+        let stateSignature = null
+        if (tracked) {
+          const status = statuses && typeof statuses.get === 'function' ? statuses.get(id) : undefined
+          const ownRunning = status && status.running !== undefined ? status.running === true : summary?.running === true
+          const pending = status ? status.pendingInteraction : undefined
+          const unreadCandidate = config.completionUnread !== false
+            && (status?.completionUnread === true || rememberedUnread?.has(id) === true)
+          const catalog = list?.projectionsBySession?.[id]?.values?.subagentCatalog
+          let childBits = 0
+          let childCount = 0
+          if (Array.isArray(catalog)) {
+            childCount = catalog.length
+            for (const child of catalog) {
+              const childId = child && (child.id || child.sessionId)
+              if (!childId) {
+                childBits *= 2
+                continue
+              }
+              const childStatus = statuses && typeof statuses.get === 'function' ? statuses.get(childId) : undefined
+              const childRunning = childStatus && childStatus.running !== undefined
+                ? childStatus.running === true
+                : Boolean(list?.byId?.[childId]?.running === true)
+              childBits = childBits * 2 + (childRunning ? 1 : 0)
+            }
+          }
+          const pendingKindValue = pending ? pendingKind(pending.kind) : ''
+          const pendingCode = pendingKindValue === 'plan' ? 1 : pendingKindValue === 'approval' ? 2 : pendingKindValue === 'answer' ? 3 : 0
+          stateSignature = ((ownRunning ? 1 : 0) | (unreadCandidate ? 2 : 0) | (pendingCode << 2))
+            + (childBits * 64 + childCount) * 256
+        }
+        const updatedAt = Number(summary.updatedAt) || 0
+        const firstSeenValue = firstSeen?.seen?.[id]
+        const visitedValue = visited?.seen?.[id]
+        const createdAt = Number(firstSeenValue) || Number(summary.updatedAt) || 0
+        const visitedAt = Number(visitedValue) || Number(summary.updatedAt) || 0
+        const pinnedSession = !isArchived && pinnedSessions.has(id)
+        const pinRank = pinRanks.get(id) ?? -1
+        const prior = tracked ? tracked.rows.get(id) : null
+        let row = null
+        let state = null
+        if (prior && prior.summary === summary && prior.workspace === workspace && prior.folder === folder
+          && prior.config === config && prior.t === t && prior.includeArchived === includeArchived
+          && prior.pinnedSession === pinnedSession && prior.pinRank === pinRank
+          && prior.updatedAt === updatedAt && prior.createdAt === createdAt && prior.visitedAt === visitedAt
+          && prior.stateSignature === stateSignature) {
+          row = prior.row
+        }
+        else {
+          state = sessionState(id, summary, list, statuses, rememberedUnread, config)
+          row = {
+            id,
+            title: summary.blank === true ? t('session.new') : (summary.displayTitle || summary.title || id),
+            blank: summary.blank === true,
+            workspaceId: workspace?.workspaceId || null,
+            workspaceName: workspace ? workspaceTitle(workspace, t) : '',
+            branch: sessionBranchLabel(summary, workspace),
+            updatedAt,
+            createdAt,
+            visitedAt,
+            state,
+            pinnedSession,
+            pinRank,
+            archived: isArchived,
+            folderId: folder?.id || null,
+            folderName: folder?.name || '',
+          }
+        }
+        rows.push(row)
+        if (tracked) {
+          seenIds.add(id)
+          if (!prior || row !== prior.row || prior.summary !== summary || prior.workspace !== workspace || prior.folder !== folder
+            || prior.config !== config || prior.t !== t || prior.includeArchived !== includeArchived || prior.pinnedSession !== pinnedSession
+            || prior.pinRank !== pinRank || prior.updatedAt !== updatedAt || prior.createdAt !== createdAt || prior.visitedAt !== visitedAt
+            || prior.stateSignature !== stateSignature) {
+            tracked.rows.set(id, {
+              summary, workspace, folder, config, t, includeArchived, pinnedSession, pinRank, updatedAt, createdAt, visitedAt, stateSignature, row,
+            })
+          }
+        }
+      }
+      if (tracked) {
+        for (const id of tracked.rows.keys()) if (!seenIds.has(id)) tracked.rows.delete(id)
+        const previous = tracked.result
+        if (Array.isArray(previous) && previous.length === rows.length && previous.every((row, index) => row === rows[index])) {
+          tracked.last = { list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived }
+          return previous
+        }
+        tracked.result = rows
+        tracked.last = { list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived }
       }
       return rows
     }
@@ -1717,7 +2473,7 @@ window.__ModuleLoader__.load({
       return unique
     }
 
-    function selectRows(rows, view, config, pinnedOrder) {
+    function selectRows(rows, view, config, pinnedOrder, options = {}) {
       const workspaceId = effectiveWorkspaceId(view)
       const archivedFilter = archivedFilterForView(view)
       const scoped = []
@@ -1725,8 +2481,10 @@ window.__ModuleLoader__.load({
       for (const row of rows || []) {
         const id = row?.id
         if (id !== undefined && id !== null) {
-          if (scopedIds.has(id)) continue
-          scopedIds.add(id)
+          if (options.unique !== true) {
+            if (scopedIds.has(id)) continue
+            scopedIds.add(id)
+          }
         }
         if (workspaceId && row.workspaceId !== workspaceId) continue
         if (archivedFilter === 'hide' && row.archived === true) continue
@@ -1796,7 +2554,7 @@ window.__ModuleLoader__.load({
       return parents
     }
 
-    function groupRows(rows, workspaces, view, config, folders, t) {
+    function groupRows(rows, workspaces, view, config, folders, t, options = {}) {
       const groups = []
       const folderList = folders?.folders || []
       const manualWorkspaceOrder = Array.isArray(view?.manualWorkspaceOrder) ? view.manualWorkspaceOrder : []
@@ -1808,7 +2566,7 @@ window.__ModuleLoader__.load({
       for (const folder of folderList) folderBuckets.set(folder.id, [])
       const workspaceBuckets = new Map()
       const ungroupedRows = []
-      for (const row of uniqueRowsById(rows)) {
+      for (const row of options.unique === true ? (rows || []) : uniqueRowsById(rows)) {
         if (row.folderId && folderBuckets.has(row.folderId)) {
           folderBuckets.get(row.folderId).push(row)
         }
@@ -1840,8 +2598,7 @@ window.__ModuleLoader__.load({
       }
       for (const group of folderGroups) group.sortValue = groupSortValue(group, view.sortBy)
       folderGroups.sort((left, right) => compareGroupOrder(left, right, view.sortBy))
-      groups.push(...folderGroups)
-      const pinnedWorkspaces = config.pinWorkspaces ? (view.pinnedWorkspaces || []) : []
+      const pinnedWorkspaces = config.pinSessions !== false && config.pinWorkspaces !== false ? (view.pinnedWorkspaces || []) : []
       const pinnedWorkspaceSet = new Set(pinnedWorkspaces)
       const pinnedIndex = new Map(pinnedWorkspaces.map((id, index) => [id, index]))
       const workspaceList = workspaces?.items || []
@@ -1886,8 +2643,17 @@ window.__ModuleLoader__.load({
       }
       const childrenByParent = new Map()
       const rootGroups = []
+      const pinnedRootGroups = []
       for (const [id, group] of workspaceGroups) {
         if (!visibleWorkspaces.has(id)) continue
+        // Workspace pins are only a folder-priority flag. Every pinned
+        // workspace is promoted to the common root list in its saved pin
+        // order, even if it used to be nested under another workspace.
+        if (group.pinned) {
+          group.parentWorkspaceId = null
+          pinnedRootGroups.push(group)
+          continue
+        }
         const parentId = parents.get(id)
         if (parentId && visibleWorkspaces.has(parentId) && workspaceGroups.has(parentId)) {
           group.parentWorkspaceId = parentId
@@ -1906,6 +2672,12 @@ window.__ModuleLoader__.load({
         }
         return compareGroupOrder(left, right, view.sortBy)
       }
+      pinnedRootGroups.sort((left, right) => {
+        const leftIndex = pinnedIndex.get(left.workspaceId)
+        const rightIndex = pinnedIndex.get(right.workspaceId)
+        if (leftIndex !== undefined && rightIndex !== undefined && leftIndex !== rightIndex) return leftIndex - rightIndex
+        return left.sourceIndex - right.sourceIndex
+      })
       const finalizeGroup = group => {
         const children = childrenByParent.get(group.workspaceId) || []
         for (const child of children) finalizeGroup(child)
@@ -1915,8 +2687,17 @@ window.__ModuleLoader__.load({
         }
         group.children = [...children].sort(compareSiblings)
       }
+      for (const root of pinnedRootGroups) finalizeGroup(root)
       for (const root of rootGroups) finalizeGroup(root)
-      groups.push(...rootGroups.sort(compareSiblings))
+      const pruneEmptyWorkspace = group => {
+        if (group.type !== 'workspace') return true
+        group.children = group.children.filter(pruneEmptyWorkspace)
+        return group.pinned === true || group.rows.length > 0 || group.children.length > 0
+      }
+      const ordinaryRootGroups = rootGroups.sort(compareSiblings).filter(pruneEmptyWorkspace)
+      // Pinned workspace folders lead every ordinary folder / time-grouped
+      // workspace. They keep the exact same group object and renderer.
+      groups.push(...pinnedRootGroups, ...folderGroups, ...ordinaryRootGroups)
       if (ungroupedRows.length > 0) {
         groups.push({
           key: 'ungrouped',
@@ -1945,6 +2726,182 @@ window.__ModuleLoader__.load({
       catch { return '' }
     }
 
+    function assistantTextFromContent(content) {
+      if (typeof content === 'string') return content
+      if (!Array.isArray(content)) {
+        if (content && typeof content === 'object' && typeof content.text === 'string') return content.text
+        return ''
+      }
+      let text = ''
+      for (const part of content) {
+        if (typeof part === 'string') {
+          text += part
+          continue
+        }
+        if (!part || typeof part !== 'object') continue
+        const type = String(part.type || '').toLowerCase()
+        if (type && !REPLY_PREVIEW_TEXT_TYPES.has(type)) continue
+        const value = typeof part.text === 'string' ? part.text
+          : typeof part.content === 'string' ? part.content
+            : ''
+        if (!value) continue
+        text += (text && !/\s$/.test(text) ? ' ' : '') + value
+      }
+      return text
+    }
+
+    function cleanAssistantPreview(value) {
+      if (typeof value !== 'string') return ''
+      let text = value
+        .replace(/\r\n?/g, '\n')
+        .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+        .replace(/\u00A0/g, ' ')
+      // Code blocks, reasoning markers, and tool payloads are not answer prose.
+      text = text
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/~~~[\s\S]*?~~~/g, ' ')
+        .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, ' ')
+        .replace(/<(?:script|style)[^>]*>[\s\S]*?<\/[^>]+>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/`([^`\n]+)`/g, '$1')
+        .replace(/^\s{0,3}(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, '')
+        .replace(/(\*\*|__|~~|`)/g, '')
+        .replace(/(^|\s)[*_](\S[^*_\n]*?)[*_](?=\s|[.,!?;:，。！？；：]|$)/g, '$1$2')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (!text || /^[\p{P}\p{S}\s]+$/u.test(text)) return ''
+      const chars = Array.from(text)
+      if (chars.length > REPLY_PREVIEW_MAX_CHARS) text = `${chars.slice(0, REPLY_PREVIEW_MAX_CHARS - 1).join('').trimEnd()}…`
+      return text
+    }
+
+    function previewFromEntries(entries) {
+      if (!Array.isArray(entries)) return ''
+      for (let index = entries.length - 1; index >= 0; index--) {
+        const entry = entries[index]
+        if (!entry || typeof entry !== 'object' || entry.type !== 'event') continue
+        const event = entry.event
+        if (!event || event.type !== 'assistant/message' || event.ignorable === true) continue
+        const data = event.data && typeof event.data === 'object' ? event.data : {}
+        if (data.interrupted === true) continue
+        const message = data.message && typeof data.message === 'object' ? data.message : null
+        if (message && message.role && message.role !== 'assistant') continue
+        const text = cleanAssistantPreview(assistantTextFromContent(
+          message?.content ?? data.content ?? data.text ?? event.content,
+        ))
+        if (text) return text
+      }
+      return ''
+    }
+
+    function createReplyPreviewCache(options = {}) {
+      const loader = typeof options.loader === 'function' ? options.loader : null
+      const maxEntries = Math.max(1, Number(options.maxEntries) || REPLY_PREVIEW_CACHE_LIMIT)
+      const maxConcurrent = Math.max(1, Number(options.maxConcurrent) || REPLY_PREVIEW_CONCURRENCY)
+      const timeoutMs = Math.max(1, Number(options.timeoutMs) || REPLY_PREVIEW_TIMEOUT_MS)
+      const cache = new Map()
+      const active = new Map()
+      const requests = new Map()
+      const queue = []
+      const setEntry = (id, stamp, entry) => {
+        cache.delete(id)
+        cache.set(id, { stamp, ...entry })
+        while (cache.size > maxEntries) cache.delete(cache.keys().next().value)
+      }
+      const finish = (item, entry) => {
+        if (item.settled) return
+        item.settled = true
+        clearTimeout(item.timer)
+        active.delete(item.key)
+        requests.delete(item.key)
+        const stored = entry && !item.cancelled ? { stamp: item.stamp, ...entry } : null
+        if (stored) setEntry(item.id, item.stamp, stored)
+        item.resolve(stored || cache.get(item.id) || null)
+        pump()
+      }
+      const run = (item) => {
+        if (!loader) {
+          finish(item, null)
+          return
+        }
+        active.set(item.key, item)
+        item.timer = setTimeout(() => finish(item, { status: 'error', text: '' }), timeoutMs)
+        Promise.resolve().then(() => loader(item.id, item.stamp)).then(text => {
+          finish(item, { status: 'ready', text: cleanAssistantPreview(text) })
+        }).catch(() => finish(item, { status: 'error', text: '' }))
+      }
+      const pump = () => {
+        while (active.size < maxConcurrent && queue.length > 0) run(queue.shift())
+      }
+      return {
+        peek(id, stamp) {
+          const entry = cache.get(id)
+          if (!entry) return null
+          if (entry.stamp !== stamp) {
+            cache.delete(id)
+            return null
+          }
+          return entry
+        },
+        request(id, stamp) {
+          const entry = cache.get(id)
+          if (entry && entry.stamp === stamp) {
+            if (entry.status === 'ready' || entry.status === 'error') return Promise.resolve(entry)
+            cache.delete(id)
+          }
+          else if (entry) cache.delete(id)
+          const key = `${id}\u0000${stamp}`
+          const existing = requests.get(key)
+          if (existing) return existing
+          let resolve
+          const promise = new Promise(done => { resolve = done })
+          const item = { id, stamp, key, promise, resolve, settled: false, cancelled: false, timer: 0 }
+          requests.set(key, promise)
+          queue.push(item)
+          pump()
+          return promise
+        },
+        invalidate(id, stamp) {
+          if (stamp === undefined || cache.get(id)?.stamp === stamp) cache.delete(id)
+        },
+        prune(validStamps) {
+          for (const [id, entry] of cache) {
+            if (!validStamps.has(id) || validStamps.get(id) !== entry.stamp) cache.delete(id)
+          }
+          for (let index = queue.length - 1; index >= 0; index--) {
+            const item = queue[index]
+            if (validStamps.has(item.id) && validStamps.get(item.id) === item.stamp) continue
+            queue.splice(index, 1)
+            item.cancelled = true
+            requests.delete(item.key)
+            item.resolve(null)
+          }
+          for (const item of [...active.values()]) {
+            if (validStamps.has(item.id) && validStamps.get(item.id) === item.stamp) continue
+            item.cancelled = true
+            active.delete(item.key)
+            requests.delete(item.key)
+            clearTimeout(item.timer)
+            item.resolve(null)
+          }
+          pump()
+        },
+        clear() {
+          cache.clear()
+          for (const item of [...active.values(), ...queue]) {
+            item.cancelled = true
+            finish(item, null)
+          }
+          requests.clear()
+        },
+        get size() { return cache.size },
+        get pending() { return active.size + queue.length },
+        stats() { return { size: cache.size, active: active.size, queued: queue.length } },
+      }
+    }
+
     function errorMessage(error) {
       if (error === undefined || error === null) return 'unknown error'
       if (typeof error === 'string') return error
@@ -1958,6 +2915,15 @@ window.__ModuleLoader__.load({
         return { ok: response.ok !== false, value: response.value, error: response.error }
       }
       return { ok: true, value: response, error: null }
+    }
+
+    function ensureRemoteAccepted(response) {
+      if (response && typeof response === 'object' && Object.prototype.hasOwnProperty.call(response, 'ok')
+        && response.ok === false) {
+        const reason = response.error === undefined || response.error === null ? '' : errorMessage(response.error)
+        throw new Error(reason || 'operation rejected')
+      }
+      return response
     }
 
     async function interruptChildrenDetailed(remote, childIds) {
@@ -2076,6 +3042,32 @@ window.__ModuleLoader__.load({
 
     function stopSessionAvailable(state, config) {
       return config.stopSession !== false && (state.mainRunning === true || state.childIds.length > 0)
+    }
+
+    function stopChildrenAvailable(state, config) {
+      return config.stopSession !== false && Array.isArray(state?.childIds) && state.childIds.length > 0
+    }
+
+    function buildStopChildrenMenuAction(state, config, t, busy = false) {
+      if (config.stopSession === false) return null
+      if (busy) return { available: false, busy: true, label: t('stop.stopping') }
+      const available = Array.isArray(state?.childIds) && state.childIds.length > 0
+      if (!available && config.hideUnavailableStop !== false) return null
+      return {
+        available,
+        busy: false,
+        label: t(available ? 'stop.children' : 'stop.childrenUnavailable'),
+        count: available ? state.childIds.length : 0,
+      }
+    }
+
+    async function executeStopChildren(sessionId, childIds, remote) {
+      const ids = [...new Set(Array.isArray(childIds) ? childIds : [])].filter(Boolean)
+      return {
+        main: { attempted: false, ok: true, error: null },
+        queue: { attempted: 0, removed: 0, failed: 0, errors: [] },
+        subagents: await interruptChildrenDetailed(remote, ids),
+      }
     }
 
     function buildStopMenuAction(state, config, t, busy = false) {
@@ -2483,19 +3475,19 @@ window.__ModuleLoader__.load({
     function NativeRegionHeader({ host, region, title, collapsed, onToggle, t }) {
       if (!host) return null
       const actionLabel = collapsed ? t('region.expand', { title }) : t('region.collapse', { title })
-      return createPortal(h('button', {
-        type: 'button',
+      const icon = region === 'functions' ? h(FunctionsRegionGlyph, { size: 14 }) : h(PluginsRegionGlyph, { size: 14 })
+      return createPortal(h(SectionHeader, {
         className: 'dsh-sc-native-region-toggle',
-        'aria-expanded': !collapsed,
-        'aria-label': actionLabel,
-        title: actionLabel,
+        collapsible: true,
+        collapsed,
+        onToggle,
+        icon,
+        title,
+        titleText: actionLabel,
+        ariaLabel: actionLabel,
+        'data-dsh-sc-region': region,
         'data-dsh-sc-region-toggle': region,
-        onClick: onToggle,
-        },
-        renderChevron(collapsed, 12),
-        h('span', { className: 'dsh-sc-native-region-icon-spacer', 'aria-hidden': true }),
-        h('span', { className: 'dsh-sc-native-region-title' }, title),
-      ), host)
+      }), host)
     }
 
     function NativeRegionHeaders(props) {
@@ -2716,6 +3708,39 @@ window.__ModuleLoader__.load({
       const categoryOptions = SETTINGS_CATEGORIES.map(group => ({ value: group.id, label: t(group.titleKey) }))
       const activeCategory = SETTINGS_CATEGORIES.find(group => group.id === category) || SETTINGS_CATEGORIES[0]
       const visibleItems = activeCategory.items.filter(item => typeof item.visible !== 'function' || item.visible(config))
+      const settingBlocks = []
+      for (const item of visibleItems) {
+        if (item.fold) {
+          const last = settingBlocks[settingBlocks.length - 1]
+          if (last && last.fold === item.fold) last.items.push(item)
+          else settingBlocks.push({ fold: item.fold, items: [item] })
+        }
+        else settingBlocks.push({ item })
+      }
+      const renderSettingItem = (item) => {
+        if (item.special === 'sidebarMode') return h(Fragment, { key: 'sidebar-mode' }, sidebarModeRow)
+        if (item.special === 'timeGroupDimensions') {
+          return h(TimeDimensionToggles, {
+            key: item.key,
+            item,
+            config,
+            disabled: !snapshot.writable,
+            pending,
+            t,
+            onToggle: (key, next) => { void setField(key, next) },
+          })
+        }
+        const inverted = item.invert === true
+        return h(SettingsRow, {
+          key: item.key,
+          item,
+          checked: inverted ? config[item.key] === false : config[item.key] === true,
+          value: config[item.key],
+          disabled: !snapshot.writable || pending.has(item.key),
+          onChange: next => { void setField(item.key, inverted ? !next : next) },
+          t,
+        })
+      }
       const masterRow = h(SettingsRow, {
         key: 'enabled',
         item: SETTINGS_MASTER_ITEM,
@@ -2749,29 +3774,19 @@ window.__ModuleLoader__.load({
           'data-dsh-sc-settings-category': activeCategory.id,
         },
           h('div', { className: 'dsh-sc-settings-card' },
-            visibleItems.map(item => {
-              if (item.special === 'sidebarMode') return sidebarModeRow
-              if (item.special === 'timeGroupDimensions') {
-                return h(TimeDimensionToggles, {
-                  key: item.key,
-                  item,
-                  config,
-                  disabled: !snapshot.writable,
-                  pending,
-                  t,
-                  onToggle: (key, next) => { void setField(key, next) },
-                })
-              }
-              return h(SettingsRow, {
-                key: item.key,
-                item,
-                checked: config[item.key] === true,
-                value: config[item.key],
-                disabled: !snapshot.writable || pending.has(item.key),
-                onChange: next => { void setField(item.key, next) },
-                t,
-              })
-            }),
+            settingBlocks.map((block, index) => block.fold
+              ? h('details', {
+                key: `fold-${block.fold}`,
+                className: 'dsh-sc-settings-fold',
+                'data-dsh-sc-settings-fold': block.fold,
+              },
+                h('summary', { className: 'dsh-sc-settings-fold-summary' },
+                  h('span', { className: 'dsh-sc-settings-fold-title' }, t(`settings.fold.${block.fold}`)),
+                  h('span', { className: 'dsh-sc-settings-fold-hint' }, t('settings.foldHint')),
+                ),
+                h('div', { className: 'dsh-sc-settings-fold-body' }, block.items.map(renderSettingItem)),
+              )
+              : renderSettingItem(block.item)),
             activeCategory.id === 'advanced' ? h('div', {
               className: 'dsh-sc-setting-row dsh-sc-setting-reset',
               'data-dsh-sc-setting': 'reset',
@@ -2809,128 +3824,92 @@ window.__ModuleLoader__.load({
         && workspaceSnapshot.archivedSessionIds.includes(sessionId)
       const allowed = !archived && (typeof scServices?.pinAllowed === 'function' ? Boolean(scServices.pinAllowed(sessionId, pinned)) : true)
       const fallbackScope = defaultPinScopeFor(config, view)
-      const [scope, setScope] = useState(fallbackScope)
-
-      useEffect(() => {
-        if (!pinned) setScope(fallbackScope)
-      }, [sessionId, pinned, fallbackScope])
 
       if (!config.enabled || !config.pinSessions) return null
       if (view.sidebarMode === 'native' || runtime?.fallbackNative) return null
       if (!allowed) return null
+      const pinState = pinned ? pinStateForScope(view.pinScopes?.[sessionId], fallbackScope) : NO_PIN_STATE
       const dismiss = () => {
         try { setMenuOpen(false) } catch {}
       }
-      const selectedScope = resolvePinScope(scope, fallbackScope)
       const fail = (key) => {
         scStores.toast.set({ message: t(key), tone: 'info', seq: Date.now() + Math.random() })
       }
-      const pin = async (event) => {
+      const pinScopeLabel = (scope, active) => t(scope === 'global'
+        ? (active ? 'row.unpinGlobal' : 'row.pinGlobal')
+        : (active ? 'row.unpinWorkspace' : 'row.pinWorkspace'))
+      const toggle = async (scope, event) => {
         event?.stopPropagation?.()
         dismiss()
-        if (typeof scServices.pinAllowed === 'function' && !scServices.pinAllowed(sessionId, false)) {
-          fail('toast.pinFailed')
+        if (typeof scServices.pinAllowed === 'function' && !scServices.pinAllowed(sessionId, pinned)) {
+          fail(pinState[scope] ? 'toast.unpinFailed' : 'toast.pinFailed')
           return
         }
-        try {
-          const uiWorkspace = scServices.uiWorkspace
-          if (!uiWorkspace) return
-          await uiWorkspace.pinSession(sessionId)
-          const current = scStores.view.getSnapshot()
-          const order = Array.isArray(current.pinnedOrder) ? current.pinnedOrder : []
-          scStores.view.set({
-            ...current,
-            pinnedOrder: order.includes(sessionId) ? order : [sessionId, ...order],
-            pinScopes: { ...(current.pinScopes || {}), [sessionId]: selectedScope },
-          })
-          scStores.toast.set({
-            message: t(selectedScope === 'global' ? 'toast.pinnedGlobal' : 'toast.pinnedWorkspace'),
-            tone: 'success',
-            seq: Date.now() + Math.random(),
-            undo: { kind: 'unpin', sessionId },
-            expiresAt: Date.now() + UNDO_TOAST_MS,
-          })
-        } catch {
-          fail('toast.pinFailed')
-        }
-      }
-      const unpin = async (event) => {
-        event?.stopPropagation?.()
-        dismiss()
-        if (typeof scServices.pinAllowed === 'function' && !scServices.pinAllowed(sessionId, true)) {
-          fail('toast.unpinFailed')
+        const result = await togglePinScopeBusiness({ services: scServices, stores: scStores, config, sessionId, scope })
+        if (!result.ok) {
+          fail(pinState[scope] ? 'toast.unpinFailed' : 'toast.pinFailed')
           return
         }
-        try {
-          const uiWorkspace = scServices.uiWorkspace
-          if (!uiWorkspace) return
-          await uiWorkspace.unpinSession(sessionId)
-          const current = scStores.view.getSnapshot()
-          const order = Array.isArray(current.pinnedOrder) ? current.pinnedOrder : []
-          const scopes = { ...(current.pinScopes || {}) }
-          delete scopes[sessionId]
-          scStores.view.set({ ...current, pinnedOrder: order.filter(id => id !== sessionId), pinScopes: scopes })
-        } catch {
-          fail('toast.unpinFailed')
+        if (result.changed) {
+          if (result.active) {
+            const undo = result.nativeAction === 'pin'
+              ? { kind: 'unpin', sessionId }
+              : { kind: 'remove-pin-scope', sessionId, scope }
+            const now = Date.now()
+            scStores.toast.set({
+              message: t(scope === 'global' ? 'toast.pinnedGlobal' : 'toast.pinnedWorkspace'),
+              tone: 'success',
+              seq: now + Math.random(),
+              undo,
+              expiresAt: now + UNDO_TOAST_MS,
+            })
+          }
+          else {
+            scStores.toast.set({
+              message: t(scope === 'global' ? 'toast.unpinnedGlobal' : 'toast.unpinnedWorkspace'),
+              tone: 'info',
+              seq: Date.now() + Math.random(),
+            })
+          }
         }
       }
-
-      if (pinned) {
-        return h('div', { className: 'dsh-sc-pin-menu-row', 'data-dsh-sc-pin-menu-row': '' },
-          h('button', {
-            type: 'button',
-            role: 'menuitem',
-            className: 'dsh-sc-pin-menu-action',
-            onClick: unpin,
-          },
-            h('span', { className: 'dsh-sc-pin-menu-icon', 'aria-hidden': true }, h(IconPinFillRegular, { size: 14 })),
-            h('span', { className: 'dsh-sc-pin-menu-label' }, t('row.unpin')),
-          ),
-        )
-      }
-
+      const action = (scope, active) => h('button', {
+        key: scope,
+        type: 'button',
+        role: 'menuitem',
+        'aria-pressed': active,
+        'data-dsh-sc-pin-menu-scope': scope,
+        className: 'dsh-sc-pin-menu-action' + (active ? ' is-active' : ''),
+        title: pinScopeLabel(scope, active),
+        onClick: event => { void toggle(scope, event) },
+      },
+        h('span', { className: 'dsh-sc-pin-menu-icon', 'aria-hidden': true },
+          scope === 'global'
+            ? h(active ? IconPinFillRegular : IconPinOutlineRegular, { size: 14 })
+            : h(IconWorkspaceTreeOutlineRegular, { size: 14 }),
+        ),
+        h('span', { className: 'dsh-sc-pin-menu-label' },
+          t(scope === 'global' ? (active ? 'row.unpinGlobal' : 'row.pinGlobal') : (active ? 'row.unpinWorkspace' : 'row.pinWorkspace')),
+        ),
+      )
       return h('div', { className: 'dsh-sc-pin-menu-row', 'data-dsh-sc-pin-menu-row': '' },
-        h('button', {
-          type: 'button',
-          role: 'menuitem',
-          className: 'dsh-sc-pin-menu-action',
-          onClick: pin,
-        },
-          h('span', { className: 'dsh-sc-pin-menu-icon', 'aria-hidden': true }, h(IconPinOutlineRegular, { size: 14 })),
-          h('span', { className: 'dsh-sc-pin-menu-label' }, t('row.pin')),
-        ),
-        h('div', {
-          className: 'dsh-sc-pin-scope',
-          role: 'radiogroup',
-          'aria-label': t('pin.scopeLabel'),
-        },
-          ['workspace', 'global'].map(value => h('button', {
-            key: value,
-            type: 'button',
-            role: 'radio',
-            'aria-checked': selectedScope === value,
-            className: 'dsh-sc-pin-scope-option' + (selectedScope === value ? ' is-active' : ''),
-            onClick: (event) => {
-              event.stopPropagation()
-              event.preventDefault()
-              setScope(value)
-            },
-          }, t(value === 'workspace' ? 'pin.scopeWorkspace' : 'pin.scopeGlobal'))),
-        ),
+        action('workspace', pinState.workspace === true),
+        action('global', pinState.global === true),
       )
     }
 
-    function SessionRow(props) {
+    function SessionRowView(props) {
       const {
         row, config, t, current, selection, onToggleSelect, onOpen, onPin,
         onArchive, onUnarchive, onArchivedOpen, onMove, useContextMenu, showWorkspace, folders, now,
         pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, inTimeGroup = false, hidePinAction = false,
         manualDragEnabled = false, manualDragging = false, manualDropBefore = null,
         onManualDragStart, onManualDragOver, onManualDrop, onManualDragEnd,
-        onRename,
+        onRename, onTogglePin, pinState: pinStateProp, previewMode = 'none', replyPreview = '', onRequestPreview, workspaceIcon = '',
       } = props
       const [menuOpen, setMenuOpen] = useState(false)
       const [renaming, setRenaming] = useState(false)
+      const [previewHovered, setPreviewHovered] = useState(false)
       const [renameValue, setRenameValue] = useState(row.title)
       const renameInputRef = useRef(null)
       const renameActiveRef = useRef(false)
@@ -2939,6 +3918,10 @@ window.__ModuleLoader__.load({
         const input = renameInputRef.current
         try { input?.focus?.(); input?.select?.() } catch {}
       }, [renaming])
+      useEffect(() => {
+        if (previewMode !== 'inline' || !row.updatedAt) return
+        onRequestPreview?.(row)
+      }, [previewMode, row.id, row.updatedAt])
       const canRename = typeof onRename === 'function' && row.archived !== true && row.blank !== true && !selection.active
       const beginRename = () => {
         if (!canRename) return
@@ -2994,25 +3977,25 @@ window.__ModuleLoader__.load({
         : handlers
       const fallbackScope = defaultPinScopeFor(config, {})
       const resolvedScope = resolvePinScope(pinScope, fallbackScope)
-      const scopeLabel = t(resolvedScope === 'global' ? 'pin.currentGlobal' : 'pin.currentWorkspace')
-      const pinTooltip = row.pinnedSession
-        ? t('row.unpinScope', { scope: scopeLabel })
-        : t(resolvedScope === 'global' ? 'row.pinDefaultGlobal' : 'row.pinDefaultWorkspace')
+      const flags = pinStateProp && typeof pinStateProp === 'object'
+        ? pinStateProp
+        : (row.pinnedSession === true ? pinStateForScope(pinScope, fallbackScope) : NO_PIN_STATE)
+      const hasAnyPin = flags.global === true || flags.workspace === true
+      const activePinCount = (flags.global === true ? 1 : 0) + (flags.workspace === true ? 1 : 0)
       const quickPinLabel = t(resolvedScope === 'global' ? 'row.pinQuickGlobal' : 'row.pinQuickWorkspace')
-      const scopeOption = (label, active) => h('span', { className: 'dsh-sc-menu-option' },
-        h('span', null, label),
-        active ? h(IconCheckOutlineRegular, { size: 12, 'aria-hidden': true }) : null,
-      )
+      const pinScopeLabel = (scope, active) => t(scope === 'global'
+        ? (active ? 'row.unpinGlobal' : 'row.pinGlobal')
+        : (active ? 'row.unpinWorkspace' : 'row.pinWorkspace'))
       const items = []
       if (row.archived === true) {
         items.push({ id: 'unarchive', label: t('row.unarchive') })
       }
       else {
       if (config.pinSessions && allowPin) {
-        if (row.pinnedSession) {
-          items.push({ id: 'unpin', label: t('row.unpin') })
-          items.push({ id: 'scope:global', label: scopeOption(t('pin.scopeOptionGlobal'), resolvedScope === 'global') })
-          items.push({ id: 'scope:workspace', label: scopeOption(t('pin.scopeOptionWorkspace'), resolvedScope === 'workspace') })
+        if (!hasAnyPin) items.push({ id: 'pin', label: quickPinLabel })
+        items.push({ id: 'pin:global', label: pinScopeLabel('global', flags.global === true) })
+        items.push({ id: 'pin:workspace', label: pinScopeLabel('workspace', flags.workspace === true) })
+        if (hasAnyPin) {
           items.push({
             id: 'pin:up',
             label: t('row.pinUp'),
@@ -3023,11 +4006,6 @@ window.__ModuleLoader__.load({
             label: t('row.pinDown'),
             disabled: !pinNav || !pinNav.down || !pinNav.nextId,
           })
-        }
-        else {
-          items.push({ id: 'pin', label: quickPinLabel })
-          items.push({ id: 'pin:global', label: t('row.pinGlobal') })
-          items.push({ id: 'pin:workspace', label: t('row.pinWorkspace') })
         }
       }
       if (folders.length > 0) {
@@ -3046,14 +4024,11 @@ window.__ModuleLoader__.load({
       const onMenuSelect = (id) => {
         setMenuOpen(false)
         if (id === 'unarchive') onUnarchive(row.id)
-        else if (id === 'pin') onPin(row.id, false)
-        else if (id === 'pin:global') onPin(row.id, false, 'global')
-        else if (id === 'pin:workspace') onPin(row.id, false, 'workspace')
-        else if (id === 'unpin') onPin(row.id, true)
-        else if (id === 'scope:global' && resolvedScope !== 'global') onPinScope?.(row.id, 'global')
-        else if (id === 'scope:workspace' && resolvedScope !== 'workspace') onPinScope?.(row.id, 'workspace')
-        else if (id === 'pin:up' && pinNav?.up && pinNav.prevId) onMovePin?.(row.id, pinNav.prevId, resolvedScope, false)
-        else if (id === 'pin:down' && pinNav?.down && pinNav.nextId) onMovePin?.(row.id, pinNav.nextId, resolvedScope, true)
+        else if (id === 'pin') onTogglePin?.(row.id, resolvedScope)
+        else if (id === 'pin:global') onTogglePin?.(row.id, 'global')
+        else if (id === 'pin:workspace') onTogglePin?.(row.id, 'workspace')
+        else if (id === 'pin:up' && pinNav?.up && pinNav.prevId) onMovePin?.(row.id, pinNav.prevId, pinNav.scope || resolvedScope, false)
+        else if (id === 'pin:down' && pinNav?.down && pinNav.nextId) onMovePin?.(row.id, pinNav.nextId, pinNav.scope || resolvedScope, true)
         else if (id === 'archive') onArchive(row.id)
         else if (id.startsWith('folder:')) onMove(row.id, id === 'folder:none' ? null : id.slice(7))
       }
@@ -3083,7 +4058,8 @@ window.__ModuleLoader__.load({
           : null,
       ) : null
       const auxParts = []
-      if (showWorkspaceMeta) auxParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName }, row.workspaceName))
+      if (showWorkspaceMeta) auxParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: row.workspaceName },
+        `${workspaceIcon ? `${workspaceIcon} ` : ''}${row.workspaceName}`))
       if (row.snippet) auxParts.push(h('span', { key: 'snippet', className: 'dsh-sc-row-snippet', title: row.snippet }, row.snippet))
       if (branchLabel) auxParts.push(h('span', {
         key: 'branch',
@@ -3113,7 +4089,8 @@ window.__ModuleLoader__.load({
           + (manualDragging ? ' is-manual-dragging' : '')
           + (manualDropBefore ? ` is-drop-${manualDropBefore}` : '')
           + (located ? ' is-located' : '') + (row.state.tone !== 'idle' ? ` is-${row.state.tone}` : '')
-          + (compactRow ? ' is-compact-row' : '') + (recentRow ? ' is-recent-row' : ''),
+          + (compactRow ? ' is-compact-row' : '') + (recentRow ? ' is-recent-row' : '')
+          + (activePinCount > 0 ? ` has-active-pins has-${activePinCount}-active-pin` + (activePinCount > 1 ? 's' : '') : ''),
         role: 'group',
         'data-session-id': row.id,
         'data-dsh-sc-archived': row.archived === true ? '' : undefined,
@@ -3123,6 +4100,18 @@ window.__ModuleLoader__.load({
         onDragOver: manualDragEnabled ? (event => onManualDragOver?.(event, row)) : undefined,
         onDrop: manualDragEnabled ? (event => onManualDrop?.(event, row)) : undefined,
         onDragEnd: manualDragEnabled ? (event => onManualDragEnd?.(event, row)) : undefined,
+        onMouseEnter: previewMode === 'hover' ? () => {
+          setPreviewHovered(true)
+          onRequestPreview?.(row)
+        } : undefined,
+        onMouseLeave: previewMode === 'hover' ? () => setPreviewHovered(false) : undefined,
+        onFocusCapture: previewMode === 'hover' ? () => {
+          setPreviewHovered(true)
+          onRequestPreview?.(row)
+        } : undefined,
+        onBlurCapture: previewMode === 'hover' ? (event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setPreviewHovered(false)
+        } : undefined,
         'data-dsh-sc-time-hidden': hideRowTime ? '' : undefined,
         'data-dsh-sc-time-display': timeDisplay,
         ...triggerProps,
@@ -3173,17 +4162,26 @@ window.__ModuleLoader__.load({
                   finishRename(false)
                 }
               },
-            }) : h('span', {
-              className: 'dsh-sc-row-title',
-              title: row.archived === true
-                ? `${row.title}\n${t('row.archived')}`
-                : (updatedHint ? `${row.title}\n${updatedHint}` : row.title),
-              onDoubleClick: canRename ? (event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                beginRename()
-              } : undefined,
-            }, row.title),
+            }) : h('span', { className: 'dsh-sc-row-title-wrap' },
+              h('span', {
+                className: 'dsh-sc-row-title',
+                title: row.archived === true
+                  ? `${row.title}\n${t('row.archived')}`
+                  : (updatedHint ? `${row.title}\n${updatedHint}` : row.title),
+                onDoubleClick: canRename ? (event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  beginRename()
+                } : undefined,
+              }, row.title),
+              previewMode === 'inline' && replyPreview
+                ? h('span', {
+                  className: 'dsh-sc-row-preview dsh-sc-row-preview--inline',
+                  title: replyPreview,
+                  'data-dsh-sc-reply-preview': 'inline',
+                }, replyPreview)
+                : null,
+            ),
           ),
           auxNode,
         ),
@@ -3195,15 +4193,28 @@ window.__ModuleLoader__.load({
             title: t('row.unarchive'),
             onClick: (event) => { event.stopPropagation(); onUnarchive(row.id) },
             onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() },
-          }, h(IconUnarchiveOutlineRegular, { size: 13 })) : (config.pinSessions && allowPin && !hidePinAction ? h('button', {
-            type: 'button',
-            className: 'dsh-sc-icon-btn dsh-sc-row-action dsh-sc-row-pin' + (row.pinnedSession ? ' is-active' : ''),
-            'aria-label': pinTooltip,
-            title: pinTooltip,
-            'aria-pressed': row.pinnedSession ? 'true' : 'false',
-            onClick: (event) => { event.stopPropagation(); onPin(row.id, row.pinnedSession) },
-            onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() },
-          }, h(row.pinnedSession ? IconPinFillRegular : IconPinOutlineRegular, { size: 12 })) : null),
+          }, h(IconUnarchiveOutlineRegular, { size: 13 })) : (config.pinSessions && allowPin && !hidePinAction
+            ? ['workspace', 'global'].map(scope => {
+              const active = flags[scope] === true
+              const label = pinScopeLabel(scope, active)
+              return h('button', {
+                key: scope,
+                type: 'button',
+                className: 'dsh-sc-icon-btn dsh-sc-row-action dsh-sc-row-pin dsh-sc-row-pin--' + scope + (active ? ' is-active' : ''),
+                'data-dsh-sc-row-pin': scope,
+                'aria-label': label,
+                title: label,
+                'aria-pressed': active ? 'true' : 'false',
+                onClick: (event) => {
+                  event.stopPropagation()
+                  onTogglePin?.(row.id, scope)
+                },
+                onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() },
+              }, scope === 'global'
+                ? h(active ? IconPinFillRegular : IconPinOutlineRegular, { size: 12 })
+                : h(IconWorkspaceTreeOutlineRegular, { size: 13 }))
+            })
+            : null),
           h(Menu, {
             open: menuOpen,
             onClose: () => setMenuOpen(false),
@@ -3224,8 +4235,41 @@ window.__ModuleLoader__.load({
             minWidthFromAnchor: true,
           }),
         ),
+        previewMode === 'hover' && previewHovered && replyPreview
+          ? h('span', {
+            className: 'dsh-sc-preview-popover',
+            'data-dsh-sc-reply-preview': 'hover',
+            role: 'tooltip',
+          }, replyPreview)
+          : null,
       )
     }
+
+    function areSessionRowPropsEqual(prev, next) {
+      if (prev.row !== next.row || prev.config !== next.config || prev.t !== next.t) return false
+      for (const key of ['current', 'allowPin', 'located', 'inTimeGroup', 'hidePinAction', 'manualDragEnabled',
+        'manualDragging', 'manualDropBefore', 'showWorkspace', 'pinScope', 'previewMode', 'replyPreview',
+        'workspaceIcon', 'manualDragActive']) {
+        if (prev[key] !== next[key]) return false
+      }
+      if (prev.selection !== next.selection) return false
+      if (prev.folders !== next.folders) return false
+      const leftFlags = prev.pinState || NO_PIN_STATE
+      const rightFlags = next.pinState || NO_PIN_STATE
+      if (leftFlags.global !== rightFlags.global || leftFlags.workspace !== rightFlags.workspace) return false
+      const leftNav = prev.pinNav || {}
+      const rightNav = next.pinNav || {}
+      if (leftNav.scope !== rightNav.scope || leftNav.up !== rightNav.up || leftNav.down !== rightNav.down
+        || leftNav.prevId !== rightNav.prevId || leftNav.nextId !== rightNav.nextId) return false
+      if (prev.now !== next.now) {
+        const inGroup = prev.inTimeGroup || prev.row.pinnedSession === true
+        const show = prev.row.updatedAt && rowTimeDisplayFor(prev.config, inGroup) === 'show'
+        if (show && formatRelativeTime(prev.row.updatedAt, prev.now, prev.t) !== formatRelativeTime(next.row.updatedAt, next.now, next.t)) return false
+      }
+      return true
+    }
+
+    const SessionRow = React.memo(SessionRowView, areSessionRowPropsEqual)
 
     function countRowStates(rows) {
       const counts = { running: 0, pending: 0, unread: 0 }
@@ -3244,6 +4288,52 @@ window.__ModuleLoader__.load({
         className: 'dsh-sc-chevron' + (collapsed ? ' is-collapsed' : ''),
         'aria-hidden': true,
       }, h(IconChevronDownOutlineRegular, { size }))
+    }
+
+    function SectionHeader({
+      as = 'button', className = '', collapsible = true, collapsed = false, onToggle,
+      icon = null, title, titleText, ariaLabel, right = null, ...rest
+    }) {
+      const interactive = collapsible && typeof onToggle === 'function'
+      const props = {
+        ...rest,
+        className: 'dsh-sc-region-header ' + className + (interactive ? '' : ' is-static'),
+      }
+      if (as === 'button') {
+        props.type = 'button'
+        if (interactive) {
+          props.onClick = onToggle
+          props['aria-expanded'] = !collapsed
+        }
+      }
+      if (titleText) props.title = titleText
+      if (ariaLabel) props['aria-label'] = ariaLabel
+      return h(as, props,
+        h('span', { className: 'dsh-sc-region-arrow', 'aria-hidden': true },
+          interactive ? renderChevron(collapsed, 12, 'region-chevron') : null,
+        ),
+        h('span', { className: 'dsh-sc-region-icon', 'aria-hidden': true }, icon),
+        h('span', { className: 'dsh-sc-region-title' }, title),
+        right !== null && right !== undefined ? h('span', { className: 'dsh-sc-region-right' }, right) : null,
+      )
+    }
+
+    function FunctionsRegionGlyph({ size = 14 } = {}) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', className: 'dsh-sc-region-glyph', 'aria-hidden': true },
+        h('rect', { x: 2.2, y: 2.2, width: 4.4, height: 4.4, rx: 1, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('rect', { x: 9.4, y: 2.2, width: 4.4, height: 4.4, rx: 1, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('rect', { x: 2.2, y: 9.4, width: 4.4, height: 4.4, rx: 1, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('rect', { x: 9.4, y: 9.4, width: 4.4, height: 4.4, rx: 1, stroke: 'currentColor', strokeWidth: 1.3 }),
+      )
+    }
+
+    function PluginsRegionGlyph({ size = 14 } = {}) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', className: 'dsh-sc-region-glyph', 'aria-hidden': true },
+        h('path', {
+          d: 'M5.2 2.4a1.45 1.45 0 0 1 2.9 0V4h2.25c.58 0 1.05.47 1.05 1.05v2.2h1.3a1.45 1.45 0 0 1 0 2.9h-1.3v2.2c0 .58-.47 1.05-1.05 1.05H7.2V14a1.45 1.45 0 0 1-2.9 0v-1.3H2.9c-.58 0-1.05-.47-1.05-1.05V4.55c0-.58.47-1.05 1.05-1.05h1.55V2.4h.75Z',
+          stroke: 'currentColor', strokeWidth: 1.15, strokeLinejoin: 'round',
+        }),
+      )
     }
 
     function BranchGlyph({ size = 12 } = {}) {
@@ -3319,12 +4409,24 @@ window.__ModuleLoader__.load({
     }
 
     function CollapseWrap({ collapsed, children }) {
+      const [mounted, setMounted] = useState(true)
+      useEffect(() => {
+        if (!collapsed) {
+          setMounted(true)
+          return undefined
+        }
+        // Keep the native-size fold animation, then release hidden React
+        // subtrees so collapsed rows stop participating in status renders.
+        const timer = setTimeout(() => setMounted(false), 240)
+        return () => clearTimeout(timer)
+      }, [collapsed])
+      const showChildren = !collapsed || mounted
       return h('div', {
         className: 'dsh-sc-collapse' + (collapsed ? ' is-collapsed' : ''),
         'aria-hidden': collapsed ? 'true' : undefined,
         inert: collapsed ? true : undefined,
       },
-        h('div', { className: 'dsh-sc-collapse-inner' }, children),
+        h('div', { className: 'dsh-sc-collapse-inner' }, showChildren ? children : null),
       )
     }
 
@@ -3437,15 +4539,30 @@ window.__ModuleLoader__.load({
     }
 
     function Dock(props) {
-      const { config, rows, collapsed, onToggle, onOpen, t, now, wide, useContextMenu, compact } = props
+      const { config, rows, collapsed, onToggle, onOpen, t, now, wide, useContextMenu, compact, workspaceIcons } = props
       if (!config.dockEnabled || !wide) return null
+      const displayMode = DOCK_DISPLAY_MODES.includes(config.dockDisplayMode) ? config.dockDisplayMode : 'auto'
+      if (displayMode === 'hidden') return null
       const contextMenu = typeof useContextMenu === 'function' ? useContextMenu() : null
       const active = rows.filter(row => primaryState(row.state) !== 'idle')
       const collapseEnabled = config.collapseDock !== false
       const isCollapsed = collapseEnabled && Boolean(collapsed)
       const counts = countRowStates(active)
       if (active.length === 0) {
-        return null
+        if (displayMode === 'auto') return null
+        return h('div', {
+          className: 'dsh-sc-dock dsh-sc-dock--empty' + (compact ? ' dsh-sc-compact' : ''),
+          'data-dsh-sc-dock': '',
+          'data-dsh-sc-dock-empty': '',
+        },
+          h(SectionHeader, {
+            as: 'div',
+            className: 'dsh-sc-dock-head dsh-sc-dock-empty-head',
+            collapsible: false,
+            icon: h('span', { className: 'dsh-sc-dock-dot dsh-sc-dock-dot--idle' }),
+            title: t('dock.title'),
+          }),
+        )
       }
       const dockCount = (key, tone, count) => {
         const fullLabel = `${t(`dock.${key}`)} ${count}`
@@ -3458,35 +4575,31 @@ window.__ModuleLoader__.load({
           renderCountNumber(count, 'dsh-sc-dock-count-num', fullLabel, true),
         )
       }
-      const countSummary = config.dockCounts
+      const detailed = config.dockCounts !== false
+      const countSummary = detailed
         ? [['running', counts.running], ['pending', counts.pending], ['unread', counts.unread]]
           .filter(([, count]) => count > 0)
           .map(([key, count]) => `${t(`hint.${key}`)} ${count}`)
           .join(' · ')
         : ''
       const toggleLabel = `${t(isCollapsed ? 'dock.expand' : 'dock.collapse')}${countSummary ? ` · ${countSummary}` : ''}`
-      const headContent = [
-        h('span', { key: 'dot', className: 'dsh-sc-dock-dot' }),
-        h('span', { key: 'title', className: 'dsh-sc-dock-title' }, t('dock.title')),
-        config.dockCounts ? h('span', { key: 'counts', className: 'dsh-sc-dock-counts' },
+      const headTone = counts.pending > 0 ? 'pending' : counts.running > 0 ? 'running' : counts.unread > 0 ? 'unread' : 'idle'
+      const head = h(SectionHeader, {
+        as: collapseEnabled ? 'button' : 'div',
+        className: 'dsh-sc-dock-head' + (collapseEnabled ? ' dsh-sc-dock-toggle' : ''),
+        collapsible: collapseEnabled,
+        collapsed: isCollapsed,
+        onToggle: collapseEnabled ? onToggle : undefined,
+        icon: h('span', { className: `dsh-sc-dock-dot dsh-sc-dock-dot--${headTone}` }),
+        title: t('dock.title'),
+        titleText: collapseEnabled ? toggleLabel : undefined,
+        ariaLabel: collapseEnabled ? toggleLabel : undefined,
+        right: detailed ? h('span', { className: 'dsh-sc-dock-counts' },
           counts.running > 0 ? dockCount('running', 'running', counts.running) : null,
           counts.pending > 0 ? dockCount('pending', 'pending', counts.pending) : null,
           counts.unread > 0 ? dockCount('unread', 'unread', counts.unread) : null,
         ) : null,
-        collapseEnabled
-          ? renderChevron(isCollapsed, 13, 'chevron')
-          : null,
-      ]
-      const head = collapseEnabled
-        ? h('button', {
-          type: 'button',
-          className: 'dsh-sc-dock-head dsh-sc-dock-toggle',
-          'aria-expanded': !isCollapsed,
-          'aria-label': toggleLabel,
-          title: toggleLabel,
-          onClick: onToggle,
-        }, headContent)
-        : h('div', { className: 'dsh-sc-dock-head' }, headContent)
+      })
       return h('div', { className: 'dsh-sc-dock' + (compact ? ' dsh-sc-compact' : ''), 'data-dsh-sc-dock': '' },
         head,
         h(CollapseWrap, { collapsed: isCollapsed },
@@ -3499,6 +4612,8 @@ window.__ModuleLoader__.load({
             const dockTimeHint = row.updatedAt && dockTimeDisplay === 'hover'
               ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) })
               : ''
+            const dockWorkspaceEmoji = config.workspaceIcons === false || config.showWorkspaceName === false
+              ? '' : workspaceEmojiFor(workspaceIcons, row.workspaceId)
             return h('button', {
               key: row.id,
               type: 'button',
@@ -3514,8 +4629,8 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dsh-sc-dock-row-title', title: row.title }, row.title),
               h('span', { className: 'dsh-sc-dock-row-meta' },
                 [
-                  config.showWorkspaceName && row.workspaceName ? row.workspaceName : null,
-                  row.state.labelKey ? t(row.state.labelKey) : null,
+                  config.showWorkspaceName && row.workspaceName ? `${dockWorkspaceEmoji ? `${dockWorkspaceEmoji} ` : ''}${row.workspaceName}` : null,
+                  detailed && row.state.labelKey ? t(row.state.labelKey) : null,
                   row.updatedAt && dockTimeDisplay === 'show' ? formatRelativeTime(row.updatedAt, now, t) : null,
                 ].filter(Boolean).join(' · '),
               ),
@@ -3524,6 +4639,32 @@ window.__ModuleLoader__.load({
             }),
           ),
         ),
+      )
+    }
+
+    function NarrowActivityBadge({ config, rows, t }) {
+      if (!config.dockEnabled || config.dockNarrowBadge === false) return null
+      if (config.dockDisplayMode === 'hidden') return null
+      const active = (rows || []).filter(row => primaryState(row.state) !== 'idle')
+      if (active.length === 0) return null
+      const counts = countRowStates(active)
+      const total = active.length
+      const label = t('dock.badgeLabel', {
+        n: total,
+        running: counts.running,
+        pending: counts.pending,
+        unread: counts.unread,
+      })
+      const tone = counts.pending > 0 ? 'pending' : counts.running > 0 ? 'running' : 'unread'
+      return h('span', {
+        className: `dsh-sc-activity-badge dsh-sc-activity-badge--${tone}`,
+        role: 'status',
+        'aria-label': label,
+        title: label,
+        'data-dsh-sc-activity-badge': '',
+      },
+        h('span', { className: `dsh-sc-dot dsh-sc-dot--${tone}`, 'aria-hidden': true }),
+        h('span', { className: 'dsh-sc-activity-badge-count', 'aria-hidden': true }, formatCompactCount(total)),
       )
     }
 
@@ -3737,7 +4878,10 @@ window.__ModuleLoader__.load({
     function ConfirmDialog({ request, t, onConfirm, onCancel }) {
       let description = ''
       if (request) {
-        if (request.mainRunning && request.childIds.length > 0) {
+        if (request.childrenOnly) {
+          description = t('confirm.childrenDesc', { title: request.title, n: request.childIds.length })
+        }
+        else if (request.mainRunning && request.childIds.length > 0) {
           description = t('confirm.sessionDesc', { title: request.title, n: request.childIds.length })
         }
         else if (request.mainRunning) {
@@ -3750,13 +4894,13 @@ window.__ModuleLoader__.load({
       return h(Modal, {
         open: Boolean(request),
         onClose: onCancel,
-        title: t('confirm.sessionTitle'),
+        title: t(request?.childrenOnly ? 'confirm.childrenTitle' : 'confirm.sessionTitle'),
         closeLabel: t('common.close'),
         tone: 'warning',
         description,
         footer: h(Fragment, null,
           h(Button, { variant: 'ghost', onClick: onCancel, 'data-modal-autofocus': true }, t('confirm.cancel')),
-          h(Button, { variant: 'primary', onClick: onConfirm }, t('confirm.stop')),
+          h(Button, { variant: 'primary', onClick: onConfirm }, t(request?.childrenOnly ? 'confirm.stopChildren' : 'confirm.stop')),
         ),
       })
     }
@@ -3789,6 +4933,62 @@ window.__ModuleLoader__.load({
           onChange: event => setName(event.target.value),
           onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); submit() } },
         }),
+      )
+    }
+
+    function WorkspaceIconDialog({ open, workspace, iconState, t, onSelect, onClose }) {
+      const [query, setQuery] = useState('')
+      useEffect(() => { if (open) setQuery('') }, [open])
+      const normalized = normalizeWorkspaceIconState(iconState)
+      const recent = query.trim() ? [] : normalized.recent
+      const matches = searchWorkspaceEmojis(query)
+      const current = workspace ? workspaceEmojiFor(normalized, workspace.workspaceId) : ''
+      const title = t('icon.title')
+      const choose = glyph => h('button', {
+        key: glyph,
+        type: 'button',
+        className: 'dsh-sc-emoji-choice' + (current === glyph ? ' is-active' : ''),
+        'data-dsh-sc-emoji': glyph,
+        'aria-label': glyph,
+        'aria-pressed': current === glyph,
+        title: glyph,
+        onClick: () => onSelect?.(glyph),
+      }, glyph)
+      return h(Modal, {
+        open: Boolean(open && workspace),
+        onClose,
+        title,
+        closeLabel: t('common.close'),
+        footer: h(Fragment, null,
+          h(Button, { variant: 'outline', size: 'sm', onClick: () => onSelect?.(null) }, t('icon.restore')),
+          h(Button, { variant: 'ghost', onClick: onClose }, t('common.close')),
+        ),
+      },
+        h('div', { className: 'dsh-sc-icon-picker', 'data-dsh-sc-icon-picker': workspace?.workspaceId || '' },
+          h('div', { className: 'dsh-sc-icon-picker-context' },
+            h('span', { className: 'dsh-sc-icon-picker-current', 'aria-hidden': true }, current || '📁'),
+            h('span', { className: 'dsh-sc-icon-picker-name' }, workspace ? workspaceTitle(workspace, t) : ''),
+          ),
+          h('input', {
+            type: 'search',
+            className: 'dsh-sc-input',
+            value: query,
+            placeholder: t('icon.searchPlaceholder'),
+            'aria-label': t('icon.searchPlaceholder'),
+            'data-modal-autofocus': true,
+            onChange: event => setQuery(event.target.value),
+          }),
+          recent.length > 0 ? h('div', { className: 'dsh-sc-icon-picker-section' },
+            h('div', { className: 'dsh-sc-icon-picker-label' }, t('icon.recent')),
+            h('div', { className: 'dsh-sc-emoji-grid' }, recent.map(choose)),
+          ) : null,
+          h('div', { className: 'dsh-sc-icon-picker-section' },
+            h('div', { className: 'dsh-sc-icon-picker-label' }, query.trim() ? t('icon.results') : t('icon.all')),
+            matches.length > 0
+              ? h('div', { className: 'dsh-sc-emoji-grid' }, matches.map(item => choose(item[0])))
+              : h('div', { className: 'dsh-sc-icon-picker-empty', role: 'status' }, t('icon.empty')),
+          ),
+        ),
       )
     }
 
@@ -3834,16 +5034,24 @@ window.__ModuleLoader__.load({
       const {
         config, view, folders, selection, derived, groups, currentSessionId, t,
         actions, useContextMenu, now, compact, animations, workspaces,
-        globalPinnedRows, pinnedCollapsed: pinnedCollapsedProp, visibleRows,
+        globalPinnedRows, globalPinnedEntries, ordinaryGroups, workspaceIcons, pinnedCollapsed: pinnedCollapsedProp, visibleRows,
         search, hasAnyRows, pinAllowed, sessionCreateAllowed, scrollRef, onScroll,
         canLocateCurrent, locateHighlightId, scopeCounts,
+        expandedGroupRows: expandedGroupRowsProp, setExpandedGroupRows: setExpandedGroupRowsProp,
+        previewMode = 'none', getReplyPreview, onRequestPreview, locateRequest,
       } = props
       const contextMenu = typeof useContextMenu === 'function' ? useContextMenu() : null
       const pinnedRows = Array.isArray(globalPinnedRows) ? globalPinnedRows : (derived.pinnedRows || [])
+      const pinnedEntries = (Array.isArray(globalPinnedEntries)
+        ? globalPinnedEntries
+        : pinnedRows.map(row => ({ token: globalPinToken('session', row.id), kind: 'session', id: row.id, row })))
+        .filter(entry => entry?.kind === 'session' && entry.row)
+      const renderedGroups = Array.isArray(ordinaryGroups) ? ordinaryGroups : groups
       const listedRows = Array.isArray(visibleRows) ? visibleRows : derived.rest
       const pinScopes = view.pinScopes || {}
       const fallbackPinScope = defaultPinScopeFor(config, view)
-      const pinScopeOf = row => resolvePinScope(pinScopes[row.id], fallbackPinScope)
+      const pinFlagsOf = row => pinStateForRow(view, row, config)
+      const folderList = folders.folders || []
       const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
       const [workspaceSearchQuery, setWorkspaceSearchQuery] = useState('')
       const [moreOpen, setMoreOpen] = useState(false)
@@ -3854,9 +5062,26 @@ window.__ModuleLoader__.load({
       const [manualDrop, setManualDrop] = useState(null)
       const [manualGroupDrag, setManualGroupDrag] = useState(null)
       const [manualGroupDrop, setManualGroupDrop] = useState(null)
-      const [expandedGroupRows, setExpandedGroupRows] = useState({})
+      const [localExpandedGroupRows, setLocalExpandedGroupRows] = useState({})
+      const expandedGroupRows = expandedGroupRowsProp || localExpandedGroupRows
+      const setExpandedGroupRows = setExpandedGroupRowsProp || setLocalExpandedGroupRows
       const moreButtonRef = useRef(null)
+      useEffect(() => {
+        const keys = locateRequest?.revealGroupKeys
+        if (!Array.isArray(keys) || keys.length === 0) return
+        setExpandedGroupRows(current => {
+          let changed = false
+          const next = { ...current }
+          for (const key of keys) {
+            if (!key || next[key]) continue
+            next[key] = true
+            changed = true
+          }
+          return changed ? next : current
+        })
+      }, [locateRequest?.seq])
       const workspaceList = workspaces?.items || []
+      const workspaceEmoji = workspaceId => config.workspaceIcons === false ? '' : workspaceEmojiFor(workspaceIcons, workspaceId)
       const recentGlobal = view.viewMode === 'flat'
       const singleWorkspace = view.viewMode === 'grouped' && Boolean(view.workspaceId)
       const activeSortBy = sortByForView(view)
@@ -3892,19 +5117,40 @@ window.__ModuleLoader__.load({
       const pinnedCounts = countRowStates(pinnedRows)
       const pinnedMaxHeight = PIN_MAX_HEIGHT_CSS[config.pinMaxHeight] || PIN_MAX_HEIGHT_CSS.auto
       const pinDragEnabled = config.pinDragSort !== false
-      const showGlobalPinned = config.pinSessions === true && pinnedRows.length > 0
-      const showGlobalDropzone = config.pinSessions === true && !showGlobalPinned && Boolean(pinnedDrag)
+      const draggingSessionPin = pinnedDrag?.kind === 'session'
+      const draggedPinnedWorkspace = pinnedDrag?.kind === 'workspace'
+      const currentPinDragToken = pinnedDrag
+        ? globalPinToken(pinnedDrag.kind === 'workspace' ? 'workspace' : 'session', pinnedDrag.id)
+        : null
+      const showGlobalPinned = config.pinSessions === true && pinnedEntries.length > 0
+      const showGlobalDropzone = config.pinSessions === true && !showGlobalPinned && draggingSessionPin
       const workspacePinnedRows = orderPinnedRows(
-        (derived.rows || []).filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace'),
+        (derived.rows || []).filter(row => row.pinnedSession === true && pinFlagsOf(row).workspace),
         view.pinnedOrder,
       )
       const timeGroupingEnabled = timeGroupingForView(view, config)
       const folderTimeGroupingEnabled = view.viewMode === 'grouped' && !view.workspaceId && timeGroupingEnabled
       const timeGroupsCollapsibleEnabled = config.timeGroupsCollapsible === true
-      const ordinaryListedRows = listedRows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
-      const pinNavFor = (row) => {
+      // Workspace-scoped pins are ordered inside their folder. In a single
+      // workspace they sit before the time-grouped rest; in Recent they remain
+      // ordinary rows with no extra pinned-workspace top area.
+      const singleWorkspacePinnedRows = singleWorkspace
+        ? listedRows.filter(row => row.pinnedSession === true && pinFlagsOf(row).workspace)
+        : []
+      const ordinaryListedRows = listedRows.filter(row => !(singleWorkspace
+        && row.pinnedSession === true && pinFlagsOf(row).workspace))
+      const groupTimeBounds = localTimeGroupBounds(now)
+      const groupTimeBoundsKey = `${groupTimeBounds.today}:${groupTimeBounds.yesterday}:${groupTimeBounds.week}:${groupTimeBounds.month}`
+      const groupedTimeRows = useMemo(
+        () => buildTimeGroups(ordinaryListedRows, activeSortBy, now, config, groupTimeBounds),
+        [ordinaryListedRows, activeSortBy, groupTimeBoundsKey, config.timeGroupsMode, config.timeGroupYesterday, config.timeGroupMonth,
+          config.timeGroupToday, config.timeGroupWeek, config.timeGroupEarlier],
+      )
+      const pinNavFor = (row, contextScope) => {
         if (row.pinnedSession !== true) return null
-        const scope = pinScopeOf(row)
+        const flags = pinFlagsOf(row)
+        if (!flags.global && !flags.workspace) return null
+        const scope = contextScope && flags[contextScope] ? contextScope : (flags.global ? 'global' : 'workspace')
         const list = scope === 'global'
           ? pinnedRows
           : workspacePinnedRows.filter(item => rowGroupKey(item) === rowGroupKey(row))
@@ -3924,6 +5170,7 @@ window.__ModuleLoader__.load({
         id: `ws:${workspace.workspaceId}`,
         title: workspaceTitle(workspace, t),
         path: typeof workspace.path === 'string' ? workspace.path : '',
+        emoji: workspaceEmoji(workspace.workspaceId),
       }))
       const workspacePathSuffixes = distinguishingPathSuffixes(workspaceMenuRows)
       const matchedWorkspaceRows = workspaceSearchTerms.length === 0
@@ -3939,15 +5186,19 @@ window.__ModuleLoader__.load({
       }
       for (const row of matchedWorkspaceRows) {
         const suffix = workspacePathSuffixes.get(row.id) || ''
+        const glyph = row.emoji
+          ? h('span', { className: 'dsh-sc-workspace-menu-emoji', 'aria-hidden': true }, row.emoji)
+          : null
         workspaceItems.push({
           id: row.id,
           label: suffix
             ? h('span', { className: 'dsh-sc-workspace-menu-label', title: row.path },
+              glyph,
               h('span', { className: 'dsh-sc-workspace-menu-title' }, row.title),
               ' ',
               h('span', { className: 'dsh-sc-workspace-menu-suffix' }, suffix),
             )
-            : h('span', { className: 'dsh-sc-workspace-menu-label', title: row.path || row.title }, row.title),
+            : h('span', { className: 'dsh-sc-workspace-menu-label', title: row.path || row.title }, glyph, row.title),
         })
       }
       if (workspaceSearchTerms.length > 0 && matchedWorkspaceRows.length === 0) {
@@ -4063,7 +5314,7 @@ window.__ModuleLoader__.load({
         }
       })
       const folderMoveItems = [
-        ...(folders.folders || []).map(folder => ({ id: `folder:${folder.id}`, label: folder.name })),
+        ...folderList.map(folder => ({ id: `folder:${folder.id}`, label: folder.name })),
         { id: 'folder:none', label: t('folder.none') },
       ]
       const manualDropBefore = (event, element) => {
@@ -4148,7 +5399,50 @@ window.__ModuleLoader__.load({
         setManualGroupDrag(null)
         setManualGroupDrop(null)
       }
-      const renderRow = (row, showWorkspace, suppressCurrent = false, inTimeGroup = false, hidePinAction = false) => h(SessionRow, {
+      const canDragPinnedWorkspace = group => pinDragEnabled && !selection.active
+        && group.type === 'workspace' && group.pinned === true
+      const canDropOnPinnedWorkspace = group => pinnedDrag?.kind === 'workspace'
+        && group.type === 'workspace' && group.pinned === true
+        && group.workspaceId !== pinnedDrag.id
+      const startPinnedWorkspaceDrag = (event, group) => {
+        if (!canDragPinnedWorkspace(group)) return
+        event.stopPropagation()
+        setManualGroupDrag(null)
+        setManualGroupDrop(null)
+        setPinnedDrag({ kind: 'workspace', id: group.workspaceId, workspaceId: group.workspaceId })
+        setPinnedDrop(null)
+        try {
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', globalPinToken('workspace', group.workspaceId))
+        } catch {}
+      }
+      const overPinnedWorkspace = (event, group) => {
+        if (!canDropOnPinnedWorkspace(group)) return
+        event.preventDefault()
+        event.stopPropagation()
+        try { event.dataTransfer.dropEffect = 'move' } catch {}
+        const before = manualDropBefore(event, event.currentTarget)
+        setPinnedDrop(current => current && current.type === 'workspace'
+          && current.id === group.workspaceId && current.before === before
+          ? current : { type: 'workspace', id: group.workspaceId, before })
+      }
+      const dropPinnedWorkspace = (event, group) => {
+        if (!canDropOnPinnedWorkspace(group)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const before = pinnedDrop && pinnedDrop.type === 'workspace' && pinnedDrop.id === group.workspaceId
+          ? pinnedDrop.before : manualDropBefore(event, event.currentTarget)
+        actions.movePinnedWorkspace?.(pinnedDrag.id, group.workspaceId, !before)
+        setPinnedDrag(null)
+        setPinnedDrop(null)
+      }
+      const endPinnedWorkspaceDrag = () => {
+        setPinnedDrag(null)
+        setPinnedDrop(null)
+      }
+      const renderRow = (row, showWorkspace, suppressCurrent = false, inTimeGroup = false, hidePinAction = false, pinContextScope = null) => {
+        const pinState = pinFlagsOf(row)
+        return h(SessionRow, {
         key: row.id,
         row,
         config,
@@ -4157,7 +5451,7 @@ window.__ModuleLoader__.load({
         selection,
         onToggleSelect: actions.toggleSelect,
         onOpen: actions.openSession,
-        onPin: actions.pinSession,
+        onTogglePin: actions.toggleSessionPin || actions.pinSession,
         onArchive: actions.archiveSession,
         onUnarchive: actions.unarchiveSession,
         onArchivedOpen: actions.notifyArchivedNotOpenable,
@@ -4165,14 +5459,19 @@ window.__ModuleLoader__.load({
         onMove: actions.moveToFolder,
         useContextMenu,
         showWorkspace,
-        folders: folders.folders || [],
+        folders: folderList,
         now,
-        pinScope: pinScopeOf(row),
-        pinNav: pinNavFor(row),
-        onPinScope: actions.setPinScope,
+        pinState,
+        pinScope: pinState.global ? 'global' : 'workspace',
+        pinNav: pinNavFor(row, pinContextScope),
         onMovePin: actions.movePinned,
         allowPin: typeof pinAllowed === 'function' ? Boolean(pinAllowed(row.id, row.pinnedSession === true)) : true,
-        located: locateHighlightId === row.id,
+        located: !suppressCurrent && locateHighlightId === row.id
+          && (!locateRequest?.globalTarget || pinContextScope === 'global'),
+        previewMode: row.pinnedSession === true && previewMode === 'inline' ? 'none' : previewMode,
+        replyPreview: previewMode === 'none' || !getReplyPreview ? '' : getReplyPreview(row),
+        onRequestPreview: onRequestPreview,
+        workspaceIcon: workspaceEmoji(row.workspaceId),
         inTimeGroup,
         hidePinAction,
         manualDragEnabled: canManualRowDrag(row),
@@ -4182,12 +5481,15 @@ window.__ModuleLoader__.load({
         onManualDragOver: overManualRow,
         onManualDrop: dropManualRow,
         onManualDragEnd: endManualRowDrag,
+        manualDragActive: Boolean(manualDrag),
       })
+      }
       const startPinDrag = (event, row) => {
         if (!pinDragEnabled || selection.active || row.pinnedSession !== true) return
         setPinnedDrag({
+          kind: 'session',
           id: row.id,
-          scope: pinScopeOf(row),
+          scope: pinFlagsOf(row).global ? 'global' : 'workspace',
           workspaceId: row.workspaceId ?? null,
           folderId: row.folderId || null,
         })
@@ -4197,7 +5499,7 @@ window.__ModuleLoader__.load({
         } catch {}
       }
       const canDropOnPinnedRow = (row, targetScope) => {
-        if (!pinnedDrag || pinnedDrag.id === row.id || row.pinnedSession !== true) return false
+        if (!pinnedDrag || pinnedDrag.kind !== 'session' || pinnedDrag.id === row.id || row.pinnedSession !== true) return false
         if (targetScope === 'workspace') return (row.workspaceId ?? null) === pinnedDrag.workspaceId
         return true
       }
@@ -4241,21 +5543,22 @@ window.__ModuleLoader__.load({
       }
       const globalDropProps = {
         onDragOver: (event) => {
-          if (!pinDragEnabled || selection.active || !pinnedDrag) return
+          if (!pinDragEnabled || selection.active || !draggingSessionPin) return
           event.preventDefault()
           try { event.dataTransfer.dropEffect = 'move' } catch {}
           setPinnedDrop(current => current && current.type === 'global-top' ? current : { type: 'global-top' })
         },
         onDrop: (event) => {
-          if (!pinDragEnabled || selection.active || !pinnedDrag) return
+          if (!pinDragEnabled || selection.active || !draggingSessionPin) return
           event.preventDefault()
-          actions.movePinned(pinnedDrag.id, { scope: 'global', targetId: null })
+          const sourceToken = globalPinToken('session', pinnedDrag.id)
+          actions.moveGlobalPin?.(sourceToken, null, false)
           setPinnedDrag(null)
           setPinnedDrop(null)
         },
       }
       const groupDropProps = (group) => {
-        if (!pinDragEnabled || selection.active || !pinnedDrag) return {}
+        if (!pinDragEnabled || selection.active || !draggingSessionPin) return {}
         const matches = group.type === 'workspace'
           ? pinnedDrag.folderId === null && pinnedDrag.workspaceId === group.workspaceId
           : group.type === 'folder'
@@ -4281,18 +5584,61 @@ window.__ModuleLoader__.load({
       const renderPinnedRow = (row, targetScope, showWorkspace) => {
         const dragProps = pinDragProps(row, targetScope)
         const className = 'dsh-sc-pinned-item'
-          + (pinnedDrag && pinnedDrag.id === row.id ? ' is-dragging' : '')
+          + (pinnedDrag?.kind === 'session' && pinnedDrag.id === row.id ? ' is-dragging' : '')
           + (pinnedDrop && pinnedDrop.type === 'row' && pinnedDrop.id === row.id ? ' is-drop-target' : '')
-        return h('div', { key: row.id, className, ...dragProps }, renderRow(row, showWorkspace, false, false, targetScope === 'global'))
+        return h('div', { key: row.id, className, ...dragProps }, renderRow(row, showWorkspace, false, false, false, targetScope))
       }
-      const renderWorkspacePinnedTop = (showWorkspace) => workspacePinnedRows.length > 0
-        ? h('div', {
-          className: 'dsh-sc-rows dsh-sc-time-pinned-rows',
-          'data-dsh-sc-time-pinned': 'workspace',
-        }, workspacePinnedRows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
+      const renderWorkspacePinnedRows = (rows, showWorkspace) => rows.length > 0
+        ? h('div', { className: 'dsh-sc-rows' }, rows.map(row => renderPinnedRow(row, 'workspace', showWorkspace)))
         : null
+      const globalEntryDropProps = (token) => {
+        if (!pinDragEnabled || selection.active || !draggingSessionPin || !currentPinDragToken || currentPinDragToken === token) return {}
+        return {
+          onDragOver: (event) => {
+            event.preventDefault()
+            try { event.dataTransfer.dropEffect = 'move' } catch {}
+            const rect = event.currentTarget.getBoundingClientRect()
+            const after = event.clientY > rect.top + rect.height / 2
+            setPinnedDrop(current => current && current.type === 'mixed' && current.token === token && current.after === after
+              ? current
+              : { type: 'mixed', token, after })
+          },
+          onDrop: (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            const rect = event.currentTarget.getBoundingClientRect()
+            const after = pinnedDrop && pinnedDrop.type === 'mixed' && pinnedDrop.token === token
+              ? pinnedDrop.after
+              : event.clientY > rect.top + rect.height / 2
+            actions.moveGlobalPin?.(currentPinDragToken, token, after)
+            setPinnedDrag(null)
+            setPinnedDrop(null)
+          },
+        }
+      }
+      const renderGlobalSessionEntry = (entry) => {
+        const row = entry.row
+        if (!row) return null
+        const dragProps = pinDragEnabled && !selection.active
+          ? {
+            draggable: true,
+            onDragStart: event => startPinDrag(event, row),
+            ...globalEntryDropProps(entry.token),
+            onDragEnd: () => { setPinnedDrag(null); setPinnedDrop(null) },
+          }
+          : {}
+        const className = 'dsh-sc-pinned-item dsh-sc-global-pin-session'
+          + (pinnedDrag && currentPinDragToken === entry.token ? ' is-dragging' : '')
+          + (pinnedDrop && pinnedDrop.type === 'mixed' && pinnedDrop.token === entry.token ? ' is-drop-target' : '')
+        return h('div', {
+          key: entry.token,
+          className,
+          'data-dsh-sc-global-pin-token': entry.token,
+          ...dragProps,
+        }, renderRow(row, true, false, false, false, 'global'))
+      }
       const renderTimeGroupsFor = (rows, showWorkspace, nested = false) => {
-    const timeGroupList = buildTimeGroups(rows || [], activeSortBy, now, config)
+        const timeGroupList = groupedTimeRows
         return timeGroupList.length > 0
           ? h('div', {
             className: 'dsh-sc-time-groups' + (nested ? ' is-nested' : ''),
@@ -4330,7 +5676,7 @@ window.__ModuleLoader__.load({
                 ),
               h(CollapseWrap, { collapsed },
                 h('div', { className: 'dsh-sc-rows' }, group.rows.map(row => (
-                  renderRow(row, showWorkspace, row.pinnedSession === true && pinScopeOf(row) === 'global', true)
+                  renderRow(row, showWorkspace, row.pinnedSession === true && pinFlagsOf(row).global, true)
                 ))),
               ),
             )
@@ -4344,19 +5690,19 @@ window.__ModuleLoader__.load({
         const canCreateSession = group.type === 'workspace'
           && (typeof sessionCreateAllowed !== 'function' || sessionCreateAllowed(group.workspaceId))
         const renderGroupRow = row => (
-          row.pinnedSession === true && pinScopeOf(row) === 'workspace'
+          row.pinnedSession === true && pinFlagsOf(row).workspace
             ? renderPinnedRow(row, 'workspace', group.type !== 'workspace')
             : renderRow(
               row,
               folderTimeGroupingEnabled ? false : group.type !== 'workspace',
-              row.pinnedSession === true && pinScopeOf(row) === 'global',
+              row.pinnedSession === true && pinFlagsOf(row).global,
               false,
             )
         )
-        const pinnedRowsInGroup = group.rows.filter(row => row.pinnedSession === true && pinScopeOf(row) === 'workspace')
-        const ordinaryRowsInGroup = group.rows.filter(row => !(row.pinnedSession === true && pinScopeOf(row) === 'workspace'))
+        const pinnedRowsInGroup = group.rows.filter(row => row.pinnedSession === true && pinFlagsOf(row).workspace)
+        const ordinaryRowsInGroup = group.rows.filter(row => !(row.pinnedSession === true && pinFlagsOf(row).workspace))
         const groupRowsExpanded = Boolean(expandedGroupRows[group.key])
-        const visibleOrdinaryRows = groupRowsExpanded ? ordinaryRowsInGroup : ordinaryRowsInGroup.slice(0, 5)
+        const visibleOrdinaryRows = groupRowsExpanded ? ordinaryRowsInGroup : ordinaryRowsInGroup.slice(0, parsePreviewSessionLimit(config))
         const remainingOrdinaryRows = ordinaryRowsInGroup.length - visibleOrdinaryRows.length
         const showMoreButton = remainingOrdinaryRows > 0
           ? h('button', {
@@ -4379,7 +5725,7 @@ window.__ModuleLoader__.load({
         if (childGroups.length > 0) {
           bodyContent = [
             pinnedRowsInGroup.length > 0
-              ? h('div', { key: 'pinned', className: 'dsh-sc-rows', 'data-dsh-sc-time-pinned': 'workspace' }, pinnedRowsInGroup.map(renderGroupRow))
+              ? h('div', { key: 'pinned', className: 'dsh-sc-rows' }, pinnedRowsInGroup.map(renderGroupRow))
               : null,
             h('div', {
               key: 'children',
@@ -4396,6 +5742,7 @@ window.__ModuleLoader__.load({
           bodyContent = flatContent.some(Boolean) ? h('div', { className: 'dsh-sc-rows' }, flatContent) : null
         }
         const GroupFolderIcon = group.type === 'ungrouped' || collapsed ? IconFolderCloseRegular : IconFolderOpenRegular
+        const groupEmoji = group.type === 'workspace' ? workspaceEmoji(group.workspaceId) : ''
         const headerContent = [
           h('span', {
             key: 'leading',
@@ -4405,7 +5752,11 @@ window.__ModuleLoader__.load({
             collapseIndividualEnabled
               ? renderChevron(collapsed, 12, 'group-chevron')
               : h('span', { key: 'group-arrow-placeholder', className: 'dsh-sc-group-arrow-placeholder' }),
-            h('span', { className: 'dsh-sc-group-folder' }, h(GroupFolderIcon, { size: 16 })),
+            h('span', { className: 'dsh-sc-group-folder' + (groupEmoji ? ' has-emoji' : '') },
+              groupEmoji
+                ? h('span', { className: 'dsh-sc-workspace-emoji', 'aria-hidden': true }, groupEmoji)
+                : h(GroupFolderIcon, { size: 16 }),
+            ),
           ),
           h('span', { key: 'title', className: 'dsh-sc-group-title', title: group.title }, group.title),
           collapsed ? renderStatusHints(groupCounts, t, config.showCounts, 'hints') : null,
@@ -4415,16 +5766,35 @@ window.__ModuleLoader__.load({
           key: group.key,
           className: 'dsh-sc-section dsh-sc-group-section' + (childGroups.length > 0 ? ' has-child-workspaces' : ''),
           'data-dsh-sc-workspace-group': group.type === 'workspace' && group.parentWorkspaceId ? 'child' : undefined,
+          'data-dsh-sc-workspace-id': group.type === 'workspace' ? group.workspaceId : undefined,
         },
           h('div', {
             className: 'dsh-sc-group-head' + (pinnedDrop && pinnedDrop.type === 'group' && pinnedDrop.key === group.key ? ' is-drop-target' : '')
               + (manualGroupDrag?.key === group.key ? ' is-manual-dragging' : '')
-              + (manualGroupDrop?.key === group.key ? ` is-drop-${manualGroupDrop.before ? 'before' : 'after'}` : ''),
-            draggable: canManualGroupDrag(group) ? true : undefined,
-            onDragStart: canManualGroupDrag(group) ? (event => startManualGroupDrag(event, group)) : undefined,
-            onDragOver: canManualGroupDrag(group) || manualGroupDrag ? (event => overManualGroup(event, group)) : undefined,
-            onDrop: canManualGroupDrag(group) || manualGroupDrag ? (event => dropManualGroup(event, group)) : undefined,
-            onDragEnd: canManualGroupDrag(group) || manualGroupDrag ? (() => endManualGroupDrag()) : undefined,
+              + (manualGroupDrop?.key === group.key ? ` is-drop-${manualGroupDrop.before ? 'before' : 'after'}` : '')
+              + (pinnedDrag?.kind === 'workspace' && pinnedDrag.id === group.workspaceId ? ' is-dragging' : '')
+              + (pinnedDrop?.type === 'workspace' && pinnedDrop.id === group.workspaceId ? ` is-drop-${pinnedDrop.before ? 'before' : 'after'}` : ''),
+            draggable: canManualGroupDrag(group) || canDragPinnedWorkspace(group) ? true : undefined,
+            onDragStart: canManualGroupDrag(group) || canDragPinnedWorkspace(group)
+              ? (event => {
+                if (canDragPinnedWorkspace(group)) startPinnedWorkspaceDrag(event, group)
+                else startManualGroupDrag(event, group)
+              }) : undefined,
+            onDragOver: canManualGroupDrag(group) || manualGroupDrag || canDragPinnedWorkspace(group) || draggedPinnedWorkspace
+              ? (event => {
+                if (canDropOnPinnedWorkspace(group)) overPinnedWorkspace(event, group)
+                else if (canManualGroupDrag(group) || manualGroupDrag) overManualGroup(event, group)
+              }) : undefined,
+            onDrop: canManualGroupDrag(group) || manualGroupDrag || canDragPinnedWorkspace(group) || draggedPinnedWorkspace
+              ? (event => {
+                if (canDropOnPinnedWorkspace(group)) dropPinnedWorkspace(event, group)
+                else if (canManualGroupDrag(group) || manualGroupDrag) dropManualGroup(event, group)
+              }) : undefined,
+            onDragEnd: canManualGroupDrag(group) || manualGroupDrag || canDragPinnedWorkspace(group) || draggedPinnedWorkspace
+              ? (() => {
+                if (draggedPinnedWorkspace || canDragPinnedWorkspace(group)) endPinnedWorkspaceDrag()
+                if (manualGroupDrag || canManualGroupDrag(group)) endManualGroupDrag()
+              }) : undefined,
             ...groupDropProps(group),
             ...workspaceTriggerProps(group),
           },
@@ -4490,7 +5860,7 @@ window.__ModuleLoader__.load({
         const pinnedGroups = []
         const bucketMap = new Map()
         const bounds = localTimeGroupBounds(now)
-        for (const group of groups) {
+        for (const group of renderedGroups) {
           if (group.pinned === true) {
             pinnedGroups.push(group)
             continue
@@ -4577,43 +5947,39 @@ window.__ModuleLoader__.load({
           h('span', null, t('pin.dropGlobal')),
         ) : null,
         showGlobalPinned ? h('section', { className: 'dsh-sc-section dsh-sc-pinned-section' },
-          collapsePinnedEnabled ? h('button', {
-            type: 'button',
+          h(SectionHeader, {
+            as: collapsePinnedEnabled ? 'button' : 'div',
             className: 'dsh-sc-section-head' + (pinnedDrop && pinnedDrop.type === 'global-top' ? ' is-drop-target' : ''),
-            'aria-expanded': !pinnedCollapsed,
-            'aria-label': pinnedCollapsed
-              ? t('region.expand', { title: t('pinned.title') })
-              : t('region.collapse', { title: t('pinned.title') }),
-            title: pinnedCollapsed
-              ? t('region.expand', { title: t('pinned.title') })
-              : t('region.collapse', { title: t('pinned.title') }),
-            onClick: actions.togglePinnedArea,
+            collapsible: collapsePinnedEnabled,
+            collapsed: pinnedCollapsed,
+            onToggle: collapsePinnedEnabled ? actions.togglePinnedArea : undefined,
+            icon: h(IconPinFillRegular, { size: 14 }),
+            title: t('pinned.title'),
+            titleText: collapsePinnedEnabled
+              ? t(pinnedCollapsed ? 'region.expand' : 'region.collapse', { title: t('pinned.title') })
+              : undefined,
+            ariaLabel: collapsePinnedEnabled
+              ? t(pinnedCollapsed ? 'region.expand' : 'region.collapse', { title: t('pinned.title') })
+              : undefined,
+            right: h(Fragment, null,
+              collapsePinnedEnabled && pinnedCollapsed ? renderStatusHints(pinnedCounts, t, config.showCounts) : null,
+              h('span', { className: 'dsh-sc-count' }, String(pinnedEntries.length)),
+            ),
             ...globalDropProps,
-          },
-            renderChevron(pinnedCollapsed, 12),
-            h(IconPinFillRegular, { size: 12 }),
-            h('span', { className: 'dsh-sc-section-title' }, t('pinned.title')),
-            pinnedCollapsed ? renderStatusHints(pinnedCounts, t, config.showCounts) : null,
-            h('span', { className: 'dsh-sc-count' }, String(pinnedRows.length)),
-          ) : h('div', {
-            className: 'dsh-sc-section-head is-static' + (pinnedDrop && pinnedDrop.type === 'global-top' ? ' is-drop-target' : ''),
-            ...globalDropProps,
-          },
-            h(IconPinFillRegular, { size: 12 }),
-            h('span', { className: 'dsh-sc-section-title' }, t('pinned.title')),
-            h('span', { className: 'dsh-sc-count' }, String(pinnedRows.length)),
-          ),
+          }),
           h('div', { className: 'dsh-sc-pinned-scroll', style: { maxHeight: pinnedMaxHeight } },
             h(CollapseWrap, { collapsed: pinnedCollapsed },
-              h('div', { className: 'dsh-sc-rows' }, pinnedRows.map(row => renderPinnedRow(row, 'global', config.pinShowWorkspace !== false))),
+              h('div', { className: 'dsh-sc-rows dsh-sc-global-pin-list' },
+                pinnedEntries.map(entry => renderGlobalSessionEntry(entry)),
+              ),
             ),
           ),
         ) : null,
-        h('div', { className: 'dsh-sc-topbar' + (topCollapsed ? ' is-collapsed' : '') },
+        h('div', { className: 'dsh-sc-topbar dsh-sc-region-header' + (topCollapsed ? ' is-collapsed' : '') },
           h('div', { className: 'dsh-sc-workspace-menu' },
           collapseWorkspacesEnabled ? h('button', {
             type: 'button',
-            className: 'dsh-sc-icon-btn dsh-sc-workspace-collapse-toggle',
+            className: 'dsh-sc-region-arrow dsh-sc-workspace-collapse-toggle',
             'aria-expanded': !topCollapsed,
             'aria-label': topCollapsed
               ? t('region.expand', { title: t('region.workspaces') })
@@ -4625,10 +5991,7 @@ window.__ModuleLoader__.load({
               if (singleWorkspace) actions.toggleSingleWorkspaceCollapse?.(currentWorkspace?.workspaceId || view.workspaceId)
               else actions.toggleWorkspaces()
             },
-          }, h('span', { className: 'dsh-sc-folder-fold', 'aria-hidden': true },
-            h('span', { className: 'dsh-sc-folder-glyph' }, h(topCollapsed ? IconFolderCloseRegular : IconFolderOpenRegular, { size: 15 })),
-            renderChevron(topCollapsed, 13, 'fold-chevron'),
-          )) : h('span', { className: 'dsh-sc-workspace-folder-static', 'aria-hidden': true }, h(IconFolderOpenRegular, { size: 15 })),
+          }, renderChevron(topCollapsed, 12)) : h('span', { className: 'dsh-sc-region-arrow is-placeholder', 'aria-hidden': true }),
           h(Menu, {
             open: workspaceMenuOpen,
             onClose: () => { setWorkspaceMenuOpen(false); setWorkspaceSearchQuery('') },
@@ -4644,8 +6007,13 @@ window.__ModuleLoader__.load({
                 return !value
               }),
             },
-              h('span', { className: 'dsh-sc-workspace-name' }, currentWorkspace ? workspaceTitle(currentWorkspace, t) : t('workspace.all')),
-              h(IconChevronDownOutlineRegular, { size: 14 }),
+              h('span', { className: 'dsh-sc-region-icon', 'aria-hidden': true },
+                workspaceEmoji(currentWorkspace?.workspaceId)
+                  ? h('span', { className: 'dsh-sc-workspace-emoji' }, workspaceEmoji(currentWorkspace.workspaceId))
+                  : h(topCollapsed ? IconFolderCloseRegular : IconFolderOpenRegular, { size: 15 }),
+              ),
+              h('span', { className: 'dsh-sc-region-title dsh-sc-workspace-name' }, currentWorkspace ? workspaceTitle(currentWorkspace, t) : t('workspace.all')),
+              h(IconChevronDownOutlineRegular, { size: 13, 'aria-hidden': true }),
             ),
             items: workspaceItems,
             search: showWorkspaceSearch ? {
@@ -4803,12 +6171,12 @@ window.__ModuleLoader__.load({
               className: 'dsh-sc-single-workspace-list',
               'data-dsh-sc-single-workspace': currentWorkspace?.workspaceId || view.workspaceId,
             },
-              renderWorkspacePinnedTop(false),
+              renderWorkspacePinnedRows(singleWorkspacePinnedRows, false),
               timeGroupingEnabled
                 ? renderTimeGroupsFor(ordinaryListedRows, false, false)
                 : ordinaryListedRows.length > 0
                   ? h('div', { className: 'dsh-sc-rows dsh-sc-single-workspace-rows' }, ordinaryListedRows.map(row => (
-                    renderRow(row, false, row.pinnedSession === true && pinScopeOf(row) === 'global')
+                    renderRow(row, false, row.pinnedSession === true && pinFlagsOf(row).global)
                   )))
                   : null,
             )
@@ -4818,15 +6186,16 @@ window.__ModuleLoader__.load({
                 ? (renderFolderTimeGroups() || h('div', { className: 'dsh-sc-empty', role: 'status' },
                   h('span', { className: 'dsh-sc-empty-text' }, t('empty.noMatch')),
                 ))
-                : groups.map(group => renderGroupSection(group))
+                : renderedGroups.map(group => renderGroupSection(group))
               : timeGroupingEnabled
                 ? h('div', { className: 'dsh-sc-recent-time-list', 'data-dsh-sc-recent-time-list': '' },
-                  renderWorkspacePinnedTop(true),
                   renderTimeGroupsFor(ordinaryListedRows, true, false),
                 )
-                : h('div', { className: 'dsh-sc-rows' }, listedRows.map(row => (
-                  renderRow(row, true, row.pinnedSession === true && pinScopeOf(row) === 'global')
-                ))),
+                : h(Fragment, null,
+                  ordinaryListedRows.length > 0 ? h('div', { className: 'dsh-sc-rows' }, ordinaryListedRows.map(row => (
+                    renderRow(row, true, row.pinnedSession === true && pinFlagsOf(row).global)
+                  ))) : null,
+                ),
           )) : null) : null,
         !topContentHidden && selection.active ? h('div', { className: 'dsh-sc-selection-bar' },
           h('div', { className: 'dsh-sc-selection-info' },
@@ -4876,6 +6245,7 @@ window.__ModuleLoader__.load({
       const firstSeen = useStore(stores.firstSeen)
       const visited = useStore(stores.visited || FALLBACK_VISITED_STORE)
       const unread = useStore(stores.unread)
+      const workspaceIcons = stores.workspaceIcons ? useStore(stores.workspaceIcons) : { byWorkspace: {}, recent: [] }
       const confirm = useStore(stores.confirm)
       const dialog = useStore(stores.dialog)
       const toast = useStore(stores.toast)
@@ -4888,8 +6258,36 @@ window.__ModuleLoader__.load({
       const [retryKey, setRetryKey] = useState(0)
       const [searchOpen, setSearchOpen] = useState(false)
       const [searchQuery, setSearchQuery] = useState('')
+      const [expandedGroupRows, setExpandedGroupRows] = useState({})
+      const [previewTick, setPreviewTick] = useState(0)
+      const previewAliveRef = useRef(true)
+      const previewCacheRef = useRef(null)
+      if (!previewCacheRef.current) {
+        previewCacheRef.current = createReplyPreviewCache({
+          loader: async (sessionId) => {
+            const sessionService = services.sessions
+            const read = binding => previewFromEntries(binding?.eventSource?.getSnapshot?.()?.entries)
+            const opened = typeof sessionService?.binding === 'function' ? sessionService.binding(sessionId) : null
+            if (opened?.eventSource) {
+              const existing = read(opened)
+              if (existing) return existing
+            }
+            if (typeof sessionService?.using !== 'function') return ''
+            return sessionService.using(
+              sessionId,
+              { source: 'workspaceOperation' },
+              async reference => {
+                const binding = reference?.ready ? await reference.ready : reference?.binding
+                return read(binding)
+              },
+            )
+          },
+        })
+      }
       const searchInputRef = useRef(null)
       const searchToggleRef = useRef(null)
+      const rowBuildCacheRef = useRef(null)
+      if (!rowBuildCacheRef.current) rowBuildCacheRef.current = { rows: new Map(), meta: null, result: null }
       const normalizedSearchQuery = normalizeSearchQuery(searchQuery)
       const [remoteSearch, setRemoteSearch] = useState({ query: '', status: 'idle', items: [], hasMore: false })
       useEffect(() => {
@@ -5006,6 +6404,19 @@ window.__ModuleLoader__.load({
       useEffect(() => () => {
         if (locateHighlightTimerRef.current) clearTimeout(locateHighlightTimerRef.current)
       }, [])
+      useEffect(() => {
+        previewAliveRef.current = true
+        return () => {
+          previewAliveRef.current = false
+          previewCacheRef.current?.clear()
+        }
+      }, [])
+      useEffect(() => {
+        if (!list || !Array.isArray(list.ids)) return
+        const stamps = new Map()
+        for (const id of list.ids) stamps.set(id, Number(list.byId?.[id]?.updatedAt) || 0)
+        previewCacheRef.current?.prune(stamps)
+      }, [list])
 
       useEffect(() => {
         if (typeof stores.syncCollapsePrefs === 'function') stores.syncCollapsePrefs(config)
@@ -5151,6 +6562,7 @@ window.__ModuleLoader__.load({
       const includeArchived = archivedFilter !== 'hide'
       const allRows = useMemo(() => buildAllRows({
         list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived,
+        cache: rowBuildCacheRef.current,
       }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived])
       const activeRows = useMemo(() => allRows.filter(row => row.archived !== true), [allRows])
       const remoteContent = useMemo(() => {
@@ -5189,17 +6601,19 @@ window.__ModuleLoader__.load({
         manualSessionOrder: view.manualSessionOrder,
       }), [view.viewMode, view.workspaceId, view.filter, activeSortBy, archivedFilter, view.manualSessionOrder])
       const selectedRows = useMemo(
-        () => selectRows(searchedRows, selectionView, config, view.pinnedOrder),
+        () => selectRows(searchedRows, selectionView, config, view.pinnedOrder, { unique: true }),
         [searchedRows, selectionView, config, view.pinnedOrder],
       )
       const timeBounds = useMemo(() => localTimeGroupBounds(now), [now])
       const timeBoundsKey = `${timeBounds.today}:${timeBounds.yesterday}:${timeBounds.week}:${timeBounds.month}`
+      const pinnedTimeProtected = row => row.pinnedSession === true && (selectionView.viewMode !== 'flat'
+        || pinStateForScope(view.pinScopes?.[row.id], defaultPinScopeFor(config, selectionView)).global)
       const naturalDerived = useMemo(() => {
         if (!sessionTimeGroupingForView(selectionView, config)) return selectedRows
-        const rows = selectedRows.rows.filter(row => row.pinnedSession === true
+        const rows = selectedRows.rows.filter(row => pinnedTimeProtected(row)
           || rowTimeDimensionEnabled(row, selectionView.sortBy, now, config, timeBounds))
         return { ...selectedRows, rows, rest: rows.filter(row => row.pinnedSession !== true) }
-      }, [selectedRows, selectionView, config, timeBoundsKey])
+      }, [selectedRows, selectionView, config, timeBoundsKey, view.pinScopes])
       const currentVisitedAt = currentSessionId ? (visited?.seen?.[currentSessionId] || '') : ''
       const stableOrderKey = `${scrollScope}|${activeSortBy}|${view.filter}|${normalizeSearchQuery(searchQuery)}|${currentSessionId || ''}|${currentVisitedAt}|${timeDimensionSignature(config)}`
       const derived = useMemo(() => {
@@ -5219,12 +6633,46 @@ window.__ModuleLoader__.load({
         }
         return { ...naturalDerived, rows: stable, rest: stable.filter(row => row.pinnedSession !== true) }
       }, [naturalDerived, config.stableOrder, stableOrderKey])
+      const activePreviewMode = config.replyPreviewMode === 'hover'
+        ? 'hover'
+        : config.replyPreviewMode === 'inline' && view.viewMode === 'flat' ? 'inline' : 'none'
+      const previewTextFor = (row) => {
+        if (activePreviewMode === 'none') return ''
+        const entry = previewCacheRef.current?.peek(row.id, Number(row.updatedAt) || 0)
+        return entry?.status === 'ready' ? entry.text : ''
+      }
+      const requestRowPreview = (row) => {
+        if (activePreviewMode === 'none' || typeof services.sessions?.using !== 'function') return
+        const stamp = Number(row.updatedAt) || 0
+        const cache = previewCacheRef.current
+        const known = cache.peek(row.id, stamp)
+        if (known?.status === 'ready' || known?.status === 'error') return
+        cache.request(row.id, stamp).then(() => {
+          if (previewAliveRef.current) setPreviewTick(value => value + 1)
+        })
+      }
       const pinView = useMemo(
-        () => buildPinView(searchedRows, derived, view, config),
+        () => buildPinView(searchedRows, derived, view, config, { unique: true }),
         [searchedRows, derived, view, config],
       )
-      const globalPinnedRows = pinView.globalPinnedRows
       const listRows = pinView.listRows
+      // The top pinned area is a cross-view region. Derive it from the full
+      // active catalog, never from the searched/filtered/time-bucketed rows
+      // below it, so ordinary list controls cannot remove pinned entries.
+      const globalPinnedRows = useMemo(() => {
+        if (config.pinSessions !== true) return []
+        const defaultScope = defaultPinScopeFor(config, view)
+        return orderPinnedRows(
+          activeRows.filter(row => row.pinnedSession === true
+            && pinStateForScope(view.pinScopes?.[row.id], defaultScope).global),
+          view.pinnedOrder,
+        )
+      }, [activeRows, view.pinScopes, view.pinnedOrder, config])
+      // Only globally pinned sessions own the top region. Workspace pins are
+      // folder priority ordering inside the ordinary workspace groups below.
+      const globalPinnedEntries = useMemo(() => globalPinnedRows.map(row => ({
+        token: globalPinToken('session', row.id), kind: 'session', id: row.id, row,
+      })), [globalPinnedRows])
       const groupView = useMemo(() => ({
         sortBy: activeSortBy,
         pinnedWorkspaces: view.pinnedWorkspaces,
@@ -5232,15 +6680,18 @@ window.__ModuleLoader__.load({
         manualWorkspaceOrder: view.manualWorkspaceOrder,
       }), [activeSortBy, view.pinnedWorkspaces, archivedFilter, view.manualWorkspaceOrder])
       const groups = useMemo(
-        () => (singleWorkspaceId ? [] : groupRows(listRows, workspaces, groupView, config, folders, t)),
+        () => (singleWorkspaceId ? [] : groupRows(listRows, workspaces, groupView, config, folders, t, { unique: true })),
         [singleWorkspaceId, listRows, workspaces, groupView, config, folders, t],
       )
-      const dockRows = useMemo(() => selectRows(
-        allRows,
-        { ...view, filter: 'all', workspaceId: null, archivedFilter: 'hide' },
-        config,
-        view.pinnedOrder,
-      ).rows, [allRows, view.sortBy, config])
+      const ordinaryGroups = groups
+      // The dock only needs active rows. Filtering before sorting avoids a
+      // second full count/sort/pin pass over every idle session on each status
+      // publication. It still shares the exact row/state objects with the list.
+      const dockRows = useMemo(() => {
+        const active = allRows.filter(row => row.archived !== true && primaryState(row.state) !== 'idle')
+        const sortBy = SORT_MODES.includes(view.sortBy) ? view.sortBy : 'updated'
+        return sortRows(active, sortBy, config, view.manualSessionOrder)
+      }, [allRows, view.sortBy, view.manualSessionOrder, config])
       const workspaceScopeCounts = useMemo(() => {
         const scopeId = singleWorkspaceId || null
         const rows = scopeId ? activeRows.filter(row => row.workspaceId === scopeId) : activeRows
@@ -5348,49 +6799,76 @@ window.__ModuleLoader__.load({
         const order = Array.isArray(current.pinnedOrder) ? current.pinnedOrder : []
         const scopes = { ...(current.pinScopes || {}) }
         delete scopes[id]
-        stores.view.set({ ...current, pinnedOrder: order.filter(item => item !== id), pinScopes: scopes })
-      }
-      const addPinState = (id, chosen) => {
-        const current = stores.view.getSnapshot()
-        const order = Array.isArray(current.pinnedOrder) ? current.pinnedOrder : []
-        const nextOrder = order.includes(id) ? order : [id, ...order]
+        const token = globalPinToken('session', id)
         stores.view.set({
           ...current,
-          pinnedOrder: nextOrder,
-          pinScopes: { ...(current.pinScopes || {}), [id]: chosen },
+          pinnedOrder: order.filter(item => item !== id),
+          pinScopes: scopes,
+          pinnedMixedOrder: Array.isArray(current.pinnedMixedOrder)
+            ? current.pinnedMixedOrder.filter(item => item !== token)
+            : current.pinnedMixedOrder,
         })
       }
-      const pinSession = async (id, pinned, scope) => {
-        if (!isPinAllowed(id, Boolean(pinned))) {
-          showToast(t(pinned ? 'toast.unpinFailed' : 'toast.pinFailed'))
+      const toggleSessionPin = async (id, scope) => {
+        if (!id || (scope !== 'global' && scope !== 'workspace')) return
+        const current = stores.view.getSnapshot()
+        const nativeIds = readNativePinnedIds()
+        const nativePinned = nativeIds ? nativeIds.includes(id)
+          : Boolean(current.pinnedOrder?.includes(id))
+        const flags = nativePinned
+          ? pinStateForScope(current.pinScopes?.[id], defaultPinScopeFor(config, current))
+          : NO_PIN_STATE
+        const active = flags[scope] === true
+        if (!isPinAllowed(id, nativePinned)) {
+          showToast(t(active ? 'toast.unpinFailed' : 'toast.pinFailed'))
           return
         }
-        try {
-          const uiWorkspace = services.uiWorkspace
-          if (!uiWorkspace) return
-          if (pinned) {
-            await uiWorkspace.unpinSession(id)
-            removePinState(id)
-          }
-          else {
-            await uiWorkspace.pinSession(id)
-            const current = stores.view.getSnapshot()
-            const chosen = resolvePinScope(scope, defaultPinScopeFor(config, current))
-            addPinState(id, chosen)
-            showToast(t(chosen === 'global' ? 'toast.pinnedGlobal' : 'toast.pinnedWorkspace'), 'success', {
-              undo: { kind: 'unpin', sessionId: id },
-            })
-          }
-        } catch {
-          showToast(t(pinned ? 'toast.unpinFailed' : 'toast.pinFailed'))
+        const result = await togglePinScopeBusiness({ services, stores, config, sessionId: id, scope })
+        if (!result.ok) {
+          showToast(t(active ? 'toast.unpinFailed' : 'toast.pinFailed'))
+          return
         }
+        if (!result.changed) return
+        if (result.active) {
+          const undo = result.nativeAction === 'pin'
+            ? { kind: 'unpin', sessionId: id }
+            : { kind: 'remove-pin-scope', sessionId: id, scope }
+          showToast(t(scope === 'global' ? 'toast.pinnedGlobal' : 'toast.pinnedWorkspace'), 'success', { undo })
+        }
+        else showToast(t(scope === 'global' ? 'toast.unpinnedGlobal' : 'toast.unpinnedWorkspace'))
       }
       const undoPin = async () => {
         const notice = stores.toast.getSnapshot()
         const undo = notice?.undo
-        if (!undo || (undo.kind !== 'unpin' && undo.kind !== 'unpin-many')) return
+        if (!undo || (undo.kind !== 'unpin' && undo.kind !== 'unpin-many' && undo.kind !== 'remove-pin-scope')) return
         dismissToast()
         if (undoNoticeExpired(notice)) return
+        if (undo.kind === 'remove-pin-scope') {
+          const current = stores.view.getSnapshot()
+          const nativeIds = readNativePinnedIds()
+          const nativePinned = nativeIds ? nativeIds.includes(undo.sessionId)
+            : Boolean(current.pinnedOrder?.includes(undo.sessionId))
+          const plan = planPinScopeToggle(current, undo.sessionId, undo.scope, config, nativePinned)
+          if (!plan.changed || plan.active) {
+            showToast(t('toast.undoUnavailable'))
+            return
+          }
+          if (plan.nativeAction === 'unpin') {
+            if (!isPinAllowed(undo.sessionId, true) || typeof services.uiWorkspace?.unpinSession !== 'function') {
+              showToast(t('toast.undoFailed'))
+              return
+            }
+            try {
+              ensureRemoteAccepted(await services.uiWorkspace.unpinSession(undo.sessionId))
+            } catch {
+              showToast(t('toast.undoFailed'))
+              return
+            }
+          }
+          stores.view.set(plan.nextView)
+          showToast(t('toast.pinUndone'))
+          return
+        }
         try {
           const uiWorkspace = services.uiWorkspace
           if (!uiWorkspace || typeof uiWorkspace.unpinSession !== 'function') throw new Error('unpin unavailable')
@@ -5415,7 +6893,7 @@ window.__ModuleLoader__.load({
             }
             allowed++
             try {
-              await uiWorkspace.unpinSession(id)
+              ensureRemoteAccepted(await uiWorkspace.unpinSession(id))
               removePinState(id)
             } catch {
               failed++
@@ -5426,17 +6904,6 @@ window.__ModuleLoader__.load({
         } catch {
           showToast(t('toast.undoFailed'))
         }
-      }
-      const setPinScope = (id, scope) => {
-        if (!id || (scope !== 'global' && scope !== 'workspace')) return
-        const current = stores.view.getSnapshot()
-        const previous = resolvePinScope(current.pinScopes?.[id], defaultPinScopeFor(config, current))
-        if (previous === scope) return
-        stores.view.set({
-          ...current,
-          pinScopes: { ...(current.pinScopes || {}), [id]: scope },
-        })
-        showToast(t(scope === 'global' ? 'toast.scopeChangedGlobal' : 'toast.scopeChangedWorkspace'), 'success')
       }
       const setSidebarMode = (nextMode) => {
         const next = nextMode === 'native' ? 'native' : 'enhanced'
@@ -5502,8 +6969,9 @@ window.__ModuleLoader__.load({
       const setViewMode = (viewMode) => {
         const current = stores.view.getSnapshot()
         if (singleWorkspaceIdFor(current)) return
+        if (!VIEW_MODES.includes(viewMode) || (current.viewMode === viewMode && !current.workspaceId)) return
         saveSidebarScroll()
-        stores.view.set({ ...current, viewMode })
+        stores.view.set(activateViewScope(current, { viewMode, workspaceId: null, allViewMode: viewMode }, config))
       }
       const setSortBy = (sortBy) => {
         const current = stores.view.getSnapshot()
@@ -5555,6 +7023,11 @@ window.__ModuleLoader__.load({
         order.splice(targetIndex + (after ? 1 : 0), 0, sourceId)
         stores.view.set({ ...current, manualWorkspaceOrder: order })
       }
+      const movePinnedWorkspace = (sourceId, targetId, after = false) => {
+        const current = stores.view.getSnapshot()
+        const next = movePinnedWorkspaceRecord(current, sourceId, targetId, after, config)
+        if (next !== current) stores.view.set(next)
+      }
       const setWorkspace = (workspaceId) => {
         const current = stores.view.getSnapshot()
         const wasSingle = Boolean(singleWorkspaceIdFor(current))
@@ -5564,7 +7037,7 @@ window.__ModuleLoader__.load({
             : (current.viewMode === 'flat' ? 'flat' : 'grouped')
           if (current.workspaceId !== null || current.viewMode !== restore || current.allViewMode !== restore) {
             saveSidebarScroll()
-            stores.view.set({ ...current, workspaceId: null, viewMode: restore, allViewMode: restore })
+            stores.view.set(activateViewScope(current, { workspaceId: null, viewMode: restore, allViewMode: restore }, config))
           }
           return
         }
@@ -5573,12 +7046,9 @@ window.__ModuleLoader__.load({
           ? (current.allViewMode === 'flat' ? 'flat' : 'grouped')
           : (current.viewMode === 'flat' ? 'flat' : 'grouped')
         saveSidebarScroll()
-        stores.view.set({
-          ...current,
-          workspaceId,
-          viewMode: 'grouped',
-          allViewMode: previousAllMode,
-        })
+        stores.view.set(activateViewScope(current, {
+          workspaceId, viewMode: 'grouped', allViewMode: previousAllMode,
+        }, config))
       }
       const pinnedPersisted = config.rememberCollapsed !== false && config.pinPersistCollapsed !== false
       const pinnedCollapsed = config.collapsePinned === false
@@ -5596,12 +7066,56 @@ window.__ModuleLoader__.load({
         const current = stores.view.getSnapshot()
         const previous = Array.isArray(current.pinnedOrder) ? current.pinnedOrder : []
         const previousScopes = current.pinScopes || {}
-        const next = movePinnedRecord(previous, previousScopes, sourceId, target)
+        const fallbackScope = defaultPinScopeFor(config, current)
+        const next = movePinnedRecord(previous, previousScopes, sourceId, target, {
+          independent: true, fallback: fallbackScope,
+        })
         const orderChanged = next.pinnedOrder.length !== previous.length
           || next.pinnedOrder.some((id, index) => id !== previous[index])
         const scopeChanged = previousScopes[sourceId] !== next.pinScopes[sourceId]
         if (!orderChanged && !scopeChanged) return
-        stores.view.set({ ...current, pinnedOrder: next.pinnedOrder, pinScopes: next.pinScopes })
+        const nextFlags = pinStateForScope(next.pinScopes[sourceId], fallbackScope)
+        if (nextFlags.global) {
+          const targetToken = target?.scope === 'global' && target.targetId
+            ? globalPinToken('session', target.targetId) : null
+          const temp = {
+            ...current,
+            pinnedOrder: next.pinnedOrder,
+            pinScopes: next.pinScopes,
+          }
+          const moved = targetToken
+            ? moveGlobalPinRecord(temp, globalPinToken('session', sourceId), targetToken, target?.after === true, config)
+            : temp
+          const globalIds = moved.pinnedOrder.filter(item => pinStateForScope(moved.pinScopes[item], fallbackScope).global)
+          const mixed = reconcileGlobalPinOrder(
+            moved.pinnedMixedOrder,
+            effectivePinnedWorkspaces(current, config),
+            globalIds,
+          )
+          stores.view.set({
+            ...current,
+            pinnedOrder: moved.pinnedOrder,
+            pinScopes: moved.pinScopes,
+            pinnedWorkspaces: moved.pinnedWorkspaces,
+            pinnedMixedOrder: mixed,
+          })
+          return
+        }
+        const globalIds = next.pinnedOrder.filter(item => pinStateForScope(next.pinScopes[item], fallbackScope).global)
+        const mixed = reconcileGlobalPinOrder(
+          Array.isArray(current.pinnedMixedOrder)
+            ? current.pinnedMixedOrder.filter(token => token !== globalPinToken('session', sourceId))
+            : current.pinnedMixedOrder,
+          effectivePinnedWorkspaces(current, config),
+          globalIds,
+        )
+        stores.view.set({ ...current, pinnedOrder: next.pinnedOrder, pinScopes: next.pinScopes, pinnedMixedOrder: mixed })
+      }
+      const moveGlobalPin = (sourceToken, targetToken, after = false) => {
+        const current = stores.view.getSnapshot()
+        const moved = moveGlobalPinRecord(current, sourceToken, targetToken, after === true, config)
+        if (moved === current) return
+        stores.view.set(moved)
       }
       const toggleGroup = (key) => {
         if (config.collapseIndividualWorkspaces === false) return
@@ -5644,12 +7158,10 @@ window.__ModuleLoader__.load({
         stores.view.set({ ...current, pluginsCollapsed: !current.pluginsCollapsed })
       }
       const toggleWorkspacePin = (workspaceId) => {
+        if (!workspaceId || config.pinSessions === false || config.pinWorkspaces === false) return
         const current = stores.view.getSnapshot()
-        const pinned = current.pinnedWorkspaces || []
-        const next = pinned.includes(workspaceId)
-          ? pinned.filter(id => id !== workspaceId)
-          : [workspaceId, ...pinned]
-        stores.view.set({ ...current, pinnedWorkspaces: next })
+        const next = toggleWorkspacePinRecord(current, workspaceId, config)
+        if (next !== current) stores.view.set(next)
       }
       const toggleSelectionMode = () => {
         const current = stores.selection.getSnapshot()
@@ -5738,23 +7250,20 @@ window.__ModuleLoader__.load({
         if (!ids.length) return
         let failed = 0
         const succeeded = []
+        let chosenScope = null
         for (const id of ids) {
           const nativePinned = readNativePinnedIds()
           const localOrder = stores.view.getSnapshot().pinnedOrder || []
           const alreadyPinned = nativePinned ? nativePinned.includes(id) : localOrder.includes(id)
           if (alreadyPinned || !isPinAllowed(id, false)) continue
-          const uiWorkspace = services.uiWorkspace
-          if (!uiWorkspace || typeof uiWorkspace.pinSession !== 'function') {
-            failed++
-            continue
-          }
-          try {
-            await uiWorkspace.pinSession(id)
-            const current = stores.view.getSnapshot()
-            const chosen = resolvePinScope(undefined, defaultPinScopeFor(config, current))
-            addPinState(id, chosen)
+          const current = stores.view.getSnapshot()
+          const chosen = defaultPinScopeFor(config, current)
+          const result = await togglePinScopeBusiness({ services, stores, config, sessionId: id, scope: chosen })
+          if (result.ok && result.changed) {
+            chosenScope = chosen
             succeeded.push(id)
-          } catch { failed++ }
+          }
+          else failed++
         }
         stores.selection.set({ active: false, ids: [] })
         if (failed > 0) {
@@ -5763,9 +7272,7 @@ window.__ModuleLoader__.load({
             : undefined)
         }
         else if (succeeded.length > 0) {
-          const current = stores.view.getSnapshot()
-          const chosen = resolvePinScope(current.pinScopes?.[succeeded[0]], defaultPinScopeFor(config, current))
-          showToast(t(chosen === 'global' ? 'toast.pinnedSelectedGlobal' : 'toast.pinnedSelectedWorkspace', { n: succeeded.length }), 'success', {
+          showToast(t(chosenScope === 'global' ? 'toast.pinnedSelectedGlobal' : 'toast.pinnedSelectedWorkspace', { n: succeeded.length }), 'success', {
             undo: { kind: 'unpin-many', sessionIds: succeeded },
           })
         }
@@ -5790,6 +7297,23 @@ window.__ModuleLoader__.load({
       const closeArchivedDialog = () => stores.dialog.set({ ...stores.dialog.getSnapshot(), archived: false })
       const openSettings = () => stores.dialog.set({ ...stores.dialog.getSnapshot(), settings: true })
       const closeSettings = () => stores.dialog.set({ ...stores.dialog.getSnapshot(), settings: false })
+      const openWorkspaceIconPicker = (workspaceId) => {
+        if (!workspaceId || config.workspaceIcons === false || !stores.dialog) return
+        stores.dialog.set({ ...stores.dialog.getSnapshot(), iconWorkspaceId: workspaceId })
+      }
+      const closeWorkspaceIconPicker = () => {
+        if (!stores.dialog) return
+        const current = stores.dialog.getSnapshot()
+        if (current.iconWorkspaceId) stores.dialog.set({ ...current, iconWorkspaceId: null })
+      }
+      const setWorkspaceIcon = (workspaceId, glyph) => {
+        if (!workspaceId || config.workspaceIcons === false || !stores.workspaceIcons) return
+        const current = stores.workspaceIcons.getSnapshot()
+        const next = setWorkspaceEmojiRecord(current, workspaceId, glyph)
+        if (JSON.stringify(normalizeWorkspaceIconState(current)) === JSON.stringify(next)) return
+        stores.workspaceIcons.set(next)
+        closeWorkspaceIconPicker()
+      }
       const clearFilters = () => {
         const current = stores.view.getSnapshot()
         stores.view.set({
@@ -5912,18 +7436,23 @@ window.__ModuleLoader__.load({
         const wholeListCollapsed = config.collapseWorkspaces !== false && Boolean(current.workspacesCollapsed)
         const groupCollapseEnabled = config.collapseIndividualWorkspaces !== false
         const singleCollapseEnabled = config.collapseWorkspaces !== false
-        const clearSearch = Boolean(searchQuery && !matchesSearch(targetRow, searchQuery))
         const defaultScope = defaultPinScopeFor(config, current)
-        const targetScope = config.pinSessions === true && targetRow.pinnedSession === true
-          ? resolvePinScope(current.pinScopes?.[targetRow.id], defaultScope)
-          : null
-        const globalPin = targetScope === 'global'
-        const targetIsWorkspacePin = targetRow.pinnedSession === true && targetScope === 'workspace'
-        const clearFilter = !globalPin && config.showFilters !== false && current.filter && current.filter !== 'all'
+        const targetFlags = config.pinSessions === true && targetRow.pinnedSession === true
+          ? pinStateForScope(current.pinScopes?.[targetRow.id], defaultScope)
+          : NO_PIN_STATE
+        const globalPin = targetFlags.global === true
+        const targetIsWorkspacePin = targetFlags.workspace === true && !globalPin
+        // Only global session pins live in the separate top region now.
+        // Workspace pins and pinned worktrees are ordered folder rows below.
+        const pinnedAreaTarget = globalPin
+        const clearSearch = !pinnedAreaTarget && normalizeSearchQuery(searchQuery) !== ''
+          && !searchedRows.some(row => row.id === targetRow.id)
+        const clearFilter = !pinnedAreaTarget && config.showFilters !== false && current.filter && current.filter !== 'all'
           && !rowMatchesStatusFilter(targetRow, current.filter, config)
         let expandPinned = false
         let expandAll = false
         const collapsedKeys = []
+        const revealGroupKeys = []
         let timeGroupKey = null
         let switchWorkspace = false
         let switchWorkspaceTo
@@ -5935,7 +7464,7 @@ window.__ModuleLoader__.load({
         let targetFolderBucket = null
         let targetGroupPinned = false
         let targetGroupChainKeys = []
-        if (!globalPin) {
+        if (!pinnedAreaTarget) {
           const singleId = singleWorkspaceIdFor(current)
           let targetView = current
           let targetSort = activeSortBy
@@ -5956,10 +7485,10 @@ window.__ModuleLoader__.load({
           if (allGroupedTarget) {
             const baseSelected = selectRows(allRows, {
               viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
-            }, config, current.pinnedOrder)
+            }, config, current.pinnedOrder, { unique: true })
             const basePinView = buildPinView(allRows, baseSelected, {
               ...current, viewMode: 'grouped', workspaceId: null, filter: 'all', sortBy: targetSort,
-            }, config)
+            }, config, { unique: true })
             const fullGroups = groupRows(basePinView.listRows, workspaces, {
               sortBy: targetSort,
               pinnedWorkspaces: current.pinnedWorkspaces,
@@ -5969,6 +7498,13 @@ window.__ModuleLoader__.load({
               targetGroupChainKeys = lineage.map(group => group.key)
               const rootGroup = lineage[0]
               targetGroupPinned = rootGroup.pinned === true
+              const leafGroup = lineage[lineage.length - 1]
+              if (!targetIsWorkspacePin && targetRow.pinnedSession !== true) {
+                const ordinary = (leafGroup.rows || []).filter(row => !(row.pinnedSession === true
+                  && pinStateForScope(current.pinScopes?.[row.id], defaultScope).workspace))
+                const targetIndex = ordinary.findIndex(row => row.id === targetRow.id)
+                if (targetIndex >= parsePreviewSessionLimit(config)) revealGroupKeys.push(leafGroup.key)
+              }
               if (folderLevelTime && !targetGroupPinned) {
               targetFolderBucket = timeGroupForGroup(rootGroup, targetSort, now, undefined, config)
                 if (!isTimeDimensionEnabled(targetFolderBucket, config)) {
@@ -5977,14 +7513,14 @@ window.__ModuleLoader__.load({
               }
             }
           }
-          else if (!targetIsWorkspacePin
+          else if (!(targetIsWorkspacePin && targetView.viewMode === 'grouped' && Boolean(targetView.workspaceId))
             && sessionTimeGroupingForView(targetView, config)
             && !rowTimeDimensionEnabled(targetRow, targetSort, now, config)) {
             return blocked('toast.locateBlockedTimeDimension')
           }
         }
 
-        if (globalPin) {
+        if (pinnedAreaTarget) {
           if (pinnedCollapsed) {
             if (!autoExpand) return blocked('toast.locateBlockedCollapsed')
             expandPinned = true
@@ -6032,7 +7568,7 @@ window.__ModuleLoader__.load({
                   if (restore === 'grouped' && targetFolderBucket && !targetGroupPinned) {
                     timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
                   }
-                  else if (!targetIsWorkspacePin && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
+                  else if (restore === 'flat' && sessionTimeGroupingForView({ viewMode: restore, workspaceId: null }, config)) {
                     timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, targetSort), now))
                   }
                 }
@@ -6068,7 +7604,7 @@ window.__ModuleLoader__.load({
               if (current.viewMode === 'grouped' && targetFolderBucket && !targetGroupPinned) {
                 timeGroupKey = timeGroupCollapseKey(targetFolderBucket)
               }
-              else if (!targetIsWorkspacePin && sessionTimeGroupingForView(current, config)) {
+              else if (current.viewMode === 'flat' && sessionTimeGroupingForView(current, config)) {
                 timeGroupKey = timeGroupCollapseKey(timeGroupForTimestamp(rowSortTime(targetRow, activeSortBy), now))
               }
             }
@@ -6079,6 +7615,7 @@ window.__ModuleLoader__.load({
           collapsedKeys.push(timeGroupKey)
           delay = Math.max(delay, collapseDelay)
         }
+        if (revealGroupKeys.length > 0 && !autoExpand) return blocked('toast.locateBlockedCollapsed')
         if (clearSearch) setSearchQuery('')
         if (clearFilter) setFilter('all')
         if (expandPinned) {
@@ -6102,20 +7639,37 @@ window.__ModuleLoader__.load({
           if (changed) stores.view.set({ ...snapshot, collapsed })
         }
         if (switchWorkspace) setWorkspace(switchWorkspaceTo)
+        if (revealGroupKeys.length > 0) {
+          setExpandedGroupRows(current => {
+            let changed = false
+            const next = { ...current }
+            for (const key of revealGroupKeys) {
+              if (!key || next[key]) continue
+              next[key] = true
+              changed = true
+            }
+            return changed ? next : current
+          })
+        }
         locateSeqRef.current += 1
-        setLocateRequest({ id: targetRow.id, seq: locateSeqRef.current, global: globalPin, delay })
+        setLocateRequest({
+          id: targetRow.id, seq: locateSeqRef.current, global: pinnedAreaTarget,
+          globalTarget: globalPin, delay, revealGroupKeys,
+        })
         return true
       }
       const actions = {
         openSession,
-        pinSession,
-        setPinScope,
+        toggleSessionPin,
         startSession,
         openWorkspaceMenu,
         locateCurrentSession,
         clearFilters,
         openSettings,
         closeSettings,
+        openWorkspaceIconPicker,
+        closeWorkspaceIconPicker,
+        setWorkspaceIcon,
         archiveSession,
         unarchiveSession,
         notifyArchivedNotOpenable,
@@ -6126,9 +7680,11 @@ window.__ModuleLoader__.load({
         setSortBy,
         moveManualSession,
         moveManualWorkspace,
+        movePinnedWorkspace,
         setWorkspace,
         togglePinnedArea,
         movePinned,
+        moveGlobalPin,
         toggleGroup,
         toggleWorkspaces,
         toggleSingleWorkspaceCollapse,
@@ -6154,8 +7710,11 @@ window.__ModuleLoader__.load({
       const dockCollapsed = config.collapseDock === false
         ? false
         : dockPersisted ? dock.collapsed : localDockCollapsed
+      const dockDisplayMode = DOCK_DISPLAY_MODES.includes(config.dockDisplayMode) ? config.dockDisplayMode : 'auto'
+      const dockVisible = config.dockEnabled !== false && dockDisplayMode !== 'hidden'
       const mountNode = useNativeSidebarMount(enhancedActive, sidebarRendered)
-      const dockMountNode = useNativeDockMount(enhancedActive && config.dockEnabled !== false)
+      const dockMountNode = useNativeDockMount(enhancedActive && dockVisible
+        && (dockDisplayMode === 'always' || dockRows.length > 0))
       const onToggleSearch = () => {
         if (config.sessionSearch === false) return
         if (searchOpen) {
@@ -6192,6 +7751,9 @@ window.__ModuleLoader__.load({
           config, view, folders, selection, derived, groups, currentSessionId, t, actions,
           useContextMenu, now, compact: config.compact, animations: config.animations, workspaces,
           globalPinnedRows, pinnedCollapsed, visibleRows: listRows,
+          globalPinnedEntries, ordinaryGroups, workspaceIcons,
+          expandedGroupRows, setExpandedGroupRows, locateRequest,
+          previewMode: activePreviewMode, getReplyPreview: previewTextFor, onRequestPreview: requestRowPreview,
           scopeCounts: workspaceScopeCounts,
           search, hasAnyRows: archivedFilter === 'only' ? allRows.some(row => row.archived === true) : activeRows.length > 0,
           pinAllowed: isPinAllowed,
@@ -6202,7 +7764,7 @@ window.__ModuleLoader__.load({
           onScroll: handleSidebarScroll,
         })),
         dockMountNode ? createPortal(h(Dock, {
-  config, rows: dockRows, collapsed: dockCollapsed, onToggle: toggleDock, onOpen: openSession, t, now, wide, useContextMenu, compact: config.compact,
+  config, rows: dockRows, collapsed: dockCollapsed, onToggle: toggleDock, onOpen: openSession, t, now, wide, useContextMenu, compact: config.compact, workspaceIcons,
         }), dockMountNode) : null,
         h(NativeRegionHeaders, {
           active: enhancedActive,
@@ -6228,6 +7790,9 @@ window.__ModuleLoader__.load({
       return h(Fragment, null,
         enhancedContent,
         nativeEntry,
+        !wide && mode === 'enhanced' && !crashed
+          ? h(NarrowActivityBadge, { config, rows: dockRows, t })
+          : null,
         h(ConfirmDialog, {
           request: confirm.request,
           t,
@@ -6235,6 +7800,16 @@ window.__ModuleLoader__.load({
           onCancel: () => stopController.cancel(),
         }),
         h(FolderDialog, { open: dialog.folder, t, onClose: closeFolderDialog, onCreate: createFolder }),
+        h(WorkspaceIconDialog, {
+          open: Boolean(dialog.iconWorkspaceId),
+          workspace: dialog.iconWorkspaceId
+            ? (workspaces?.items || []).find(workspace => workspace.workspaceId === dialog.iconWorkspaceId) || null
+            : null,
+          iconState: workspaceIcons,
+          t,
+          onSelect: glyph => setWorkspaceIcon(dialog.iconWorkspaceId, glyph),
+          onClose: closeWorkspaceIconPicker,
+        }),
         h(ArchivedDialog, { open: dialog.archived, t, rows: archivedRows, onRestore: unarchiveSession, onClose: closeArchivedDialog }),
         h(SidebarSettingsDialog, { open: Boolean(dialog.settings), form, locale, stores, t, onClose: closeSettings }),
         toast.message && !toast.undo ? h(Toast, {
@@ -6308,20 +7883,30 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-dock > .dsh-sc-collapse { flex: 0 1 auto; min-height: 0; }
 .dsh-sc-dock > .dsh-sc-collapse > .dsh-sc-collapse-inner { display: flex; flex-direction: column; min-height: 0; }
 .dsh-sc-dock > .dsh-sc-collapse .dsh-sc-dock-list { flex: 1 1 auto; min-height: 0; }
-.dsh-sc-native-region-head {
-  flex: none; display: flex; align-items: center; min-width: 0; box-sizing: border-box;
-  color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 500;
+.dsh-sc-region-header {
+  --dsh-sc-region-pad-x: 12px; --dsh-sc-region-height: 32px; --dsh-sc-region-title-size: 14px;
+  display: flex; align-items: center; gap: 6px; box-sizing: border-box;
+  width: 100%; min-width: 0; min-height: var(--dsh-sc-region-height); margin: 0; padding: 0 var(--dsh-sc-region-pad-x);
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  color: var(--dsh-sc-secondary, var(--dsw-alias-label-secondary));
+  font: inherit; font-size: var(--dsh-sc-region-title-size); line-height: 20px; font-weight: 500; text-align: left;
 }
-.dsh-sc-native-region-head--functions { width: 100%; padding: 0 8px; }
-.dsh-sc-native-region-head--plugins { width: 100%; padding: 0 8px; }
-.dsh-sc-native-region-toggle {
-  display: flex; flex: 1 1 auto; align-items: center; gap: 5px; min-width: 0; min-height: 26px;
-  padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit;
-  text-align: left; cursor: pointer;
-}
-.dsh-sc-native-region-toggle:hover { color: var(--dsw-alias-label-primary); }
-.dsh-sc-native-region-icon-spacer { flex: none; width: 12px; height: 12px; }
-.dsh-sc-native-region-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.dsh-sc-region-header { cursor: pointer; }
+button.dsh-sc-region-header:hover { color: var(--dsw-alias-label-primary); }
+.dsh-sc-region-header.is-static { cursor: default; }
+.dsh-sc-region-header:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+.dsh-sc-region-arrow { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 24px; padding: 0; border: 0; background: transparent; color: var(--dsh-sc-secondary, var(--dsw-alias-label-secondary)); }
+button.dsh-sc-region-arrow { cursor: pointer; }
+button.dsh-sc-region-arrow:hover { color: var(--dsw-alias-label-primary); }
+.dsh-sc-region-arrow .dsh-sc-chevron { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; opacity: .72; color: currentColor; }
+.dsh-sc-region-arrow.is-placeholder { pointer-events: none; }
+.dsh-sc-region-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--dsh-sc-secondary, var(--dsw-alias-label-secondary)); }
+.dsh-sc-region-glyph { display: block; flex: none; }
+.dsh-sc-region-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--dsh-sc-region-title-size); line-height: 20px; font-weight: 500; color: inherit; }
+.dsh-sc-region-right { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
+.dsh-sc-native-region-head { flex: none; display: flex; align-items: center; min-width: 0; width: 100%; box-sizing: border-box; color: var(--dsw-alias-label-secondary); }
+.dsh-sc-native-region-head--functions, .dsh-sc-native-region-head--plugins { width: 100%; padding: 0; }
+.dsh-sc-native-region-toggle { padding: 0 12px; }
 .dsh-sc-portal-root, .dsh-sc-dock-root { background: transparent; }
 .dsh-sc-dock-root { display: flex; flex: none; flex-direction: column; width: 100%; min-width: 0; box-sizing: border-box; }
 .dsh-sc-dock-root > .dsh-sc-dock { flex: none; }
@@ -6342,38 +7927,17 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-sidebar::-webkit-scrollbar-thumb {
   border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 42%, transparent);
 }
-.dsh-sc-topbar { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 34px; padding: 0 1px; }
-.dsh-sc-workspace-menu { position: relative; display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
-.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle {
-  position: absolute; left: 1px; top: 50%; transform: translateY(-50%); z-index: 2;
-  width: 28px; height: 28px; padding: 0; background: transparent; color: var(--dsh-sc-secondary);
-}
-.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:hover { background: transparent; color: var(--dsh-sc-secondary); }
-.dsh-sc-workspace-menu:has(> .dsh-sc-workspace-collapse-toggle:hover) .dsh-sc-workspace-btn,
-.dsh-sc-workspace-menu:has(> .dsh-sc-workspace-collapse-toggle:focus-visible) .dsh-sc-workspace-btn { background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-sc-workspace-folder-static {
-  position: absolute; left: 1px; top: 50%; transform: translateY(-50%); z-index: 1;
-  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
-  color: var(--dsh-sc-secondary); pointer-events: none;
-}
-.dsh-sc-folder-fold { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; color: var(--dsh-sc-secondary); }
-.dsh-sc-folder-glyph { display: inline-flex; align-items: center; justify-content: center; }
-.dsh-sc-folder-glyph > svg { display: block; flex: none; }
-.dsh-sc-folder-fold .dsh-sc-chevron { display: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--dsh-sc-secondary); }
-@media (hover: hover) {
-  .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:hover .dsh-sc-folder-glyph { display: none; }
-  .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:hover .dsh-sc-chevron { display: inline-flex; }
-}
-.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:focus-visible .dsh-sc-folder-glyph { display: none; }
-.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle:focus-visible .dsh-sc-chevron { display: inline-flex; }
+.dsh-sc-topbar { gap: 2px; min-height: 32px; padding: 0 12px; }
+.dsh-sc-workspace-menu { position: relative; display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
+.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle { flex: none; }
 .dsh-sc-workspace-btn {
-  display: flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
-  height: 28px; padding: 0 6px 0 32px; border: 0; border-radius: 6px; gap: 4px;
+  display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
+  height: 28px; padding: 0 5px 0 0; border: 0; border-radius: 6px;
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .dsh-sc-workspace-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-sc-workspace-btn.is-global .dsh-sc-workspace-name { color: var(--dsh-sc-secondary); }
-.dsh-sc-workspace-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 500; }
+.dsh-sc-workspace-name { font-size: 14px; font-weight: 500; line-height: 20px; }
 .dsh-sc-topbar-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
 .dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 28px; height: 28px; }
 .dsh-sc-scope-hints { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-left: 2px; color: var(--dsh-sc-secondary); font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -6381,7 +7945,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-scope-hint .dsh-sc-dot { width: 6px; height: 6px; }
 .dsh-sc-scope-hint-count { font-weight: 500; }
 .dsh-sc-scope-hint--running .dsh-sc-scope-hint-count { color: var(--dsw-alias-state-success-primary); }
-.dsh-sc-scope-hint--pending .dsh-sc-scope-hint-count { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-scope-hint--pending .dsh-sc-scope-hint-count { color: var(--dsw-alias-state-warn-primary); }
 .dsh-sc-scope-hint--unread .dsh-sc-scope-hint-count { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-topbar-hover-action { opacity: 0; pointer-events: none; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
 .dsh-sc-topbar:hover .dsh-sc-topbar-hover-action, .dsh-sc-topbar:focus-within .dsh-sc-topbar-hover-action { opacity: 1; pointer-events: auto; }
@@ -6445,6 +8009,9 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-tab:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .dsh-sc-tab-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
 .dsh-sc-filter-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
+.dsh-sc-filter-tab--running .dsh-sc-filter-icon { color: var(--dsw-alias-state-success-primary); }
+.dsh-sc-filter-tab--pending .dsh-sc-filter-icon { color: var(--dsw-alias-state-warn-primary); }
+.dsh-sc-filter-tab--unread .dsh-sc-filter-icon { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-filter-tabs { display: flex; width: 100%; align-items: stretch; gap: 2px; padding: 0; }
 .dsh-sc-filter-tabs .dsh-sc-tab {
@@ -6463,10 +8030,10 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-filter-tabs .dsh-sc-tab.is-emphasized .dsh-sc-tab-label { font-weight: 500; }
 .dsh-sc-tab-count.is-emphasized { font-weight: 500; }
 .dsh-sc-filter-tab--running .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-success-primary); }
-.dsh-sc-filter-tab--pending .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-filter-tab--pending .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-warn-primary); }
 .dsh-sc-filter-tab--unread .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-filter-tab--running.is-active .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-success-primary); }
-.dsh-sc-filter-tab--pending.is-active .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-filter-tab--pending.is-active .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-warn-primary); }
 .dsh-sc-filter-tab--unread.is-active .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-tab-count.is-zero { color: var(--dsh-sc-secondary); opacity: 0.58; font-weight: 400; }
 .dsh-sc-num { font-variant-numeric: tabular-nums; }
@@ -6474,13 +8041,11 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-tab-label-short { display: none; }
 .dsh-sc-filters { padding: 0 0 2px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
 @container (max-width: 300px) {
-  .dsh-sc-topbar { gap: 2px; padding: 0; }
+  .dsh-sc-topbar { gap: 2px; padding: 0 12px; }
   .dsh-sc-topbar-actions { gap: 2px; }
   .dsh-sc-topbar-view-toggle { margin-right: 1px; }
   .dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 26px; height: 26px; }
-  .dsh-sc-workspace-btn { height: 28px; padding: 0 5px 0 30px; }
-  .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle,
-  .dsh-sc-workspace-folder-static { width: 26px; height: 28px; left: 1px; }
+  .dsh-sc-workspace-btn { height: 28px; padding: 0 4px 0 0; }
   .dsh-sc-topbar-actions .dsh-sc-locate-btn,
   .dsh-sc-topbar-actions .dsh-sc-search-toggle { display: none; }
 }
@@ -6513,19 +8078,18 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 }
 .dsh-sc-section { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 4px; }
-.dsh-sc-section-head, .dsh-sc-group-head {
-  display: flex; align-items: center; gap: 5px; min-height: 32px; padding: 0;
+.dsh-sc-group-head {
+  display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0;
   color: var(--dsh-sc-secondary); font-size: 14px; font-weight: 500;
 }
-.dsh-sc-section-head, .dsh-sc-group-toggle {
+.dsh-sc-group-toggle {
   border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
-.dsh-sc-section-head.is-static, .dsh-sc-group-toggle.is-static { cursor: default; }
-.dsh-sc-section-head { flex: 1 1 auto; text-align: left; padding: 0 12px; }
-.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 2px; min-width: 0; height: 32px; padding: 0 8px 0 9px; text-align: left; border-radius: 6px; }
-.dsh-sc-section-title, .dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-group-toggle.is-static { cursor: default; }
+.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 12px; text-align: left; border-radius: 6px; }
+.dsh-sc-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-group-toggle .dsh-sc-group-title { margin-right: 4px; }
-.dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 15px; font-weight: 500; gap: 0; }
+.dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; font-weight: 500; gap: 0; }
 .dsh-sc-group-head .dsh-sc-group-title { color: var(--dsw-alias-label-primary); }
 .dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; gap: 3px; width: 31px; height: 20px; color: var(--dsh-sc-secondary); }
 .dsh-sc-group-leading .dsh-sc-chevron { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 12px; height: 12px; opacity: .72; color: var(--dsh-sc-secondary); }
@@ -6541,7 +8105,7 @@ div[data-dsh-sc-native-region="plugins"][data-dsh-sc-native-collapsed="plugins"]
 .dsh-sc-status-hint { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 .dsh-sc-status-name { color: var(--dsh-sc-secondary); }
 .dsh-sc-status-count { color: var(--dsw-alias-label-primary); font-weight: 500; }
-.dsh-sc-status-count--pending { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-status-count--pending { color: var(--dsw-alias-state-warn-primary); }
 .dsh-sc-status-count--unread { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-status-count--running { color: var(--dsw-alias-state-success-primary); }
 .dsh-sc-status-hint .dsh-sc-dot { width: 6px; height: 6px; }
@@ -6605,13 +8169,13 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-pinned-item.is-dragging { opacity: 0.5; }
 .dsh-sc-pinned-item.is-drop-target .dsh-sc-row { background: var(--dsw-alias-interactive-bg-active); }
 .dsh-sc-pin-menu-row {
-  order: -1; display: flex; align-items: center; gap: 6px;
-  min-height: var(--dsh-menu-row-height, 32px); padding: 4px 6px 4px 4px; box-sizing: border-box;
+  order: -1; display: flex; align-items: center; gap: 3px;
+  min-height: var(--dsh-menu-row-height, 32px); padding: 4px 4px; box-sizing: border-box;
 }
 .dsh-sc-pin-menu-action {
   display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 24px;
-  padding: 4px 4px; border: 0; border-radius: var(--dsw-radius-md, 6px);
-  background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px;
+  padding: 4px 5px; border: 0; border-radius: var(--dsw-radius-md, 6px);
+  background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 20px;
   text-align: left; cursor: pointer;
 }
 .dsh-sc-pin-menu-action:hover, .dsh-sc-pin-menu-action:focus-visible { background: var(--dsw-alias-interactive-bg-hover); outline: none; }
@@ -6619,6 +8183,7 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
   display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px;
   color: var(--dsw-alias-menu-icon, var(--dsw-alias-label-secondary));
 }
+.dsh-sc-pin-menu-action.is-active { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-pin-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-pin-scope {
   display: inline-flex; flex: none; align-items: center; gap: 2px; padding: 2px;
@@ -6657,15 +8222,21 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-sc-row.is-current, .dsh-sc-row.is-selected { background: var(--dsw-alias-interactive-bg-active); box-shadow: none; }
 .dsh-sc-row.is-located {
-  background: var(--dsw-alias-interactive-bg-active);
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 15%, var(--dsw-alias-interactive-bg-active));
+  box-shadow: inset 0 0 0 2px var(--dsw-alias-state-business-primary);
   transition: background-color 180ms ease, box-shadow 180ms ease;
 }
+@keyframes dsh-sc-locate-pulse {
+  0%, 100% { box-shadow: inset 0 0 0 2px var(--dsw-alias-state-business-primary), 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent); }
+  50% { box-shadow: inset 0 0 0 2px var(--dsw-alias-state-business-primary), 0 0 0 4px color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent); }
+}
+.dsh-sc-sidebar .dsh-sc-row.is-located { animation: dsh-sc-locate-pulse 720ms ease-out 2; }
 .dsh-sc-row-open {
   display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; width: 100%;
   padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .dsh-sc-row-main { display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; gap: 0; min-width: 0; }
+.dsh-sc-row-title-wrap { display: flex; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; }
 .dsh-sc-row-title {
   display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--dsw-alias-label-primary); font-size: 15px; line-height: 21px; font-weight: 400;
@@ -6698,6 +8269,7 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-group-head { position: relative; }
 .dsh-sc-group-head.is-drop-before::before, .dsh-sc-group-head.is-drop-after::after { left: 12px; }
 .dsh-sc-row-ws { max-width: 76px; }
+.dsh-sc-pinned-section .dsh-sc-row-ws { color: var(--dsh-sc-tertiary); opacity: .92; }
 .dsh-sc-row-folder { max-width: 72px; }
 .dsh-sc-row-snippet { flex: 0 1 auto; min-width: 0; max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-sc-row-branch { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; color: var(--dsh-sc-secondary); }
@@ -6713,22 +8285,21 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 }
 .dsh-sc-row-state-short { display: none; }
 .dsh-sc-row-state--running { color: var(--dsw-alias-state-success-primary); }
-.dsh-sc-row-state--pending { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-row-state--pending { color: var(--dsw-alias-state-warn-primary); }
 .dsh-sc-row-state--unread { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-row-actions {
   position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
   display: inline-flex; align-items: center; gap: 0; padding: 0; border-radius: 6px;
   background: transparent; box-shadow: none;
-  opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+  opacity: 1; pointer-events: none;
 }
-.dsh-sc-row:hover .dsh-sc-row-actions, .dsh-sc-row:focus-within .dsh-sc-row-actions { opacity: 1; pointer-events: auto; }
 @media (hover: hover) and (pointer: fine) {
   .dsh-sc-row:hover .dsh-sc-row-aux, .dsh-sc-row:focus-within .dsh-sc-row-aux { opacity: 0; }
 }
 .dsh-sc-row-action { opacity: 0; pointer-events: none; width: 24px; height: 24px; border-radius: 6px; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
 .dsh-sc-row-action:hover { background: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 86%, transparent); color: var(--dsw-alias-label-primary); }
 .dsh-sc-row:hover .dsh-sc-row-action, .dsh-sc-row:focus-within .dsh-sc-row-action { opacity: 1; pointer-events: auto; }
-.dsh-sc-row-pin.is-active { color: var(--dsw-alias-state-business-primary); }
+.dsh-sc-row-pin.is-active { opacity: 1; pointer-events: auto; color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-row-more[aria-expanded="true"] { opacity: 1; pointer-events: auto; color: var(--dsw-alias-label-primary); }
 @media (hover: none) and (pointer: coarse) {
   .dsh-sc-row-actions {
@@ -6737,12 +8308,13 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
     opacity: 1; pointer-events: auto;
   }
   .dsh-sc-row-action { opacity: 1; pointer-events: auto; }
+  .dsh-sc-row.has-active-pins { padding-right: 8px; }
   .dsh-sc-group-action { opacity: 1; pointer-events: auto; }
   .dsh-sc-topbar-hover-action { opacity: 1; pointer-events: auto; }
 }
 .dsh-sc-dot { display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; background: transparent; }
 .dsh-sc-dot--running { background: var(--dsw-alias-state-success-primary); }
-.dsh-sc-dot--pending { border: 1.5px solid var(--dsw-alias-state-error-primary); background: transparent; }
+.dsh-sc-dot--pending { border: 1.5px solid var(--dsw-alias-state-warn-primary); background: transparent; }
 .dsh-sc-dot--unread { border-radius: 2px; background: var(--dsw-alias-state-business-primary); }
 .dsh-sc-dot--idle { background: transparent; }
 .dsh-sc-check { flex: none; align-self: center; width: 13px; height: 13px; margin: 0 4px 0 0; accent-color: var(--dsw-alias-state-business-primary); }
@@ -6781,25 +8353,28 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-link { padding: 0; border: 0; background: transparent; color: var(--dsw-alias-state-business-primary); font: inherit; font-size: 12px; cursor: pointer; }
 .dsh-sc-dock {
   display: flex; flex: 0 0 100%; flex-direction: column; gap: 4px; box-sizing: border-box; container-type: inline-size;
-  width: 100%; max-height: min(28vh, 200px); padding: 8px 0 0;
+  width: 100%; max-height: min(28vh, 200px); padding: 8px 8px 0;
   border: 0; border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); border-radius: 0;
   background: transparent; box-shadow: none;
   color: var(--dsw-alias-label-primary);
   font-size: 13px; line-height: 1.4;
   --dsh-sc-secondary: color-mix(in srgb, var(--dsw-alias-label-secondary) 90%, var(--dsw-alias-label-primary));
 }
-.dsh-sc-dock-head { display: flex; align-items: center; gap: 5px; min-height: 32px; }
-.dsh-sc-dock-toggle { flex: 1 1 auto; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dsh-sc-dock-head { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.dsh-sc-dock-toggle { flex: 1 1 auto; width: 100%; min-width: 0; padding: 0 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dsh-sc-dock-toggle:hover .dsh-sc-dock-title { color: var(--dsw-alias-label-primary); }
 .dsh-sc-dock-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-state-success-primary); }
+.dsh-sc-dock-dot--pending { background: var(--dsw-alias-state-warn-primary); }
+.dsh-sc-dock-dot--unread { border-radius: 2px; background: var(--dsw-alias-state-business-primary); }
+.dsh-sc-dock-dot--idle { background: var(--dsw-alias-state-idle-primary); }
 .dsh-sc-dock-dot.is-idle { background: var(--dsw-alias-state-idle-primary); }
-.dsh-sc-dock-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.dsh-sc-dock-title { font-size: 14px; line-height: 20px; font-weight: 500; }
 .dsh-sc-dock-counts { display: flex; flex: none; align-items: center; gap: 7px; }
 .dsh-sc-dock-count { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 21px; padding: 0; border-radius: 0; font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; white-space: nowrap; background: transparent; }
 .dsh-sc-dock-count-name { font-weight: 500; }
 .dsh-sc-dock-count-num { font-weight: 600; }
 .dsh-sc-dock-count--running { color: var(--dsw-alias-state-success-primary); }
-.dsh-sc-dock-count--pending { color: var(--dsw-alias-state-error-primary); }
+.dsh-sc-dock-count--pending { color: var(--dsw-alias-state-warn-primary); }
 .dsh-sc-dock-count--unread { color: var(--dsw-alias-state-business-primary); }
 .dsh-sc-dock-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .dsh-sc-dock-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 5px 2px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -6808,6 +8383,65 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-dock-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-sc-dock-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 19px; }
 .dsh-sc-dock-row-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 12px; line-height: 16px; }
+.dsh-sc-workspace-emoji { display: inline-flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.dsh-sc-group-folder.has-emoji { color: var(--dsh-sc-secondary); }
+.dsh-sc-group-toggle.is-expanded .dsh-sc-group-folder.has-emoji { color: var(--dsh-sc-secondary); }
+.dsh-sc-workspace-menu-emoji { display: inline-flex; flex: none; margin-right: 5px; font-size: 14px; line-height: 1; }
+.dsh-sc-global-pin-session.is-drop-target .dsh-sc-row { background: var(--dsw-alias-interactive-bg-active); }
+.dsh-sc-group-head.is-dragging { opacity: 0.45; }
+.dsh-sc-global-pin-session[draggable="true"] .dsh-sc-row { cursor: grab; }
+.dsh-sc-global-pin-list { min-width: 0; }
+.dsh-sc-row-preview--inline { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 12px; line-height: 16px; font-weight: 400; }
+.dsh-sc-row:has(.dsh-sc-row-preview--inline) { padding-top: 3px; padding-bottom: 3px; }
+.dsh-sc-row:has(.dsh-sc-row-preview--inline) .dsh-sc-row-open { align-items: center; }
+.dsh-sc-preview-popover {
+  position: absolute; left: 34px; right: 10px; top: calc(100% - 2px); z-index: 12;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+  padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 82%, transparent); border-radius: 8px;
+  background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary);
+  font-size: 12px; line-height: 17px; font-weight: 400; white-space: normal; overflow-wrap: anywhere;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--dsw-alias-bg-base) 28%, transparent); pointer-events: none;
+}
+.dsh-sc-dock--empty { max-height: none; gap: 0; padding-top: 6px; }
+.dsh-sc-dock-empty-head { min-height: 32px; }
+.dsh-sc-dock-empty-copy { padding: 0 2px 2px 12px; color: var(--dsh-sc-tertiary); font-size: 11px; line-height: 17px; }
+.dsh-sc-activity-badge {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box;
+  height: 22px; min-width: 24px; padding: 0 5px; border-radius: 7px;
+  color: var(--dsh-sc-secondary); font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.dsh-sc-activity-badge--running { color: var(--dsw-alias-state-success-primary); }
+.dsh-sc-activity-badge--pending { color: var(--dsw-alias-state-warn-primary); }
+.dsh-sc-activity-badge--unread { color: var(--dsw-alias-state-business-primary); }
+.dsh-sc-activity-badge .dsh-sc-dot { width: 6px; height: 6px; }
+.dsh-sc-activity-badge--pending .dsh-sc-dot { border-color: currentColor; }
+.dsh-sc-activity-badge--unread .dsh-sc-dot { background: currentColor; }
+.dsh-sc-activity-badge-count { font-weight: 600; }
+.dsh-sc-settings-fold { border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
+.dsh-sc-settings-fold:first-child { border-top: 0; }
+.dsh-sc-settings-fold-summary { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; box-sizing: border-box; cursor: pointer; list-style: none; color: var(--dsh-sc-secondary); font-size: 12px; font-weight: 500; }
+.dsh-sc-settings-fold-summary::-webkit-details-marker { display: none; }
+.dsh-sc-settings-fold-summary::before { content: '▸'; flex: none; font-size: 10px; opacity: .72; transition: transform 140ms ease; }
+.dsh-sc-settings-fold[open] > .dsh-sc-settings-fold-summary::before { transform: rotate(90deg); }
+.dsh-sc-settings-fold-summary:hover { color: var(--dsw-alias-label-primary); }
+.dsh-sc-settings-fold-summary:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+.dsh-sc-settings-fold-title { flex: none; }
+.dsh-sc-settings-fold-hint { margin-left: auto; color: var(--dsh-sc-tertiary); font-size: 11px; font-weight: 400; }
+.dsh-sc-settings-fold[open] .dsh-sc-settings-fold-hint { opacity: 0; }
+.dsh-sc-settings-fold-body > .dsh-sc-setting-row:first-child { border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
+.dsh-sc-icon-picker { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dsh-sc-icon-picker-context { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-sc-icon-picker-current { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; font-size: 16px; line-height: 1; }
+.dsh-sc-icon-picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-icon-picker-section { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.dsh-sc-icon-picker-label { color: var(--dsh-sc-secondary); font-size: 11px; font-weight: 500; }
+.dsh-sc-emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; min-width: 0; max-height: 220px; overflow-y: auto; }
+.dsh-sc-emoji-choice { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; font-size: 19px; line-height: 1; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; cursor: pointer; }
+.dsh-sc-emoji-choice:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-sc-emoji-choice.is-active { background: var(--dsw-alias-interactive-bg-active); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 42%, transparent); }
+.dsh-sc-emoji-choice:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+.dsh-sc-icon-picker-empty { padding: 12px 4px; color: var(--dsh-sc-secondary); font-size: 12px; text-align: center; }
 .dsh-sc-settings { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; width: 100%; max-width: 720px; padding: 20px 24px; color: var(--dsw-alias-label-primary); }
 .dsh-sc-settings-head h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
 .dsh-sc-settings-head p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }
@@ -6926,11 +8560,8 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-row.is-compact-row .dsh-sc-row-title { flex: 1 1 auto; min-width: 0; line-height: 21px; }
 .dsh-sc-sidebar.dsh-sc-compact { gap: 2px; padding: 4px 8px 8px; }
 .dsh-sc-compact .dsh-sc-topbar { gap: 2px; min-height: 32px; }
-.dsh-sc-compact .dsh-sc-native-region-head { font-size: 13px; }
-.dsh-sc-compact .dsh-sc-native-region-toggle { min-height: 24px; }
-.dsh-sc-compact .dsh-sc-workspace-btn { height: 26px; padding: 0 5px 0 29px; }
-.dsh-sc-compact .dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle,
-.dsh-sc-compact .dsh-sc-workspace-folder-static { width: 26px; height: 26px; }
+.dsh-sc-compact .dsh-sc-native-region-toggle { min-height: 32px; }
+.dsh-sc-compact .dsh-sc-workspace-btn { height: 28px; padding: 0 4px 0 0; }
 .dsh-sc-compact .dsh-sc-workspace-name { font-size: 14px; }
 .dsh-sc-compact .dsh-sc-scope-hints { gap: 6px; font-size: 11px; }
 .dsh-sc-compact .dsh-sc-topbar-actions { gap: 2px; }
@@ -6938,8 +8569,8 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-compact .dsh-sc-filter-tabs .dsh-sc-tab { height: 28px; }
 .dsh-sc-compact .dsh-sc-filters { padding-bottom: 2px; margin-bottom: 1px; }
 .dsh-sc-compact .dsh-sc-group-section + .dsh-sc-group-section { margin-top: 4px; }
-.dsh-sc-compact .dsh-sc-section-head { min-height: 30px; }
-.dsh-sc-compact .dsh-sc-group-head { min-height: 30px; font-size: 14px; }
+.dsh-sc-compact .dsh-sc-section-head { min-height: 32px; }
+.dsh-sc-compact .dsh-sc-group-head { min-height: 32px; font-size: 14px; }
 .dsh-sc-compact .dsh-sc-time-head { font-size: 13px; line-height: 19px; }
 .dsh-sc-compact .dsh-sc-group-toggle { height: 30px; }
 .dsh-sc-compact .dsh-sc-group-actions { height: 30px; }
@@ -6969,6 +8600,11 @@ html[data-dsh-sc-animations="off"] .dsh-sc-collapse,
 html[data-dsh-sc-animations="off"] .dsh-sc-chevron,
 html[data-dsh-sc-animations="off"] [data-dsh-sc-native-region],
 html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: none !important; }
+.dsh-sc-sidebar .dsh-sc-row.has-1-active-pin { padding-right: 32px; }
+.dsh-sc-sidebar .dsh-sc-row.has-2-active-pins { padding-right: 56px; }
+@media (hover: none) and (pointer: coarse) {
+  .dsh-sc-sidebar .dsh-sc-row.has-active-pins { padding-right: 8px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .dsh-sc-sidebar *, .dsh-sc-dock *, [data-dsh-sc-native-region], .dsh-sc-native-region-toggle, .dsh-sc-chevron, .dsh-sc-collapse, .dsh-sc-undo-toast * { animation: none !important; transition: none !important; }
 }
@@ -6996,15 +8632,17 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         return rest
       }
       const dockSerialize = state => (collapsePrefs.remember && collapsePrefs.dockPersist ? state : {})
+      const initialViewMode = VIEW_MODES.includes(initialConfig.defaultViewMode) ? initialConfig.defaultViewMode : 'grouped'
+      const initialFilter = FILTER_MODES.includes(initialConfig.defaultFilter) ? initialConfig.defaultFilter : 'all'
       const stores = {
         view: createStore(STORAGE.view, {
-          viewMode: 'grouped',
+          viewMode: initialViewMode,
           sortBy: 'updated',
           archivedFilter: 'hide',
-          filter: 'all',
+          filter: initialFilter,
           workspaceId: null,
           sidebarMode: 'enhanced',
-          allViewMode: 'grouped',
+          allViewMode: initialViewMode,
           workspaceSortBy: {},
           manualSessionOrder: [],
           manualWorkspaceOrder: [],
@@ -7012,6 +8650,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           pinnedOrder: [],
           pinScopes: {},
           pinnedWorkspaces: [],
+          pinnedMixedOrder: [],
           pinnedAreaCollapsed: false,
           workspacesCollapsed: false,
           functionsCollapsed: false,
@@ -7023,11 +8662,13 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         firstSeen: createStore(STORAGE.firstSeen, { seen: {} }),
         visited: createStore(STORAGE.visited, { seen: {} }),
         unread: createStore(STORAGE.unread, { ids: [] }),
+        workspaceIcons: createStore(STORAGE.workspaceIcons, { byWorkspace: {}, recent: [] }),
         confirm: createStore(null, { request: null }),
-        dialog: createStore(null, { folder: false, archived: false, settings: false }),
+        dialog: createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null }),
         toast: createStore(null, { message: null, tone: 'info', seq: 0 }),
         runtime: createStore(null, { fallbackNative: false }),
       }
+      stores.view.set(migratePinnedWorkspaceState(hydrateViewContexts(stores.view.getSnapshot(), initialConfig, true)))
       stores.collapsePrefs = collapsePrefs
       stores.syncCollapsePrefs = (config) => {
         const remember = config.rememberCollapsed !== false
@@ -7178,6 +8819,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
             title: title || sessionId,
             childIds: state.childIds,
             mainRunning: state.mainRunning,
+            childrenOnly: false,
             key,
           }
           const previous = stores.confirm.getSnapshot().request
@@ -7192,11 +8834,52 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
             void this.execute(request)
           }
         },
+        requestChildren(sessionId, title) {
+          const state = this.state(sessionId)
+          const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+          if (!config.enabled || !stopChildrenAvailable(state, config)) {
+            stores.toast.set({ message: boundT()('stop.noChildren'), tone: 'info', seq: Date.now() + Math.random() })
+            return
+          }
+          const key = sessionId
+          if (!stopGuard.reserve(key)) return
+          const request = {
+            sessionId,
+            title: title || sessionId,
+            childIds: [...state.childIds],
+            mainRunning: false,
+            childrenOnly: true,
+            key,
+          }
+          const previous = stores.confirm.getSnapshot().request
+          if (previous && previous.key !== key) {
+            stopGuard.cancel(previous.key)
+            if (!config.confirmStop) stores.confirm.set({ request: null })
+          }
+          if (config.confirmStop) stores.confirm.set({ request })
+          else void this.execute(request)
+        },
         async execute(request) {
           if (!stopGuard.start(request.key)) return
           try {
-        const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+            const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
             const state = this.state(request.sessionId)
+            if (request.childrenOnly) {
+              if (!config.enabled || !stopChildrenAvailable(state, config)) {
+                stores.toast.set({ message: boundT()('stop.noChildren'), tone: 'info', seq: Date.now() + Math.random() })
+                return
+              }
+              stores.toast.set({ message: boundT()('toast.stoppingChildren'), tone: 'info', seq: Date.now() + Math.random() })
+              const remote = safeGet(ctx, 'remote')
+              const result = await executeStopChildren(request.sessionId, state.childIds, remote)
+              const formatted = formatStopResult(result, boundT())
+              stores.toast.set({
+                message: formatted.message,
+                tone: formatted.ok ? 'success' : 'info',
+                seq: Date.now() + Math.random(),
+              })
+              return
+            }
             if (!config.enabled || !stopSessionAvailable(state, config)) {
               stores.toast.set({ message: boundT()('stop.none'), tone: 'info', seq: Date.now() + Math.random() })
               return
@@ -7289,7 +8972,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         }
       }, 'session-control: own pin menu entry')
 
-      if (pinMenuOwned) {
+      if (pinMenuOwned || !remoteAccessService || typeof remoteAccessService.source !== 'function') {
         ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
           name: 'sidebar.workspaces.session.menu.item',
           id: 'session-control-pin',
@@ -7362,6 +9045,117 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         }
       }, 'session-control: context menu')
 
+      ctx.effect(() => {
+        let dispose
+        const sync = () => {
+          const current = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+          const active = current.enabled && current.stopSession
+          if (active && !dispose && contextMenus && typeof contextMenus.register === 'function') {
+            dispose = contextMenus.register({
+              id: 'session-control.stop-children.v1',
+              target: 'session',
+              order: 560,
+              resolve: (target) => {
+                const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+                if (!config.enabled) return []
+                const state = stopController.state(target.sessionId)
+                const busy = stopController.isBusy(target.sessionId)
+                const action = buildStopChildrenMenuAction(state, config, boundT(), busy)
+                if (!action) return []
+                return [{
+                  id: 'stop-children',
+                  label: action.label,
+                  icon: { key: 'sessionControl.stop' },
+                  danger: true,
+                  disabled: !action.available,
+                  separatorBefore: false,
+                  failureLabel: boundT()('stop.failure'),
+                  run: () => stopController.requestChildren(target.sessionId, target.displayTitle),
+                }]
+              },
+            })
+          }
+          else if (!active && dispose) {
+            dispose()
+            dispose = undefined
+          }
+        }
+        const off = form.subscribe(sync)
+        sync()
+        return () => {
+          off()
+          if (dispose) dispose()
+        }
+      }, 'session-control: stop-children context menu')
+
+      ctx.effect(() => {
+        if (!contextMenus || typeof contextMenus.register !== 'function') return undefined
+        const dispose = contextMenus.register({
+          id: 'session-control.workspace-actions.v1',
+          target: 'workspace',
+          order: 140,
+          resolve: (target) => {
+            const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+            const value = target?.value && typeof target.value === 'object' ? target.value : target
+            const workspaceId = value?.workspaceId
+            if (!config.enabled || !workspaceId) return []
+            const t = boundT()
+            const items = []
+            if (config.pinSessions !== false && config.pinWorkspaces !== false) {
+              const view = stores.view.getSnapshot()
+              const pinned = effectivePinnedWorkspaces(view, config).includes(workspaceId)
+              items.push({
+                id: 'session-control.toggle-workspace-pin',
+                label: t(pinned ? 'workspace.unpin' : 'workspace.pin'),
+                run: () => {
+                  const current = stores.view.getSnapshot()
+                  stores.view.set(toggleWorkspacePinRecord(current, workspaceId, config))
+                },
+              })
+            }
+            if (config.workspaceIcons !== false) {
+              items.push({
+                id: 'session-control.change-workspace-icon',
+                label: t('icon.change'),
+                run: () => {
+                  stores.dialog.set({ ...stores.dialog.getSnapshot(), iconWorkspaceId: workspaceId })
+                },
+              })
+            }
+            if (sessionCreateAllowed(workspaceId) && typeof services.uiWorkspace?.startSession === 'function') {
+              items.push({
+                id: 'session-control.workspace-new-session',
+                label: t('workspace.newSession', { name: value.displayTitle || value.title || workspaceId }),
+                run: () => {
+                  try { services.uiWorkspace.startSession(workspaceId) } catch {}
+                },
+              })
+            }
+            const snapshot = services.workspaces?.list?.getSnapshot?.()
+            const workspaceIds = (snapshot?.items || []).map(item => item.workspaceId).filter(Boolean)
+            const folderIds = (stores.folders.getSnapshot().folders || []).map(folder => folder.id).filter(Boolean)
+            const applyAll = (collapsed) => {
+              const current = stores.view.getSnapshot()
+              stores.view.set(setWorkspaceGroupsCollapsedRecord(current, workspaceIds, folderIds, collapsed))
+            }
+            items.push({
+              id: 'session-control.expand-all-workspaces',
+              label: t('workspace.expandAll'),
+              disabled: config.collapseIndividualWorkspaces === false,
+              run: () => { if (config.collapseIndividualWorkspaces !== false) applyAll(false) },
+            })
+            items.push({
+              id: 'session-control.collapse-all-workspaces',
+              label: t('workspace.collapseAll'),
+              disabled: config.collapseIndividualWorkspaces === false,
+              run: () => { if (config.collapseIndividualWorkspaces !== false) applyAll(true) },
+            })
+            return items
+          },
+        })
+        return () => { dispose() }
+      }, 'session-control: workspace context actions')
+
     }
 
     return {
@@ -7383,6 +9177,12 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         DEFAULTS,
         STORAGE,
         SORT_MODES,
+        VIEW_MODES,
+        FILTER_MODES,
+        DOCK_DISPLAY_MODES,
+        REPLY_PREVIEW_MODES,
+        PREVIEW_SESSION_LIMITS,
+        WORKSPACE_EMOJIS,
         TIME_GROUP_BUCKETS,
         TIME_GROUPS_MODES,
         TIME_GROUPS_MODE_OPTIONS,
@@ -7421,7 +9221,13 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         timeDimensionSignature,
         formatExactTime,
         workspaceScrollKey,
+        viewScopeKey,
+        scopedViewDefaults,
+        captureViewScope,
+        hydrateViewContexts,
+        activateViewScope,
         singleWorkspaceCollapseKey,
+        pinnedWorkspaceCollapseKey,
         normalizeWorkspacePath,
         workspaceParentMap,
         findGroupLineage,
@@ -7435,10 +9241,27 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         orderPinnedRows,
         reorderPinnedOrder,
         resolvePinScope,
+        pinStateForScope,
+        pinScopeValue,
+        pinStateForView,
+        pinStateForRow,
         recommendPinScope,
         defaultPinScopeFor,
         reconcilePinScopes,
+        migratePinnedWorkspaceState,
         movePinnedRecord,
+        globalPinToken,
+        parseGlobalPinToken,
+        effectivePinnedWorkspaces,
+        reconcileGlobalPinOrder,
+        moveGlobalPinRecord,
+        toggleWorkspacePinRecord,
+        movePinnedWorkspaceRecord,
+        planPinScopeToggle,
+        togglePinScopeBusiness,
+        setWorkspaceGroupsCollapsedRecord,
+        excludePinnedWorkspaceGroups,
+        parsePreviewSessionLimit,
         buildPinView,
         sessionBranchLabel,
         uniqueRowsById,
@@ -7450,6 +9273,14 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         deriveRows,
         groupRows,
         formatRelativeTime,
+        assistantTextFromContent,
+        cleanAssistantPreview,
+        previewFromEntries,
+        createReplyPreviewCache,
+        normalizeWorkspaceIconState,
+        workspaceEmojiFor,
+        setWorkspaceEmojiRecord,
+        searchWorkspaceEmojis,
         errorMessage,
         remoteResult,
         interruptChildrenDetailed,
@@ -7457,8 +9288,12 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         cancelMain,
         clearPendingQueue,
         executeStop,
+        executeStopChildren,
         stopSessionAvailable,
+        stopChildrenAvailable,
         buildStopMenuAction,
+        buildStopChildrenMenuAction,
+        ensureRemoteAccepted,
         createStopGuard,
         formatStopResult,
         createStore,
@@ -7468,14 +9303,19 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         translate,
         DICTS,
         SettingsPage,
+        SectionHeader,
+        FunctionsRegionGlyph,
+        PluginsRegionGlyph,
         PinMenuItem,
         SessionRow,
         Dock,
+        NarrowActivityBadge,
         DailySidebar,
         EnabledRuntime,
         SessionControlRuntime,
         ConfirmDialog,
         FolderDialog,
+        WorkspaceIconDialog,
         ArchivedDialog,
         SidebarSettingsDialog,
         EnhancedErrorBoundary,

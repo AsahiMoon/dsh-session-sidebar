@@ -82,7 +82,7 @@ test('manifest exposes one native settings section and the expected config field
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
     'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 52)
+  assert.equal(core.CONFIG_FIELDS.length, 60)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -96,6 +96,14 @@ test('manifest exposes one native settings section and the expected config field
   assert.equal(core.DEFAULTS.showSessionBranch, true)
   assert.equal(core.DEFAULTS.compact, false)
   assert.equal(core.DEFAULTS.nestSubfolderWorkspaces, true)
+  assert.equal(core.DEFAULTS.defaultViewMode, 'grouped')
+  assert.equal(core.DEFAULTS.defaultFilter, 'all')
+  assert.equal(core.DEFAULTS.workspaceIcons, true)
+  assert.equal(core.DEFAULTS.replyPreviewMode, 'none', 'recent-answer previews stay off unless requested')
+  assert.equal(core.DEFAULTS.previewSessionLimit, '5')
+  assert.equal(core.DEFAULTS.dockHideWhenEmpty, false)
+  assert.equal(core.DEFAULTS.dockDisplayMode, 'auto')
+  assert.equal(core.DEFAULTS.dockNarrowBadge, true)
   for (const key of ['pinShowWorkspace', 'pinDragSort', 'pinPersistCollapsed', 'pinHideDuplicates']) {
     assert.equal(core.DEFAULTS[key], true, `${key} should default on`)
   }
@@ -150,6 +158,22 @@ test('normalizeConfig keeps defaults and only accepts booleans', () => {
   assert.equal(core.normalizeConfig({ displayDensity: 'compact', compact: false }, { displayDensity: 'compact' }).displayDensity, 'compact', 'new explicit density works even when legacy compact remains false')
   assert.equal(core.normalizeConfig({ displayDensity: 'giant' }).displayDensity, 'comfortable')
   assert.equal(core.normalizeConfig({ pinMode: 'auto' }).pinMode, 'auto')
+  assert.equal(core.normalizeConfig({ defaultViewMode: 'flat', defaultFilter: 'pending' }).defaultViewMode, 'flat')
+  assert.equal(core.normalizeConfig({ defaultViewMode: 'flat', defaultFilter: 'pending' }).defaultFilter, 'pending')
+  assert.equal(core.normalizeConfig({ replyPreviewMode: 'inline' }).replyPreviewMode, 'inline')
+  assert.equal(core.normalizeConfig({ previewSessionLimit: '8' }).previewSessionLimit, '8')
+  assert.equal(core.normalizeConfig({ defaultViewMode: 'other', defaultFilter: 'bogus', replyPreviewMode: 'always', previewSessionLimit: '999' }).replyPreviewMode, 'none')
+  assert.equal(core.normalizeConfig({ defaultViewMode: 'other' }).defaultViewMode, 'grouped')
+  assert.equal(core.normalizeConfig({ previewSessionLimit: '999' }).previewSessionLimit, '5')
+  assert.equal(core.normalizeConfig({ dockDisplayMode: 'always' }).dockDisplayMode, 'always')
+  assert.equal(core.normalizeConfig({ dockDisplayMode: 'hidden' }).dockDisplayMode, 'hidden')
+  assert.equal(core.normalizeConfig({ dockDisplayMode: 'sticky' }).dockDisplayMode, 'auto')
+  assert.equal(core.normalizeConfig({ ...core.DEFAULTS, dockHideWhenEmpty: false }, { dockHideWhenEmpty: false }).dockDisplayMode, 'always',
+    'explicit legacy show-empty preference migrates to always')
+  assert.equal(core.normalizeConfig({ ...core.DEFAULTS, dockHideWhenEmpty: true }, { dockHideWhenEmpty: true }).dockDisplayMode, 'auto',
+    'explicit legacy hide-empty preference maps to auto display')
+  assert.equal(core.normalizeConfig({ ...core.DEFAULTS, dockDisplayMode: 'hidden', dockHideWhenEmpty: false }, { dockDisplayMode: 'hidden', dockHideWhenEmpty: false }).dockDisplayMode, 'hidden',
+    'new explicit mode wins over legacy empty-state preference')
   assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: false }).nestSubfolderWorkspaces, false)
   assert.equal(core.normalizeConfig({ nestSubfolderWorkspaces: 'off' }).nestSubfolderWorkspaces, true)
   const invalid = core.normalizeConfig({ pinMode: 'everything', pinMaxHeight: '9999' })
@@ -252,7 +276,7 @@ test('status filters, workspace scope, and created-time sorting work', () => {
   assert.deepEqual(created.rows.map(row => row.id), ['e', 'd', 'c', 'b', 'a'])
 })
 
-test('groupRows leads with folders and pinned workspaces, then ordinary workspaces', () => {
+test('groupRows promotes pinned workspaces ahead of ordinary folders and time-grouped workspaces', () => {
   const { list, statuses, workspaces } = sample()
   const derived = core.deriveRows({
     list, statuses, workspaces, rememberedUnread: new Set(), config,
@@ -263,12 +287,12 @@ test('groupRows leads with folders and pinned workspaces, then ordinary workspac
   const groups = core.groupRows(derived.rest, workspaces, { ...baseView, pinnedWorkspaces: ['w2'] }, config, {
     folders: [{ id: 'f1', name: 'Focus', sessionIds: ['d'] }],
   }, t)
-  assert.deepEqual(groups.map(group => group.key), ['folder:f1', 'workspace:w2', 'workspace:w1', 'ungrouped'])
-  assert.deepEqual(groups[0].rows.map(row => row.id), ['d'])
-  assert.deepEqual(groups[1].rows.map(row => row.id), ['c'])
+  assert.deepEqual(groups.map(group => group.key), ['workspace:w2', 'folder:f1', 'workspace:w1', 'ungrouped'])
+  assert.deepEqual(groups[0].rows.map(row => row.id), ['c'])
+  assert.deepEqual(groups[1].rows.map(row => row.id), ['d'])
   assert.deepEqual(groups[2].rows.map(row => row.id), ['a'])
   assert.deepEqual(groups[3].rows.map(row => row.id), ['e'])
-  assert.equal(groups[1].pinned, true)
+  assert.equal(groups[0].pinned, true)
 })
 
 test('nested workspace directories become child groups under the nearest parent workspace', () => {
@@ -325,8 +349,11 @@ test('nested workspace directories become child groups under the nearest parent 
   assert.equal(core.findGroupLineage(groups, 'workspace:missing'), null)
 
   const pinnedChild = core.groupRows(rows, nestedWorkspaces, { ...view, pinnedWorkspaces: ['childB'] }, config, { folders: [] }, t)
-  assert.deepEqual(pinnedChild.map(group => group.key), ['workspace:root', 'workspace:sibling'], 'a pinned child stays under its parent instead of becoming a top-level pinned group')
-  assert.equal(pinnedChild[0].children.find(group => group.key === 'workspace:childB').pinned, true)
+  assert.deepEqual(pinnedChild.map(group => group.key), ['workspace:childB', 'workspace:root', 'workspace:sibling'], 'a pinned nested workspace is promoted to the priority folder list')
+  assert.equal(pinnedChild[0].pinned, true)
+  assert.equal(pinnedChild[0].parentWorkspaceId, null)
+  assert.deepEqual(pinnedChild[0].children.map(group => group.key), ['workspace:grand'], 'its own unpinned descendants remain nested')
+  assert.equal(pinnedChild.some(group => group.key === 'workspace:root' && group.children.some(child => child.key === 'workspace:childB')), false, 'promotion never duplicates the pinned folder')
 
   const flatConfig = core.normalizeConfig({ nestSubfolderWorkspaces: false })
   const flat = core.groupRows(rows, nestedWorkspaces, view, flatConfig, { folders: [] }, t)
@@ -1181,9 +1208,9 @@ test('session time displays merge legacy switches and resolve per row context', 
 })
 
 test('settings categories cover every config field once with the four requested tabs', () => {
-  assert.deepEqual(core.SETTINGS_CATEGORIES.map(group => group.id), ['list', 'pins', 'quick', 'advanced'])
+  assert.deepEqual(core.SETTINGS_CATEGORIES.map(group => group.id), ['general', 'session', 'activity', 'advanced'])
   assert.deepEqual(core.SETTINGS_CATEGORIES.map(group => group.titleKey), [
-    'settings.category.list', 'settings.category.pins', 'settings.category.quick', 'settings.category.advanced',
+    'settings.category.general', 'settings.category.session', 'settings.category.activity', 'settings.category.advanced',
   ])
   const publicKeys = core.SETTINGS_CATEGORIES.flatMap(group => group.items.map(item => item.key))
   assert.equal(new Set(publicKeys).size, publicKeys.length, 'no setting appears twice in the new page structure')
@@ -1192,6 +1219,9 @@ test('settings categories cover every config field once with the four requested 
     assert.ok(!publicKeys.includes(hidden), `${hidden} is a legacy field hidden from the redesigned page`)
   }
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
-  assert.equal(core.CONFIG_FIELDS.length, 52)
+  assert.equal(core.CONFIG_FIELDS.length, 60)
+  const advanced = core.SETTINGS_CATEGORIES.find(group => group.id === 'advanced')
+  assert.ok(advanced.items.some(item => item.key === 'stableOrder' && item.fold === 'performance'))
+  assert.ok(advanced.items.some(item => item.key === 'stopSession' && item.fold === 'compatibility'))
   assert.deepEqual(core.TIME_GROUPS_MODE_OPTIONS, ['off', 'recent', 'recent-single', 'all'])
 })

@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-sidebar",
-  "version": "0.29.0",
-  "description": "A compact daily sidebar for DeepSeek Harness sessions, with native-sidebar switching, quick local search, unified status filters, global and workspace-scoped pins, folders, collapsible regions, an in-progress dock, and native plugin settings.",
+  "version": "0.33.0",
+  "description": "A compact daily sidebar for DeepSeek Harness sessions. Global pins are the only separate pinned area and contain sessions only; workspace pins simply prioritize ordinary folder rows, and workspace-scoped session pins sort rows inside their own folder. Also includes direct pin controls, priority-folder dragging, three activity display modes, unified region headers, answer previews, workspace Emoji, and native settings.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AsahiMoon/dsh-session-sidebar.git"
@@ -29,6 +29,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
+    "CHANGELOG.md",
     "icon.svg",
     "README.md",
     "README.en.md"
@@ -70,7 +71,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "check": "node --check index.js && node --check client.js && node --test test/*.test.mjs",
-    "benchmark": "node scripts/benchmark.mjs"
+    "benchmark": "node --expose-gc scripts/benchmark.mjs"
   },
   "devDependencies": {
     "jsdom": "^29.1.1",

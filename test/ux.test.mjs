@@ -247,7 +247,7 @@ function setupDom({ header = true } = {}) {
 
 function createHarness(options = {}) {
   const config = core.normalizeConfig(options.config || {})
-  const workspaces = options.workspaces || {
+  let workspaces = options.workspaces || {
     items: [
       { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b'] },
       { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
@@ -292,6 +292,7 @@ function createHarness(options = {}) {
   }
   if (options.pinAllowed) services.pinAllowed = options.pinAllowed
   if (options.sessionCreateAllowed) services.sessionCreateAllowed = options.sessionCreateAllowed
+  if (options.sessionUsing) services.sessions.using = options.sessionUsing
   services.contextMenus = {
     open: (target, point, openOptions) => calls.contextMenu.push({ target, point, options: openOptions }),
   }
@@ -320,8 +321,9 @@ function createHarness(options = {}) {
     firstSeen: core.createStore(null, { seen: options.firstSeen || { a: NOW - 10, b: NOW - 20, c: NOW - 30, d: NOW - 40 } }),
     visited: core.createStore(null, { seen: options.visited || {} }),
     unread: core.createStore(null, { ids: [] }),
+    workspaceIcons: core.createStore(null, { byWorkspace: {}, recent: [] }),
     confirm: core.createStore(null, { request: null }),
-    dialog: core.createStore(null, { folder: false, archived: false, settings: false }),
+    dialog: core.createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null }),
     toast: core.createStore(null, { message: null, tone: 'info', seq: 0 }),
     runtime: core.createStore(null, { fallbackNative: false }),
   }
@@ -350,6 +352,8 @@ function createHarness(options = {}) {
     getList() { return list },
     setStatuses(next) { statuses = next },
     getStatuses() { return statuses },
+    setWorkspaces(next) { workspaces = next },
+    getWorkspaces() { return workspaces },
   }
 }
 
@@ -431,7 +435,11 @@ test('CSS keeps rows regular-weight and flat, actions hover-only, and time headi
   assert.ok(visualCSS.includes('@media (hover: none) and (pointer: coarse)'), 'touch fallback applies only when the primary input is coarse and hover is unavailable')
   assert.ok(!visualCSS.includes('(any-pointer: coarse)'), 'hybrid mouse + touchscreen desktops keep hover-only actions')
   assert.ok(visualCSS.includes('.dsh-sc-row-action { opacity: 0; pointer-events: none;'))
-  assert.ok(!visualCSS.includes('has-active-pin'), 'hover/touch controls must never be forced over a pinned title')
+  assert.ok(visualCSS.includes('.dsh-sc-row-pin.is-active { opacity: 1; pointer-events: auto; color: var(--dsw-alias-state-business-primary); }'),
+    'active pin buttons remain visible and accented without waiting for hover')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-1-active-pin { padding-right: 32px; }')
+    && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-2-active-pins { padding-right: 56px; }'),
+  'persistent pin buttons reserve exact space so titles, time, and branch labels do not shift on hover')
   const actionRule = visualCSS.match(/\.dsh-sc-row-actions\s*\{([^}]*)\}/)
   assert.ok(actionRule)
   assert.ok(actionRule[1].includes('position: absolute;'))
@@ -483,20 +491,20 @@ test('CSS keeps rows regular-weight and flat, actions hover-only, and time headi
   const rowRule = visualCSS.match(/\n\.dsh-sc-row \{([^}]*)\}/)
   assert.ok(rowRule && rowRule[1].includes('background: transparent;') && rowRule[1].includes('box-shadow: none;'), 'ordinary rows have no resting card background, border, or shadow')
   assert.ok(visualCSS.includes('font-size: 15px; line-height: 21px; font-weight: 400;'), 'comfortable session titles use 15px regular weight and a relaxed baseline')
-  assert.ok(visualCSS.includes('.dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 15px; font-weight: 500; gap: 0; }'), 'comfortable workspace titles use 15px medium weight in a native 32px row')
-  assert.ok(visualCSS.includes('color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 500;') && visualCSS.includes('.dsh-sc-native-region-toggle {\n  display: flex; flex: 1 1 auto; align-items: center; gap: 5px; min-width: 0; min-height: 26px;'), 'native 功能/插件 region headings step up to 14px with a slightly taller toggle')
+  assert.ok(visualCSS.includes('.dsh-sc-group-head { min-height: 32px; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; font-weight: 500; gap: 0; }'), 'workspace folders share the 14px medium region title scale in a native 32px row')
+  assert.ok(visualCSS.includes('--dsh-sc-region-pad-x: 12px; --dsh-sc-region-height: 32px; --dsh-sc-region-title-size: 14px;') && visualCSS.includes('.dsh-sc-native-region-toggle { padding: 0 12px; }'), 'native 功能/插件 headings and owned regions use shared header tokens')
   assert.ok(visualCSS.includes('.dsh-sc-topbar-view-toggle {\n  align-self: center; box-sizing: border-box; width: 28px; height: 28px; margin-right: 2px;\n  background: transparent; color: var(--dsw-alias-state-business-primary);\n}') && visualCSS.includes('.dsh-sc-topbar-view-toggle .dsh-sc-tab-icon { width: 16px; height: 16px; color: inherit; }'), 'the merged view switch is one compact 28px toolbar button with a 16px accent icon')
-  assert.ok(visualCSS.includes('.dsh-sc-topbar { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 34px; padding: 0 1px; }') && visualCSS.includes('.dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 28px; height: 28px; }'), 'workspace and action icons share a compact 28px target inside a 34px first row')
+  assert.ok(visualCSS.includes('.dsh-sc-topbar { gap: 2px; min-height: 32px; padding: 0 12px; }') && visualCSS.includes('.dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 28px; height: 28px; }'), 'workspace and action icons share a compact 28px target inside the aligned 32px first row')
   assert.ok(visualCSS.includes('.dsh-sc-filters { padding: 0 0 2px; margin-bottom: 2px;') && visualCSS.includes('.dsh-sc-filter-tab--running .dsh-sc-tab-count.is-emphasized { color: var(--dsw-alias-state-success-primary); }'), 'status filters keep a compact second row with theme-colored nonzero running counts')
   assert.ok(visualCSS.includes('@container (max-width: 300px) {') && visualCSS.includes('.dsh-sc-topbar-actions .dsh-sc-locate-btn,\n  .dsh-sc-topbar-actions .dsh-sc-search-toggle { display: none; }'), 'narrow containers shrink icon targets and fold locate/search into More instead of wrapping')
-  assert.ok(visualCSS.includes('font-size: 15px; font-weight: 500; }') && visualCSS.includes('color: var(--dsh-sc-secondary); font-size: 12px; line-height: 18px;'), 'topbar workspace and right auxiliary type step up with the rest of the comfort scale')
+  assert.ok(visualCSS.includes('.dsh-sc-workspace-name { font-size: 14px; font-weight: 500; line-height: 20px; }') && visualCSS.includes('color: var(--dsh-sc-secondary); font-size: 12px; line-height: 18px;'), 'topbar workspace title shares the region scale while auxiliary type stays secondary')
   assert.ok(visualCSS.includes('.dsh-sc-row {') && visualCSS.includes('min-height: 32px; padding: 0 8px 0 34px;'), 'ordinary comfortable rows use the native 32px height and 12px-plus-slot text inset')
   assert.ok(visualCSS.includes('.dsh-sc-group-section + .dsh-sc-group-section { margin-top: 4px; }') && visualCSS.includes('.dsh-sc-rows { display: flex; flex-direction: column; gap: 2px; }'), 'folder groups use native 4px section spacing and rows use 2px sibling rhythm')
-  assert.ok(visualCSS.includes('.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 2px; min-width: 0; height: 32px; padding: 0 8px 0 9px;') && visualCSS.includes('.dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; gap: 3px; width: 31px; height: 20px;') && visualCSS.includes('.dsh-sc-group-toggle .dsh-sc-group-title { margin-right: 4px; }'), 'folder arrow starts at x=9px, icon at x=24px and title at x=42px from the content edge')
+  assert.ok(visualCSS.includes('.dsh-sc-group-toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 12px;') && visualCSS.includes('.dsh-sc-group-leading { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; gap: 3px; width: 31px; height: 20px;') && visualCSS.includes('.dsh-sc-group-toggle .dsh-sc-group-title { margin-right: 4px; }'), 'folder toggles share the 12px region inset and 6px title gap')
   assert.ok(visualCSS.includes('.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row { padding-left: 44px; }') && visualCSS.includes('.dsh-sc-compact .dsh-sc-workspace-group-body .dsh-sc-show-more { margin-left: 44px; }'), 'compact folders keep the same final 44px title position instead of stacking another indent')
   assert.ok(visualCSS.includes('.dsh-sc-group-leading .dsh-sc-chevron { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 12px; height: 12px; opacity: .72; color: var(--dsh-sc-secondary); }') && visualCSS.includes('.dsh-sc-group-toggle.is-collapsed .dsh-sc-group-title { font-weight: 400; }') && visualCSS.includes('.dsh-sc-group-toggle.is-expanded .dsh-sc-group-title { font-weight: 500; }'), 'folder headers show a left arrow, regular-weight closed titles and medium expanded titles')
   assert.ok(visualCSS.includes('.dsh-sc-group-toggle.is-collapsed .dsh-sc-group-folder { color: var(--dsh-sc-secondary); }') && visualCSS.includes('.dsh-sc-group-toggle.is-expanded .dsh-sc-group-folder { color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 62%, var(--dsh-sc-secondary)); }') && !visualCSS.includes('.dsh-sc-group-toggle.is-expanded { background:'), 'folder glyph uses secondary foreground when closed and a light theme accent when open without a selected background')
-  assert.ok(visualCSS.includes('.dsh-sc-dot--pending { border: 1.5px solid var(--dsw-alias-state-error-primary); background: transparent; }') && visualCSS.includes('.dsh-sc-dot--unread { border-radius: 2px; background: var(--dsw-alias-state-business-primary); }'), 'status icons distinguish running, hollow pending and square unread markers without relying on color alone')
+  assert.ok(visualCSS.includes('.dsh-sc-dot--pending { border: 1.5px solid var(--dsw-alias-state-warn-primary); background: transparent; }') && visualCSS.includes('.dsh-sc-dot--unread { border-radius: 2px; background: var(--dsw-alias-state-business-primary); }'), 'status icons distinguish running, hollow orange-yellow pending and square unread markers without relying on color alone')
   assert.ok(visualCSS.includes('.dsh-sc-dot--idle { background: transparent; }'), 'idle sessions show no meaningless gray status dot')
   assert.ok(!visualCSS.includes('--dsh-sc-row-outline'))
   assert.ok(visualCSS.includes('.dsh-sc-row:hover { background: var(--dsw-alias-interactive-bg-hover); }'))
@@ -514,12 +522,12 @@ test('CSS keeps rows regular-weight and flat, actions hover-only, and time headi
   assert.ok(visualCSS.includes('.dsh-sc-group-action { width: 22px; height: 22px;') && visualCSS.includes('opacity: 0; pointer-events: none;'))
   assert.ok(visualCSS.includes('.dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 18px; color: var(--dsw-alias-state-business-primary); }'))
   assert.ok(visualCSS.includes('.dsh-sc-topbar-hover-action { opacity: 0; pointer-events: none;'))
-  assert.ok(visualCSS.includes('.dsh-sc-workspace-menu > .dsh-sc-workspace-collapse-toggle {') && visualCSS.includes('position: absolute; left: 1px; top: 50%;'), 'the fold button sits inside the workspace menu footprint over the folder icon')
-  assert.ok(visualCSS.includes('.dsh-sc-folder-glyph { display: inline-flex;') && visualCSS.includes('.dsh-sc-folder-fold .dsh-sc-chevron { display: none;') && visualCSS.includes('.dsh-sc-workspace-collapse-toggle:hover .dsh-sc-folder-glyph { display: none; }') && visualCSS.includes('.dsh-sc-workspace-collapse-toggle:hover .dsh-sc-chevron { display: inline-flex; }'), 'the native-style leading slot shows the folder at rest and swaps that same slot to the fold chevron on hover/focus')
-  assert.ok(visualCSS.includes('height: 28px; padding: 0 6px 0 32px;'), 'the workspace name reserves one shared leading icon slot inside the 28px selector button')
+  assert.ok(visualCSS.includes('.dsh-sc-workspace-menu { position: relative; display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }'), 'the common arrow sits before the workspace icon rather than overlaying it')
+  assert.ok(visualCSS.includes('.dsh-sc-region-header {') && visualCSS.includes('.dsh-sc-region-arrow {') && visualCSS.includes('.dsh-sc-region-icon {') && visualCSS.includes('.dsh-sc-region-title {'), 'shared region header tokens style arrow, icon, and title consistently')
+  assert.ok(visualCSS.includes('height: 28px; padding: 0 5px 0 0; border: 0; border-radius: 6px;'), 'the workspace selector keeps a compact 28px target after the shared arrow column')
   assert.ok(!visualCSS.includes('.dsh-sc-row.is-compact-row .dsh-sc-row-open { box-sizing: border-box; padding-right: 50px; }'), 'compact rows give their full width to the title instead of permanently reserving action space')
   assert.ok(visualCSS.includes('.dsh-sc-dock-count--running { color: var(--dsw-alias-state-success-primary); }') && !visualCSS.includes('background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)'), 'dock counts are calm status text without pill backgrounds')
-  assert.ok(visualCSS.includes('.dsh-sc-compact .dsh-sc-group-head { min-height: 30px; font-size: 14px; }') && visualCSS.includes('.dsh-sc-sidebar.dsh-sc-compact { gap: 2px; padding: 4px 8px 8px; }'), 'compact density tightens the native rhythm one step further')
+  assert.ok(visualCSS.includes('.dsh-sc-compact .dsh-sc-group-head { min-height: 32px; font-size: 14px; }') && visualCSS.includes('.dsh-sc-sidebar.dsh-sc-compact { gap: 2px; padding: 4px 8px 8px; }'), 'compact density tightens row rhythm while keeping region titles aligned at 32px')
   assert.ok(visualCSS.includes('.dsh-sc-dimension-chip {') && visualCSS.includes('.dsh-sc-dimension-chip.is-active {'))
   assert.ok(visualCSS.includes(".dsh-sc-dimension-chip.is-active::before {") && visualCSS.includes("content: '✓';"))
 })
@@ -551,8 +559,9 @@ test('session row markup places title alone, state on the right of the meta line
   assert.ok(html.includes('title="分支：feature/sidebar"'))
   assert.ok(html.includes('dsh-sc-row-time'), 'relative time is rendered on the right when the time strategy shows it')
   assert.ok(html.includes('title="A long workspace name"'), 'truncated workspace names stay readable on hover')
-  assert.ok(html.includes('data-icon="pin"'))
-  assert.ok(html.includes('dsh-sc-row-pin'))
+  assert.ok(html.includes('data-icon="pin"') && html.includes('data-icon="workspace-tree"'))
+  assert.ok(html.includes('dsh-sc-row-pin--global') && html.includes('dsh-sc-row-pin--workspace'))
+  assert.ok(html.includes('title="置顶到全局"') && html.includes('title="置顶到工作区"'))
   assert.ok(html.includes('aria-pressed="false"'))
   assert.ok(!/class="dsh-sc-row[^"]*"[^>]*tabindex="0"/.test(html), 'the outer row is no longer the keyboard target')
   assert.ok(html.includes('class="dsh-sc-row-open"'))
@@ -562,19 +571,25 @@ test('session row markup places title alone, state on the right of the meta line
     useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
     showWorkspace: true, folders: [], now: NOW,
   }))
-  assert.ok(pinnedHtml.includes('class="dsh-sc-row-actions"'), 'a pinned row keeps actions hidden until hover or focus')
-  assert.ok(!pinnedHtml.includes('has-active-pin'))
+  assert.ok(pinnedHtml.includes('class="dsh-sc-row-actions"'))
+  assert.ok(pinnedHtml.includes('has-1-active-pin'), 'an active pin reserves stable action space')
+  assert.ok(/class="[^"]*dsh-sc-row-pin--global is-active/.test(pinnedHtml), 'the active pin button stays visible and accented')
+  assert.ok(!/class="[^"]*dsh-sc-row-pin--workspace is-active/.test(pinnedHtml))
 })
 
-test('row pin tooltip reflects the default scope and pinned row menus expose explicit scope and ordering actions', async () => {
+test('row pin buttons expose distinct tooltips, toggle independently, and share undo and ordering with the menu', async () => {
   const c = createHarness()
   const { slot, container } = setupDom()
   const root = await mount(c.element, container)
-  const pinA = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')
-  assert.ok(pinA)
-  assert.equal(pinA.getAttribute('title'), '置顶到全局（默认范围）')
+  const pinGlobalA = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--global')
+  const pinWorkspaceA = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--workspace')
+  assert.ok(pinGlobalA && pinWorkspaceA)
+  assert.equal(pinGlobalA.getAttribute('title'), '置顶到全局')
+  assert.equal(pinWorkspaceA.getAttribute('title'), '置顶到工作区')
+  assert.ok(pinGlobalA.querySelector('[data-icon="pin"]'))
+  assert.ok(pinWorkspaceA.querySelector('[data-icon="workspace-tree"]'))
 
-  await act(async () => { click(pinA) })
+  await act(async () => { click(pinGlobalA) })
   await flush()
   assert.deepEqual(c.calls.pin, ['a'])
   assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'global')
@@ -592,12 +607,12 @@ test('row pin tooltip reflects the default scope and pinned row menus expose exp
   assert.equal(c.stores.toast.getSnapshot().message, '已撤销置顶。')
   await unmount(root)
 
-  // Workspace default scope tooltip and explicit action from an unpinned workspace.
+  // The default-scope shortcut remains in More; explicit scope actions use the same toggle logic.
   const workspaceDefault = createHarness({ config: { pinMode: 'workspace' } })
   const dom2 = setupDom()
   const root2 = await mount(workspaceDefault.element, dom2.container)
-  const pin = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')
-  assert.equal(pin.getAttribute('title'), '置顶到工作区（默认范围）')
+  const pin = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--workspace')
+  assert.equal(pin.getAttribute('title'), '置顶到工作区')
   const more = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-more')
   await act(async () => { click(more) })
   const items = Array.from(document.querySelectorAll('.dsh-sc-row [data-menu-item]'))
@@ -612,7 +627,7 @@ test('row pin tooltip reflects the default scope and pinned row menus expose exp
   assert.equal(workspaceDefault.stores.view.getSnapshot().pinScopes.a, 'global')
   await unmount(root2)
 
-  // Pinned row: current scope is checked and up/down order actions are explicit.
+  // A globally pinned row can add a workspace pin without removing the global one.
   const pinned = createHarness({
     view: {
       pinnedOrder: ['z', 'a', 'b'],
@@ -644,29 +659,30 @@ test('row pin tooltip reflects the default scope and pinned row menus expose exp
   const root3 = await mount(pinned.element, dom3.container)
   const pinnedRow = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="a"]')
   assert.ok(pinnedRow)
-  assert.equal(pinnedRow.querySelector('.dsh-sc-row-pin'), null, 'global pinned rows do not repeat the section pin icon')
+  assert.ok(pinnedRow.querySelector('.dsh-sc-row-pin--global.is-active'), 'the active global pin stays directly visible')
+  assert.ok(pinnedRow.querySelector('.dsh-sc-row-pin--workspace'), 'the independent workspace pin button stays reachable')
   assert.ok(pinnedRow.querySelector('.dsh-sc-row-more'))
   await act(async () => { click(pinnedRow.querySelector('.dsh-sc-row-more')) })
   const pinnedItems = Array.from(document.querySelectorAll('.dsh-sc-pinned-section [data-menu-item]'))
   const byId = id => pinnedItems.find(item => item.getAttribute('data-menu-item') === id)
-  assert.ok(byId('unpin'))
-  assert.ok(byId('scope:global'))
-  assert.ok(byId('scope:workspace'))
-  assert.ok(byId('scope:global').textContent.includes('全局置顶'))
-  assert.ok(byId('scope:global').querySelector('[data-icon="check"]'), 'current scope is checked')
-  assert.ok(!byId('scope:workspace').querySelector('[data-icon="check"]'))
+  assert.equal(byId('unpin'), undefined)
+  assert.ok(byId('pin:global').textContent.includes('取消全局置顶'))
+  assert.ok(byId('pin:workspace').textContent.includes('置顶到工作区'))
   assert.equal(byId('pin:up').disabled, false)
   assert.equal(byId('pin:down').disabled, false)
   await act(async () => { click(byId('pin:up')) })
   assert.deepEqual(pinned.stores.view.getSnapshot().pinnedOrder.slice(0, 3), ['a', 'z', 'b'])
   const pinnedRowAgain = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="a"]')
   await act(async () => { click(pinnedRowAgain.querySelector('.dsh-sc-row-more')) })
-  const scopeItems = Array.from(document.querySelectorAll('.dsh-sc-pinned-section [data-menu-item]'))
-  const workspaceScope = scopeItems.find(item => item.getAttribute('data-menu-item') === 'scope:workspace')
-  assert.ok(workspaceScope)
-  await act(async () => { click(workspaceScope) })
-  assert.equal(pinned.stores.view.getSnapshot().pinScopes.a, 'workspace')
-  assert.equal(pinned.stores.toast.getSnapshot().message, '已切换为工作区内置顶。')
+  const secondItems = Array.from(document.querySelectorAll('.dsh-sc-pinned-section [data-menu-item]'))
+  const workspaceToggle = secondItems.find(item => item.getAttribute('data-menu-item') === 'pin:workspace')
+  assert.ok(workspaceToggle)
+  const pinCallsBefore = pinned.calls.pin.length
+  await act(async () => { click(workspaceToggle) })
+  assert.equal(pinned.stores.view.getSnapshot().pinScopes.a, 'both', 'adding workspace pin preserves global pin')
+  assert.equal(pinned.calls.pin.length, pinCallsBefore, 'adding the second local scope needs no second native pin call')
+  assert.equal(pinned.stores.toast.getSnapshot().message, '已置顶到工作区置顶区域。')
+  assert.deepEqual(pinned.stores.toast.getSnapshot().undo, { kind: 'remove-pin-scope', sessionId: 'a', scope: 'workspace' })
   await unmount(root3)
 })
 
@@ -684,7 +700,7 @@ test('session open, pin, overflow, and checkbox are independent keyboard and poi
       row, config: core.normalizeConfig({}), t, current: false, selection,
       onToggleSelect: id => { calls.toggle.push(id); setSelection(current => ({ ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id] })) },
       onOpen: id => calls.open.push(id),
-      onPin: (id, pinned) => calls.pin.push([id, pinned]),
+      onTogglePin: (id, scope) => calls.pin.push([id, scope]),
       onArchive: noop, onMove: noop, folders: [], now: NOW,
       useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
       showWorkspace: true,
@@ -695,9 +711,10 @@ test('session open, pin, overflow, and checkbox are independent keyboard and poi
   const root = createRoot(container)
   await act(async () => { root.render(React.createElement(Harness)) })
   const open = container.querySelector('.dsh-sc-row-open')
-  const pin = container.querySelector('.dsh-sc-row-pin')
+  const pinWorkspace = container.querySelector('.dsh-sc-row-pin--workspace')
+  const pinGlobal = container.querySelector('.dsh-sc-row-pin--global')
   const more = container.querySelector('.dsh-sc-row-more')
-  assert.ok(open && pin && more)
+  assert.ok(open && pinWorkspace && pinGlobal && more)
   await act(async () => { click(open) })
   assert.deepEqual(calls.open, ['a'])
   await act(async () => { keydown(open, 'Enter') })
@@ -706,11 +723,14 @@ test('session open, pin, overflow, and checkbox are independent keyboard and poi
   assert.deepEqual(calls.pin, [])
   assert.deepEqual(calls.toggle, [])
 
-  await act(async () => { click(pin) })
-  assert.deepEqual(calls.pin, [['a', false]])
-  assert.deepEqual(calls.open, ['a', 'a', 'a'], 'pin click must not open the session')
-  await act(async () => { keydown(pin, 'Enter') })
-  await act(async () => { keydown(pin, ' ') })
+  await act(async () => { click(pinWorkspace) })
+  assert.deepEqual(calls.pin, [['a', 'workspace']])
+  await act(async () => { click(pinGlobal) })
+  assert.deepEqual(calls.pin, [['a', 'workspace'], ['a', 'global']])
+  assert.deepEqual(calls.open, ['a', 'a', 'a'], 'pin clicks must not open the session')
+  await act(async () => { keydown(pinGlobal, 'Enter') })
+  await act(async () => { keydown(pinWorkspace, ' ') })
+  assert.equal(calls.pin.length, 2)
   assert.deepEqual(calls.open, ['a', 'a', 'a'], 'pin keyboard events must not bubble into the parent row')
 
   await act(async () => { click(more) })
@@ -1275,15 +1295,14 @@ test('toolbar fold uses one shared leading slot and workspace folders use only o
   try {
     const topbar = document.querySelector('.dsh-sc-topbar')
     const menu = topbar.querySelector('.dsh-sc-workspace-menu')
-    const overlay = menu.querySelector(':scope > .dsh-sc-workspace-collapse-toggle')
-    assert.ok(overlay, 'the fold control lives inside the workspace selector footprint')
+    const collapse = menu.querySelector(':scope > .dsh-sc-workspace-collapse-toggle')
+    assert.ok(collapse && collapse.classList.contains('dsh-sc-region-arrow'), 'the fold arrow is the common left-side region arrow')
     assert.equal(topbar.querySelector(':scope > .dsh-sc-workspace-collapse-toggle'), null, 'no second standalone fold button remains to the left')
-    assert.ok(overlay.querySelector('.dsh-sc-folder-fold .dsh-sc-folder-glyph [data-icon="folder-open"]'), 'at rest the leading slot shows the open folder glyph')
-    assert.ok(overlay.querySelector('.dsh-sc-folder-fold > .dsh-sc-chevron [data-icon="chevron-down"]'), 'the same slot also contains the hidden fold chevron revealed on hover/focus')
+    assert.ok(collapse.querySelector('.dsh-sc-chevron [data-icon="chevron-down"]'), 'the arrow is always visible with the common chevron glyph')
     const workspaceButton = menu.querySelector('.dsh-sc-workspace-btn')
-    assert.equal(workspaceButton.querySelector('[data-icon="folder-open"]'), null, 'the folder glyph is not duplicated inside the workspace menu button')
-    assert.equal(workspaceButton.querySelectorAll('[data-icon="chevron-down"]').length, 1, 'the name area keeps only its workspace-menu chevron')
-    assert.equal(topbar.querySelectorAll('[data-icon="folder-open"]').length, 1, 'the toolbar has one visual folder button')
+    assert.ok(workspaceButton.querySelector('.dsh-sc-region-icon [data-icon="folder-open"]'), 'the region icon follows the arrow, like every other region header')
+    assert.equal(workspaceButton.querySelectorAll('[data-icon="chevron-down"]').length, 1, 'the name area keeps its distinct workspace-menu chevron')
+    assert.equal(topbar.querySelectorAll('[data-icon="folder-open"]').length, 1, 'the toolbar has one folder icon')
     await act(async () => { click(workspaceButton) })
     assert.ok(menu.querySelector('[role="menu"]'), 'clicking the name area still opens the workspace menu')
     await act(async () => { click(workspaceButton) })
@@ -1305,11 +1324,12 @@ test('toolbar fold uses one shared leading slot and workspace folders use only o
     assert.ok(groupHead.closest('.dsh-sc-group-section').querySelector('.dsh-sc-collapse.is-collapsed .dsh-sc-workspace-group-body'), 'collapsed wrapper hides the workspace body and its guide line')
     await act(async () => { click(document.querySelector('.dsh-sc-group-leading .dsh-sc-group-folder [data-icon]')) })
     assert.notEqual(c.stores.view.getSnapshot().collapsed['workspace:w1'], true, 'clicking the folder icon itself toggles the workspace folder')
-    await act(async () => { click(overlay) })
+    await act(async () => { click(collapse) })
     await flush(5)
     assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, true, 'clicking the overlapped icon still folds the whole workspace range')
-    assert.equal(overlay.getAttribute('aria-expanded'), 'false')
-    assert.ok(overlay.querySelector('.dsh-sc-folder-fold .dsh-sc-folder-glyph [data-icon="folder-close"]'), 'a folded region swaps the open-folder glyph to the closed-folder glyph in that same slot')
+    assert.equal(collapse.getAttribute('aria-expanded'), 'false')
+    assert.ok(collapse.querySelector('.dsh-sc-chevron.is-collapsed'), 'the common arrow rotates when collapsed')
+    assert.ok(workspaceButton.querySelector('.dsh-sc-region-icon [data-icon="folder-close"]'), 'the region icon swaps to the closed folder while the arrow stays')
   } finally {
     await unmount(root)
   }
@@ -1320,8 +1340,8 @@ test('toolbar fold uses one shared leading slot and workspace folders use only o
   root = await mount(c2.element, host)
   try {
     assert.equal(document.querySelector('.dsh-sc-workspace-collapse-toggle'), null)
-    assert.ok(document.querySelector('.dsh-sc-workspace-menu > .dsh-sc-workspace-folder-static [data-icon="folder-open"]'), 'disabling region folding leaves the same single folder icon footprint')
-    assert.equal(document.querySelector('.dsh-sc-workspace-btn [data-icon="folder-open"]'), null)
+    assert.ok(document.querySelector('.dsh-sc-workspace-menu > .dsh-sc-region-arrow.is-placeholder'), 'disabling region folding keeps the arrow column for alignment')
+    assert.ok(document.querySelector('.dsh-sc-workspace-btn [data-icon="folder-open"]'), 'the folder icon stays next to the workspace title')
   } finally {
     await unmount(root)
   }
@@ -1766,9 +1786,8 @@ test('More opens the localized session sidebar settings dialog through the host 
     assert.equal(c.stores.dialog.getSnapshot().settings, true)
     const modal = document.querySelector('[data-modal="会话侧栏设置"]')
     assert.ok(modal)
-    assert.ok(modal.textContent.includes('会话列表'))
-    assert.ok(modal.textContent.includes('时间分组'))
-    assert.ok(modal.textContent.includes('会话时间'))
+    assert.ok(modal.textContent.includes('常规与布局'))
+    assert.ok(modal.textContent.includes('默认会话视图'))
     assert.ok(modal.querySelector('[data-dsh-sc-settings-modal] [role="switch"]'), 'reuses the existing settings component and form')
     const modeRow = modal.querySelector('[data-dsh-sc-sidebar-mode]')
     assert.ok(modeRow, 'the modal includes the sidebar mode control')
@@ -1776,7 +1795,12 @@ test('More opens the localized session sidebar settings dialog through the host 
     assert.equal(modeRow.querySelector('button').textContent, '切换到原生侧栏')
     const categoryTabs = modal.querySelector('[data-segmented="设置分类"]')
     assert.ok(categoryTabs)
-    const advancedTab = Array.from(categoryTabs.querySelectorAll('button')).find(button => button.textContent === '高级')
+    const sessionTab = Array.from(categoryTabs.querySelectorAll('button')).find(button => button.textContent === '会话与工作区')
+    assert.ok(sessionTab)
+    await act(async () => { click(sessionTab) })
+    assert.ok(modal.textContent.includes('时间分组'))
+    assert.ok(modal.textContent.includes('相对时间'))
+    const advancedTab = Array.from(categoryTabs.querySelectorAll('button')).find(button => button.textContent === '高级设置')
     assert.ok(advancedTab)
     await act(async () => { click(advancedTab) })
     assert.ok(modal.textContent.includes('恢复默认设置'))
@@ -1864,7 +1888,7 @@ test('a failed pin reports a clear failure without offering undo', async () => {
   const host = document.getElementById('native-parent').nextElementSibling
   const root = await mount(c.element, host)
   try {
-    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--global')) })
     await flush(20)
     assert.equal(c.stores.toast.getSnapshot().message, '置顶失败，请重试。')
     assert.equal(c.stores.toast.getSnapshot().undo, undefined)
@@ -1883,7 +1907,8 @@ test('enhanced pin controls honor native pinAllowed for quick pin, more menu, an
   const host = document.getElementById('native-parent').nextElementSibling
   const root = await mount(c.element, host)
   try {
-    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin'))
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--global'))
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--workspace'))
     assert.equal(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-pin'), null, 'denied rows keep no quick pin button')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
     const deniedItems = Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id="b"] [data-menu-item]')).map(item => item.getAttribute('data-menu-item'))
@@ -1898,7 +1923,7 @@ test('enhanced pin controls honor native pinAllowed for quick pin, more menu, an
     // Permission can change after the row rendered: the action itself must
     // re-check the native source and refuse without calling the host.
     blocked.add('a')
-    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--global')) })
     await flush(10)
     assert.deepEqual(c.calls.pin, [])
     assert.equal(c.stores.toast.getSnapshot().message, '置顶失败，请重试。')
@@ -1906,7 +1931,7 @@ test('enhanced pin controls honor native pinAllowed for quick pin, more menu, an
 
     blocked.delete('a')
     await act(async () => { c.stores.view.set({ ...c.stores.view.getSnapshot() }) })
-    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--global')) })
     await flush(10)
     assert.deepEqual(c.calls.pin, ['a'])
     assert.equal(c.stores.toast.getSnapshot().message, '已置顶到全局置顶区域。')
@@ -1998,7 +2023,7 @@ test('pin undo expiry survives switching to native and back', async () => {
   const root = await mount(c.element, host)
   try {
     const beforePin = Date.now()
-    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin')) })
+    await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-pin--global')) })
     await flush(10)
     const notice = c.stores.toast.getSnapshot()
     assert.ok(notice.expiresAt >= beforePin + 7900 && notice.expiresAt <= Date.now() + 8100, 'the notice stores a concrete eight-second deadline')
@@ -2368,7 +2393,7 @@ const timeGroupIds = () => Array.from(document.querySelectorAll('.dsh-sc-time-gr
   Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')),
 ])
 
-test('time groups render for Recent and single workspace, hide empty buckets, and keep pins outside', async () => {
+test('time groups render for Recent and single workspace, hide empty buckets, and keep only global pins outside', async () => {
   setupDom({ header: false })
   let c = timeGroupHarness()
   let host = document.getElementById('native-parent').nextElementSibling
@@ -2383,9 +2408,10 @@ test('time groups render for Recent and single workspace, hide empty buckets, an
     ])
     assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-time-title')).map(node => node.textContent),
       ['今天', '昨天', '本周', '本月', '更早'])
-    const topPinned = document.querySelector('[data-dsh-sc-time-pinned="workspace"]')
-    assert.ok(topPinned, 'workspace pins sit above time groups')
-    assert.ok(topPinned.querySelector('.dsh-sc-row[data-session-id="wp"]'))
+    const pinnedRows = document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows')
+    assert.ok(pinnedRows && pinnedRows.querySelectorAll('.dsh-sc-row[data-session-id]').length === 1)
+    assert.ok(pinnedRows.querySelector('.dsh-sc-row[data-session-id="wp"]'), 'a workspace pin leads its own folder before any time heading')
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null, 'workspace pins have no extra grouped pinned container')
     assert.equal(document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wp"]'), null)
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
     assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="gt"]'), null)
@@ -2404,11 +2430,11 @@ test('time groups render for Recent and single workspace, hide empty buckets, an
       ['yesterday', ['wy', 'gy']],
       ['week', ['ww']],
       ['month', ['wm']],
-      ['earlier', ['g2', 'we']],
+      ['earlier', ['g2', 'we', 'wp']],
     ], 'Recent uses the global updated-time order')
-    const topPinned = document.querySelector('[data-dsh-sc-time-pinned="workspace"]')
-    assert.ok(topPinned && topPinned.querySelector('.dsh-sc-row[data-session-id="wp"]'))
-    assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="wp"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null, 'Recent never creates a pinned-workspace top group')
+    assert.ok(document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="earlier"] .dsh-sc-row[data-session-id="wp"]'),
+      'in cross-workspace Recent a workspace pin remains an ordinary time-grouped row')
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
     assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="gt"]'), null, 'hidden global pin duplicates stay out of time groups')
   } finally {
@@ -2471,10 +2497,10 @@ test('global pins appear only in the top pinned area across All, Recent, and sin
   try {
     assert.equal(rowsOf('gt').length, 1, 'Recent keeps the global pin only in the pinned area')
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
-    assert.equal(rowsOf('wp').length, 1, 'the workspace pin moves to the top of Recent instead of its time bucket')
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned="workspace"] .dsh-sc-row[data-session-id="wp"]'))
+    assert.equal(rowsOf('wp').length, 1, 'the workspace pin appears once in Recent')
+    assert.ok(document.querySelector('.dsh-sc-time-group .dsh-sc-row[data-session-id="wp"]'), 'Recent has no special workspace-pinned top group')
     assert.equal(document.querySelectorAll('.dsh-sc-time-group .dsh-sc-row[data-session-id="gy"]').length, 1)
-    assert.equal(document.querySelectorAll('.dsh-sc-time-group .dsh-sc-row[data-session-id="wp"]').length, 0)
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null)
     assert.equal(document.querySelectorAll('.dsh-sc-time-group .dsh-sc-row[data-session-id="gt"]').length, 0)
     assertCounts(9, 2, 1, 2)
   } finally {
@@ -2547,7 +2573,7 @@ test('workspace pinning moves a session above the list, hides its empty time buc
   ])
   try {
     assert.deepEqual(groupIds(), [['yesterday', ['gy']], ['earlier', ['g2']]])
-    assert.equal(document.querySelector('[data-dsh-sc-time-pinned="workspace"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows'), null)
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="gy"] .dsh-sc-row-pin')) })
     await flush(20)
     assert.deepEqual(c.calls.pin, ['gy'])
@@ -2557,7 +2583,9 @@ test('workspace pinning moves a session above the list, hides its empty time buc
     host = document.getElementById('native-parent').nextElementSibling
     root = await mountAtFixedNow(c.element, host)
     assert.equal(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id="gy"]').length, 1)
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned="workspace"] .dsh-sc-row[data-session-id="gy"]'))
+    const pinnedInFolder = document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows [data-session-id="gy"]')
+    assert.ok(pinnedInFolder, 'the workspace-pinned row is first inside its selected workspace, before all time headings')
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null)
     assert.equal(document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="yesterday"]'), null, 'the now-empty Yesterday bucket is hidden')
     assert.deepEqual(groupIds(), [['earlier', ['g2']]])
     assert.equal(document.querySelector('.dsh-sc-filter-tab--all').getAttribute('aria-label'), '全部 3')
@@ -2570,7 +2598,7 @@ test('workspace pinning moves a session above the list, hides its empty time buc
     host = document.getElementById('native-parent').nextElementSibling
     root = await mountAtFixedNow(c.element, host)
     assert.deepEqual(groupIds(), [['yesterday', ['gy']], ['earlier', ['g2']]], 'unpinning restores the original bucket and sorted position')
-    assert.equal(document.querySelector('[data-dsh-sc-time-pinned="workspace"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows'), null)
     assert.equal(document.querySelector('.dsh-sc-filter-tab--all').getAttribute('aria-label'), '全部 3')
     assert.equal(document.querySelector('.dsh-sc-filter-tab--unread').getAttribute('aria-label'), '未读 1')
   } finally {
@@ -2582,7 +2610,7 @@ test('workspace pinning moves a session above the list, hides its empty time buc
   host = document.getElementById('native-parent').nextElementSibling
   root = await mountAtFixedNow(laterSort.element, host)
   try {
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned="workspace"] .dsh-sc-row[data-session-id="wp"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows [data-session-id="wp"]'))
     assert.equal(document.querySelectorAll('.dsh-sc-time-group .dsh-sc-row[data-session-id="wp"]').length, 0)
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="wp"] .dsh-sc-row-pin')) })
     await flush(20)
@@ -2598,7 +2626,7 @@ test('workspace pinning moves a session above the list, hides its empty time buc
       ['we', 'wp'],
       'unpinning restores the session below the newer row in its original time bucket',
     )
-    assert.equal(document.querySelector('[data-dsh-sc-time-pinned="workspace"]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows'), null)
   } finally {
     await unmount(root)
   }
@@ -2611,7 +2639,7 @@ test('time group config disables grouping, collapsing, and repeated-time hiding 
   let root = await mountAtFixedNow(c.element, host)
   try {
     assert.equal(document.querySelector('[data-dsh-sc-time-groups]'), null)
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned="workspace"] .dsh-sc-row[data-session-id="wp"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows [data-session-id="wp"]'))
     assert.deepEqual(
       Array.from(document.querySelectorAll('.dsh-sc-single-workspace-rows .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
       ['wt', 'wy', 'ww', 'wm', 'we'],
@@ -2627,8 +2655,11 @@ test('time group config disables grouping, collapsing, and repeated-time hiding 
   root = await mountAtFixedNow(c.element, host)
   try {
     assert.equal(document.querySelector('[data-dsh-sc-time-groups]'), null)
-    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null)
-    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="wp"]'), 'legacy flat order is kept when grouping is disabled')
+    const flatWorkspacePin = document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="wp"]')
+    assert.ok(flatWorkspacePin && !flatWorkspacePin.closest('.dsh-sc-pinned-section, .dsh-sc-group-section, .dsh-sc-time-group'),
+      'without time groups the workspace pin is an ordinary flat Recent row')
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null, 'no extra top pinned group is created in Recent')
+    assert.equal(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id="wp"]').length, 1, 'the pinned row is not repeated in the flat Recent list')
     assert.equal(document.querySelectorAll('.dsh-sc-group-head').length, 0)
   } finally {
     await unmount(root)
@@ -2691,14 +2722,15 @@ test('grouped rows hide repeated updated time while pins default to hidden time 
     assert.ok(headingChildren[2].classList.contains('dsh-sc-time-rule'), 'expanded time heading has only calendar, title, divider rule and arrow')
     assert.equal(heading.getAttribute('aria-expanded'), 'true')
 
-    const topPinned = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
+    const topPinned = document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id="wp"]')
     assert.equal(topPinned.hasAttribute('data-dsh-sc-time-hidden'), true)
     assert.ok(topPinned.getAttribute('title').includes('更新时间：2026-05-01 12:00:00'))
     const globalPin = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
     assert.equal(globalPin.hasAttribute('data-dsh-sc-time-hidden'), true)
     assert.ok(globalPin.querySelector('.dsh-sc-row-meta').textContent.includes('Two'))
     assert.equal(globalPin.querySelector('.dsh-sc-row-meta').textContent.includes('2 小时前'), false)
-    assert.equal(globalPin.querySelector('.dsh-sc-row-pin'), null)
+    assert.ok(globalPin.querySelector('.dsh-sc-row-pin--global.is-active'))
+    assert.ok(globalPin.querySelector('.dsh-sc-row-pin--workspace'))
   } finally {
     await unmount(root)
   }
@@ -2722,7 +2754,7 @@ test('time group sort follows updated, created, and visited bases while workspac
       ['month', ['wy']],
       ['earlier', ['wt']],
     ])
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id="wp"]'))
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
 
     await act(async () => { click(document.querySelector('button[aria-label^="更多操作"]')) })
@@ -2735,7 +2767,7 @@ test('time group sort follows updated, created, and visited bases while workspac
       ['month', ['wt']],
       ['earlier', ['wm']],
     ])
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id="wp"]'))
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
   } finally {
     await unmount(root)
@@ -2946,7 +2978,7 @@ test('status-only background updates keep time group membership and row order st
   try {
     const snapshot = () => ({
       groups: timeGroupIds(),
-      pinned: Array.from(document.querySelectorAll('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      pinned: Array.from(document.querySelectorAll('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
       global: Array.from(document.querySelectorAll('.dsh-sc-pinned-section .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
     })
     const before = snapshot()
@@ -3247,7 +3279,7 @@ test('parent workspace collapse hides nested children while child collapse stays
   }
 })
 
-test('nested child workspaces follow the root folder time dimensions and keep their own pin marker', async () => {
+test('a pinned nested child workspace becomes a top-priority ordinary folder while its parent keeps its other children', async () => {
   const titleOf = section => section.querySelector('.dsh-sc-group-head .dsh-sc-group-title').textContent
   const onlyToday = {
     timeGroupsMode: 'all', timeGroupToday: true, timeGroupYesterday: false,
@@ -3290,12 +3322,18 @@ test('nested child workspaces follow the root folder time dimensions and keep th
   root = await mountAtFixedNow(c.element, host)
   try {
     assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-folder-time-list > .dsh-sc-group-section')).map(titleOf), ['Parent', 'Other'])
-    const child = Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => titleOf(section) === 'Child')
-    const parentOfChild = child.parentElement.closest('.dsh-sc-group-section')
-    assert.ok(parentOfChild && parentOfChild.classList.contains('has-child-workspaces'))
+    const child = document.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="child"]')
+    assert.ok(child, 'a pinned child workspace is promoted to the priority folder list')
+    assert.equal(child.querySelector('.dsh-sc-group-title').textContent, 'Child')
     const pin = child.querySelector('.dsh-sc-group-head .dsh-sc-group-pin')
     assert.ok(pin && pin.classList.contains('is-pinned'))
     assert.equal(pin.getAttribute('aria-pressed'), 'true')
+    assert.deepEqual(Array.from(child.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['c', 'd'])
+    assert.equal(document.querySelector('.dsh-sc-folder-time-list .dsh-sc-group-section[data-dsh-sc-workspace-group="child"]'), null)
+    assert.equal(document.querySelectorAll('[data-dsh-sc-workspace-id="child"]').length, 1)
+    assert.equal(child.closest('[data-dsh-sc-folder-time-group]'), null, 'a promoted pinned folder is not placed in a time bucket')
+    assert.equal(child.closest('.dsh-sc-pinned-section'), null, 'there is no separate pinned-workspace area')
+    assert.ok(child.classList.contains('dsh-sc-group-section'), 'pinned and ordinary workspaces reuse the same folder section')
   } finally {
     await unmount(root)
   }
@@ -3354,7 +3392,7 @@ test('Locate reports the root folder bucket as disabled for a nested child sessi
   }
 })
 
-test('Pinned workspace groups stay fixed above top-level time sections and ignore folder time dimensions', async () => {
+test('Pinned workspaces are ordinary folder rows ordered before time sections without a separate pinned container', async () => {
   setupDom({ header: false })
   const c = timeGroupHarness({
     config: { timeGroupsMode: 'all', timeGroupToday: true, timeGroupYesterday: false, timeGroupWeek: false, timeGroupMonth: false, timeGroupEarlier: false },
@@ -3365,12 +3403,18 @@ test('Pinned workspace groups stay fixed above top-level time sections and ignor
   try {
     const titles = Array.from(document.querySelectorAll('.dsh-sc-group-title')).map(node => node.textContent)
     assert.deepEqual(titles, ['Two', 'One'], 'pinned workspace groups lead, then enabled top-level folder buckets')
-    const w2 = Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => section.querySelector('.dsh-sc-group-title').textContent === 'Two')
+    const w2 = document.querySelector('[data-dsh-sc-workspace-id="w2"]')
+    assert.ok(w2)
+    assert.equal(w2.closest('.dsh-sc-pinned-section'), null, 'no workspace folder is rendered in the global session pinned area')
+    assert.equal(document.querySelector('[data-dsh-sc-pinned-workspace]'), null, 'there is no extra pinned-workspace wrapper')
     assert.equal(w2.querySelector('.dsh-sc-group-pin').classList.contains('is-pinned'), true)
-    assert.equal(w2.closest('[data-dsh-sc-folder-time-group]'), null, 'a pinned workspace group stays outside time sections')
+    assert.equal(w2.closest('[data-dsh-sc-folder-time-group]'), null, 'a pinned workspace stays outside ordinary time sections')
     assert.deepEqual(Array.from(w2.querySelectorAll('.dsh-sc-row[data-session-id]')).map(row => row.getAttribute('data-session-id')), ['gy', 'g2'], 'pinned group keeps its sessions flat regardless of disabled folder bucket')
-    const w1 = Array.from(document.querySelectorAll('.dsh-sc-group-section')).find(section => section.querySelector('.dsh-sc-group-title').textContent === 'One')
+    const w1 = Array.from(document.querySelectorAll('.dsh-sc-folder-time-list > .dsh-sc-group-section')).find(section => section.querySelector('.dsh-sc-group-title').textContent === 'One')
     assert.equal(w1.closest('[data-dsh-sc-folder-time-group]').getAttribute('data-dsh-sc-time-group'), 'today')
+    assert.equal(document.querySelector('.dsh-sc-folder-time-list [data-dsh-sc-workspace-id="w2"]'), null, 'the pinned workspace is not repeated in the ordinary folder time list')
+    assert.equal(w2.className, w1.className, 'pinned and ordinary folders share exactly the same section styling')
+    assert.equal(w2.querySelector('.dsh-sc-group-head').className, w1.querySelector('.dsh-sc-group-head').className, 'only the active pin glyph distinguishes the folder row')
   } finally {
     await unmount(root)
   }
@@ -3516,7 +3560,7 @@ test('Session time dropdown modes control rows, pins, dock rows, and tooltips in
     assert.equal(wt.classList.contains('is-compact-row'), false, 'always-show keeps the regular row presentation with concrete time')
     assert.ok(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'))
     assert.equal(wt.getAttribute('title'), null)
-    const wp = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
+    const wp = document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id="wp"]')
     assert.equal(wp.hasAttribute('data-dsh-sc-time-hidden'), false)
     const gt = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
     assert.ok(gt.querySelector('.dsh-sc-row-meta').textContent.includes('2 小时前'))
@@ -3538,7 +3582,7 @@ test('Session time dropdown modes control rows, pins, dock rows, and tooltips in
     assert.equal(wt.getAttribute('title'), null)
     assert.ok(wt.classList.contains('is-compact-row'))
     assert.equal(wt.querySelector('.dsh-sc-row-time'), null)
-    assert.equal(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]').hasAttribute('data-dsh-sc-time-hidden'), true)
+    assert.equal(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id="wp"]').hasAttribute('data-dsh-sc-time-hidden'), true)
     const gt = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
     assert.equal(gt.hasAttribute('data-dsh-sc-time-hidden'), true)
     assert.equal(gt.getAttribute('title'), null)
@@ -3562,7 +3606,7 @@ test('Session time dropdown modes control rows, pins, dock rows, and tooltips in
     assert.equal(wt.hasAttribute('data-dsh-sc-time-hidden'), true)
     assert.equal(wt.getAttribute('title'), '更新时间：2026-06-17 09:00:00')
     assert.equal(wt.querySelector('.dsh-sc-row-meta').textContent.includes('3 小时前'), false)
-    const wp = document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]')
+    const wp = document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id="wp"]')
     assert.equal(wp.getAttribute('title'), '更新时间：2026-05-01 12:00:00')
     const gt = document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]')
     assert.equal(gt.getAttribute('title'), '更新时间：2026-06-17 10:00:00')
@@ -3943,15 +3987,24 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     await flush(0)
   }
   try {
-    assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'list')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
+    assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'general')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="defaultViewMode"] select').value, 'grouped')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="defaultFilter"] select').value, 'all')
+    await changeSelect('defaultViewMode', 'flat')
+    await changeSelect('defaultFilter', 'pending')
+    assert.equal(form.getSnapshot().user.defaultViewMode, 'flat')
+    assert.equal(form.getSnapshot().user.defaultFilter, 'pending')
+    await changeSelect('defaultViewMode', 'grouped')
+    await changeSelect('defaultFilter', 'all')
     assert.equal(document.querySelector('[data-dsh-sc-setting="displayDensity"] select').value, 'comfortable')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="showSessionBranch"] [role="switch"]').getAttribute('aria-checked'), 'true')
     await changeSelect('displayDensity', 'compact')
     assert.equal(form.getSnapshot().user.displayDensity, 'compact')
     await changeSelect('displayDensity', 'comfortable')
     assert.equal(form.getSnapshot().user.displayDensity, 'comfortable')
+    await openCategory('会话与工作区')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="showSessionBranch"] [role="switch"]').getAttribute('aria-checked'), 'true')
     await toggleSwitch('showSessionBranch')
     assert.equal(form.getSnapshot().user.showSessionBranch, false)
     await toggleSwitch('showSessionBranch')
@@ -3978,13 +4031,13 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     assert.equal(form.getSnapshot().user.sessionTimeDisplay, 'hover')
     assert.equal(form.getSnapshot().user.timeGroupsMode, 'all', 'time display changes independently of grouping')
 
-    await openCategory('置顶')
-    assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'pins')
-    assert.equal(document.querySelector('[data-dsh-sc-setting="pinKeepGlobalDuplicates"] [role="switch"]').getAttribute('aria-checked'), 'false', 'global pinned sessions are hidden from ordinary lists by default')
+    assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'session')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="workspaceIcons"] [role="switch"]').getAttribute('aria-checked'), 'true')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="pinKeepGlobalDuplicates"] [role="switch"]').getAttribute('aria-checked'), 'true', 'hide-duplicate-pinned-objects is on by default')
     assert.equal(document.querySelector('[data-dsh-sc-setting="pinHideDuplicates"]'), null, 'only the retention-oriented switch is shown')
     await toggleSwitch('pinKeepGlobalDuplicates')
     assert.equal(form.getSnapshot().user.pinKeepGlobalDuplicates, true)
-    assert.equal(document.querySelector('[data-dsh-sc-setting="pinKeepGlobalDuplicates"] [role="switch"]').getAttribute('aria-checked'), 'true')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="pinKeepGlobalDuplicates"] [role="switch"]').getAttribute('aria-checked'), 'false')
     await toggleSwitch('pinKeepGlobalDuplicates')
     assert.equal(form.getSnapshot().user.pinKeepGlobalDuplicates, false)
     await changeSelect('pinMode', 'workspace')
@@ -3994,7 +4047,7 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     await toggleSwitch('pinSessions')
     assert.equal(document.querySelector('[data-dsh-sc-setting="pinMode"] select').value, 'workspace', 'pin preference restored after parent toggle')
 
-    await openCategory('快捷操作')
+    await openCategory('高级设置')
     await toggleSwitch('locateCurrentSession')
     assert.equal(document.querySelector('[data-dsh-sc-setting="locateSwitchWorkspace"]'), null)
     await toggleSwitch('locateCurrentSession')
@@ -4007,14 +4060,25 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     assert.ok(document.querySelector('[data-dsh-sc-setting="hideUnavailableStop"]'))
     assert.ok(document.querySelector('[data-dsh-sc-setting="sessionSearch"]'))
 
-    await openCategory('高级')
     assert.ok(document.querySelector('[data-dsh-sc-setting="stableOrder"]'))
-    assert.ok(document.querySelector('[data-dsh-sc-setting="rememberScroll"]'))
+    assert.equal(document.querySelector('[data-dsh-sc-settings-category]').getAttribute('data-dsh-sc-settings-category'), 'advanced')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="stableOrder"]').closest('[data-dsh-sc-settings-fold="performance"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-setting="stopSession"]').closest('[data-dsh-sc-settings-fold="compatibility"]'))
+    assert.equal(document.querySelector('[data-dsh-sc-settings-fold="performance"]').hasAttribute('open'), false, 'advanced performance options start folded')
+    await openCategory('活动会话')
     await toggleSwitch('dockEnabled')
     assert.equal(document.querySelector('[data-dsh-sc-setting="dockCounts"]'), null)
     assert.equal(document.querySelector('[data-dsh-sc-setting="dockPersistCollapsed"]'), null)
     await toggleSwitch('dockEnabled')
     assert.ok(document.querySelector('[data-dsh-sc-setting="dockCounts"]'))
+    assert.ok(document.querySelector('[data-dsh-sc-setting="dockDisplayMode"]'))
+    await changeSelect('dockDisplayMode', 'hidden')
+    assert.equal(form.getSnapshot().user.dockDisplayMode, 'hidden')
+    await changeSelect('dockDisplayMode', 'always')
+    assert.equal(form.getSnapshot().user.dockDisplayMode, 'always')
+    assert.equal(document.querySelector('[data-dsh-sc-setting="dockHideWhenEmpty"]'), null, 'legacy empty-state switch is hidden')
+    assert.ok(document.querySelector('[data-dsh-sc-setting="dockNarrowBadge"]'))
+    await openCategory('高级设置')
     const reset = document.querySelector('[data-dsh-sc-setting="reset"] button')
     assert.ok(reset)
     await act(async () => { click(reset); await Promise.resolve() })
@@ -4023,7 +4087,7 @@ test('settings tabs update grouping/time-display controls live, hide children wi
     assert.ok(document.querySelector('[data-dsh-sc-setting="reset"]'))
     assert.ok(document.querySelector('[role="status"]').textContent.includes('已恢复默认设置'))
     assert.equal(view.getSnapshot().sidebarMode, 'enhanced', 'reset does not switch sidebar mode')
-    await openCategory('会话列表')
+    await openCategory('会话与工作区')
     assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select').value, 'all')
     assert.equal(document.querySelector('[data-dsh-sc-setting="sessionTimeDisplay"] select').value, 'smart')
     assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'true')
@@ -4099,7 +4163,7 @@ test('legacy stored time switches display as migrated dropdown values and can be
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(React.createElement(core.SettingsPage, { form, locale: null, stores: { view } }))
+    root.render(React.createElement(core.SettingsPage, { form, locale: null, stores: { view }, initialCategory: 'session' }))
   })
   try {
     const modeSelect = document.querySelector('[data-dsh-sc-setting="timeGroupsMode"] select')
@@ -4128,7 +4192,7 @@ test('time-dimension chips toggle independently, keep at least one active, hide 
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(React.createElement(core.SettingsPage, { form, locale: null, stores: { view } }))
+    root.render(React.createElement(core.SettingsPage, { form, locale: null, stores: { view }, initialCategory: 'session' }))
   })
   const chips = () => Array.from(document.querySelectorAll('[data-dsh-sc-setting="timeGroupDimensions"] .dsh-sc-dimension-chip'))
   const chip = label => chips().find(button => button.textContent === label)
@@ -4173,12 +4237,12 @@ test('time-dimension chips toggle independently, keep at least one active, hide 
     assert.equal(document.querySelector('[data-dsh-sc-setting="timeGroupsCollapsible"] [role="switch"]').getAttribute('aria-checked'), 'true')
 
     const tabs = document.querySelector('[data-segmented="设置分类"]')
-    const advancedTab = Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === '高级')
+    const advancedTab = Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === '高级设置')
     await act(async () => { click(advancedTab) })
     await flush(0)
     await act(async () => { click(document.querySelector('[data-dsh-sc-setting="reset"] button')); await Promise.resolve() })
     await flush(0)
-    await act(async () => { click(Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === '会话列表')) })
+    await act(async () => { click(Array.from(tabs.querySelectorAll('button')).find(button => button.textContent === '会话与工作区')) })
     await flush(0)
     assert.deepEqual(chips().map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'true', 'false', 'true'], 'restore defaults returns to the three-bucket default')
   } finally {
@@ -4201,7 +4265,7 @@ test('enabled time dimensions filter ordinary rows in each grouped view while pi
   let root = await mountAtFixedNow(c.element, host)
   try {
     assert.deepEqual(timeGroupIds(), [['today', ['wt']]])
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'), 'workspace pin remains at the top')
+    assert.ok(document.querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows .dsh-sc-row[data-session-id="wp"]'), 'workspace pin remains at the top of its selected folder')
     assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="wp"]'), null)
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'), 'global pinned area is independent')
     assert.equal(document.querySelector('.dsh-sc-time-group [data-session-id="gt"]'), null)
@@ -4215,7 +4279,7 @@ test('enabled time dimensions filter ordinary rows in each grouped view while pi
   root = await mountAtFixedNow(c.element, host)
   try {
     assert.deepEqual(timeGroupIds(), [['today', ['wt']]])
-    assert.ok(document.querySelector('[data-dsh-sc-time-pinned] .dsh-sc-row[data-session-id="wp"]'))
+    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="wp"]'), null, 'Recent keeps no separate workspace-pin top group, so disabled time dimensions hide its ordinary row')
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
   } finally {
     await unmount(root)
@@ -4605,7 +4669,7 @@ test('compact double-row toolbar hosts one dynamic view toggle before locate, se
     await act(async () => { click(toggle) })
     assert.equal(c.stores.view.getSnapshot().viewMode, 'flat')
     assert.equal(c.stores.view.getSnapshot().workspaceId, null)
-    assert.equal(c.stores.view.getSnapshot().filter, 'pending', 'switching view preserves the active status filter')
+    assert.equal(c.stores.view.getSnapshot().filter, 'all', 'Recent gets its own default filter while grouped keeps Pending')
     toggle = document.querySelector('.dsh-sc-topbar-view-toggle')
     assert.equal(toggle.getAttribute('data-dsh-sc-view-toggle'), 'flat')
     assert.equal(toggle.getAttribute('aria-label'), recentHint)
@@ -4633,6 +4697,940 @@ test('compact double-row toolbar hosts one dynamic view toggle before locate, se
     assert.equal(document.querySelector('.dsh-sc-topbar-view-toggle'), null, 'single-workspace toolbar hides the redundant all-views switch')
     assert.ok(document.querySelector('.dsh-sc-topbar .dsh-sc-locate-btn'))
     assert.ok(document.querySelector('.dsh-sc-topbar .dsh-sc-search-toggle'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('the global pinned area contains only sessions while a pinned workspace stays an ordinary top-priority folder', async () => {
+  setupDom({ header: false })
+  const c = createHarness({
+    config: { pinMode: 'global', pinWorkspaces: true, pinKeepGlobalDuplicates: false },
+    view: {
+      pinnedWorkspaces: ['w1'],
+      pinnedOrder: ['c', 'b'],
+      pinScopes: { c: 'global', b: 'workspace' },
+      pinnedMixedOrder: ['workspace:w1', 'session:c'],
+    },
+  })
+  c.workspaces.pinnedSessionIds = ['b', 'c']
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const section = document.querySelector('.dsh-sc-pinned-section')
+    assert.ok(section, 'global session pinned area is rendered')
+    const tokens = Array.from(section.querySelectorAll('.dsh-sc-global-pin-list > [data-dsh-sc-global-pin-token]'))
+      .map(node => node.getAttribute('data-dsh-sc-global-pin-token'))
+    assert.deepEqual(tokens, ['session:c'], 'global pins never create a workspace token or folder row')
+    assert.equal(section.querySelector('[data-workspace-id]'), null)
+    assert.equal(section.querySelectorAll('[data-session-id="c"]').length, 1)
+    assert.ok(section.querySelector('[data-session-id="c"]').closest('[data-dsh-sc-global-pin-token="session:c"]'))
+    assert.equal(document.querySelector('.dsh-sc-sidebar').querySelectorAll('[data-session-id="c"]').length, 1)
+    const sections = Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-group-section[data-dsh-sc-workspace-id]'))
+    assert.deepEqual(sections.map(node => node.getAttribute('data-dsh-sc-workspace-id')), ['w1', 'w2'], 'the pinned workspace is the first ordinary folder group')
+    const folder = sections[0]
+    assert.equal(folder.closest('.dsh-sc-folder-time-group'), null, 'the pinned folder is not repeated in a time bucket')
+    assert.equal(folder.className, sections[1].className, 'pinned and ordinary folders use the same section class')
+    assert.deepEqual(Array.from(folder.querySelectorAll('.dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')), ['b', 'a'],
+      'workspace-scoped pins lead ordinary sessions inside the same folder body')
+    assert.equal(document.querySelectorAll('.dsh-sc-group-section [data-session-id="a"]').length, 1)
+
+    const create = folder.querySelector('.dsh-sc-group-new')
+    await act(async () => { click(create) })
+    assert.deepEqual(c.calls.start, ['w1'], 'new session starts directly in the pinned workspace')
+
+    const toggle = folder.querySelector('.dsh-sc-group-toggle')
+    await act(async () => { click(toggle) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['workspace:w1'], true)
+    await flush(280)
+    assert.equal(folder.querySelector('[data-session-id="a"]'), null, 'collapsed pinned folder releases hidden rows after the fold animation')
+    await act(async () => { click(toggle) })
+    await flush(10)
+    assert.ok(folder.querySelector('[data-session-id="a"]'))
+
+    const unpinWorkspace = folder.querySelector('.dsh-sc-group-pin')
+    await act(async () => { click(unpinWorkspace) })
+    assert.deepEqual(c.stores.view.getSnapshot().pinnedWorkspaces, [])
+    assert.equal(c.stores.view.getSnapshot().pinScopes.c, 'global', 'unpinning the workspace never changes session pin scope')
+    assert.ok(document.querySelector('[data-dsh-sc-global-pin-token="session:c"]'))
+    assert.ok(document.querySelector('.dsh-sc-folder-time-group [data-dsh-sc-workspace-id="w1"] [data-session-id="a"]'), 'the unpinned workspace returns to its time group with all rows intact')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('a global-only pin stays out of its pinned workspace folder while ordinary siblings and single-workspace navigation stay intact', async () => {
+  setupDom({ header: false })
+  const c = createHarness({
+    config: { pinMode: 'global', pinWorkspaces: true, pinKeepGlobalDuplicates: false },
+    view: {
+      pinnedWorkspaces: ['w1'],
+      pinnedOrder: ['a'],
+      pinScopes: { a: 'global' },
+      pinnedMixedOrder: ['workspace:w1', 'session:a'],
+    },
+  })
+  c.workspaces.pinnedSessionIds = ['a']
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const sidebar = document.querySelector('.dsh-sc-sidebar')
+    assert.equal(sidebar.querySelectorAll('[data-session-id="a"]').length, 1)
+    assert.ok(sidebar.querySelector('[data-session-id="a"]').closest('[data-dsh-sc-global-pin-token="session:a"]'))
+    const folder = sidebar.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="w1"]')
+    assert.ok(folder, 'the pinned workspace remains the top-priority folder in the ordinary workspace list')
+    assert.equal(folder.querySelector('[data-session-id="a"]'), null, 'the global-only session is omitted from its folder by the existing dedupe setting')
+    assert.ok(folder.querySelector('[data-session-id="b"]'))
+
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w2"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w2')
+    assert.equal(document.querySelector('[data-dsh-sc-workspace-id="w1"]'), null, 'single-workspace view never shows other workspace folders, pinned or not')
+    assert.ok(document.querySelector('.dsh-sc-pinned-section [data-session-id="a"]'), 'the global pinned session remains available across workspace scope')
+    assert.ok(document.querySelector('.dsh-sc-single-workspace-list [data-session-id="c"]'))
+
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w1"]')) })
+    assert.ok(document.querySelector('.dsh-sc-pinned-section [data-session-id="a"]'))
+    const selectedRows = Array.from(document.querySelectorAll('.dsh-sc-single-workspace-list .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id'))
+    assert.deepEqual(selectedRows, ['b'], 'the selected workspace shows its remaining folder rows once, without a separate pinned worktree')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('dragging pinned workspace folder rows reorders folder priority without touching global session pins', async () => {
+  setupDom({ header: false })
+  const c = createHarness({
+    config: { pinMode: 'global', pinWorkspaces: true, pinDragSort: true },
+    view: {
+      pinnedWorkspaces: ['w1', 'w2'],
+      pinnedOrder: ['c'],
+      pinScopes: { c: 'global' },
+      pinnedMixedOrder: ['workspace:w1', 'session:c', 'workspace:w2'],
+    },
+  })
+  c.workspaces.pinnedSessionIds = ['c']
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const headOf = id => document.querySelector(`.dsh-sc-group-section[data-dsh-sc-workspace-id="${id}"] > .dsh-sc-group-head`)
+    const source = headOf('w1')
+    const target = headOf('w2')
+    assert.equal(source.getAttribute('draggable'), 'true')
+    assert.equal(target.getAttribute('draggable'), 'true')
+    const before = c.stores.view.getSnapshot()
+    stubRect(target, 100, 32)
+    await act(async () => { dispatchDrag(source, 'dragstart') })
+    await act(async () => { dispatchDrag(target, 'dragover', { clientY: 120 }) })
+    await act(async () => { dispatchDrag(target, 'drop', { clientY: 120 }) })
+    const view = c.stores.view.getSnapshot()
+    assert.deepEqual(view.pinnedWorkspaces, ['w2', 'w1'], 'dropping in the lower half places the dragged folder after its pinned peer')
+    assert.deepEqual(view.pinnedOrder, before.pinnedOrder, 'folder priority never rewrites global session order')
+    assert.deepEqual(view.pinScopes, before.pinScopes, 'folder priority never changes session pin scope')
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-group-section[data-dsh-sc-workspace-id]')).map(node => node.getAttribute('data-dsh-sc-workspace-id')),
+      ['w2', 'w1'], 'the priority folders render in their new stable order')
+    assert.deepEqual(view.pinnedMixedOrder.filter(token => token.startsWith('workspace:')).map(token => token.slice('workspace:'.length)),
+      ['w2', 'w1'], 'legacy mixed tokens remain synchronized for compatibility')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('single-workspace views show only global pinned sessions on top and keep workspace-scoped pins inside the selected folder list', async () => {
+  setupDom({ header: false })
+  const c = createHarness({
+    config: { pinMode: 'global', pinWorkspaces: true, pinKeepGlobalDuplicates: false },
+    view: {
+      pinnedWorkspaces: ['w1'],
+      pinnedOrder: ['c', 'b'],
+      pinScopes: { c: 'global', b: 'workspace' },
+      pinnedMixedOrder: ['workspace:w1', 'session:c'],
+    },
+  })
+  c.workspaces.pinnedSessionIds = ['b', 'c']
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w1"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w1')
+    const sidebar = document.querySelector('.dsh-sc-sidebar')
+    const single = sidebar.querySelector('[data-dsh-sc-single-workspace="w1"]')
+    assert.ok(single, 'the selected workspace keeps one ordinary internal row list')
+    assert.equal(sidebar.querySelector('[data-dsh-sc-pinned-workspace]'), null)
+    assert.deepEqual(Array.from(single.querySelector(':scope > .dsh-sc-rows').querySelectorAll('.dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')), ['b'],
+      'workspace-scoped pins lead the selected folder body without a subgroup heading')
+    assert.ok(single.querySelector('.dsh-sc-time-group [data-session-id="a"]'), 'ordinary workspace rows stay in their own time groups inside the same folder list')
+    assert.equal(sidebar.querySelectorAll('.dsh-sc-row[data-session-id="a"]').length, 1)
+    assert.equal(sidebar.querySelectorAll('.dsh-sc-row[data-session-id="b"]').length, 1)
+    assert.ok(sidebar.querySelector('.dsh-sc-pinned-section [data-dsh-sc-global-pin-token="session:c"]'), 'global pinned sessions from another workspace stay accessible')
+    assert.ok(!sidebar.querySelector('.dsh-sc-pinned-section [data-workspace-id]'), 'the pinned workspace folder is never placed in the global area')
+    await act(async () => { click(sidebar.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w2"]')) })
+    assert.equal(document.querySelector('[data-dsh-sc-workspace-id="w1"]'), null, 'other workspace folders are not duplicated in single-workspace view')
+    assert.ok(document.querySelector('.dsh-sc-pinned-section [data-dsh-sc-global-pin-token="session:c"]'))
+    assert.ok(document.querySelector('.dsh-sc-single-workspace-list [data-session-id="d"]'))
+    assert.equal(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id="c"]').length, 1)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('workspace and Recent views remember filter, region folds, and scroll independently', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ config: { timeGroupsMode: 'all', timeGroupsCollapsible: true } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('#dsh-sc-filter-pending')) })
+    assert.equal(c.stores.view.getSnapshot().filter, 'pending', 'pending interactions win over running for the grouped filter')
+    const groupedHead = document.querySelector('[data-dsh-sc-folder-time-group] .dsh-sc-time-head')
+    assert.ok(groupedHead)
+    await act(async () => { click(groupedHead) })
+    const groupedView = c.stores.view.getSnapshot()
+    assert.equal(groupedView.filter, 'pending')
+    assert.equal(groupedView.collapsed['time-group:today'], true)
+    const sidebar = document.querySelector('.dsh-sc-sidebar')
+    sidebar.scrollTop = 96
+    await act(async () => { sidebar.dispatchEvent(new dom.window.Event('scroll')) })
+
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="grouped"]')) })
+    let flatView = c.stores.view.getSnapshot()
+    assert.equal(flatView.viewMode, 'flat')
+    assert.equal(flatView.filter, 'all', 'Recent starts with its own filter instead of inheriting grouped Pending')
+    assert.equal(flatView.collapsed['time-group:today'], undefined, 'Recent starts with its own time folds')
+    await act(async () => { click(document.querySelector('#dsh-sc-filter-unread')) })
+    const recentHead = document.querySelector('.dsh-sc-recent-time-list .dsh-sc-time-head')
+    assert.ok(recentHead)
+    await act(async () => { click(recentHead) })
+    flatView = c.stores.view.getSnapshot()
+    assert.equal(flatView.filter, 'unread')
+    assert.equal(flatView.collapsed['time-group:today'], true)
+    sidebar.scrollTop = 212
+    await act(async () => { sidebar.dispatchEvent(new dom.window.Event('scroll')) })
+
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="flat"]')) })
+    let restored = c.stores.view.getSnapshot()
+    assert.equal(restored.viewMode, 'grouped')
+    assert.equal(restored.filter, 'pending')
+    assert.equal(restored.collapsed['time-group:today'], true)
+    assert.equal(document.querySelector('.dsh-sc-sidebar').scrollTop, 96)
+
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="grouped"]')) })
+    restored = c.stores.view.getSnapshot()
+    assert.equal(restored.viewMode, 'flat')
+    assert.equal(restored.filter, 'unread')
+    assert.equal(document.querySelector('.dsh-sc-sidebar').scrollTop, 212)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('activity empty state, compact counts, and narrow icon badge share the same primary-state classification', async () => {
+  setupDom({ header: false })
+  const idleStatuses = () => new Map(['a', 'b', 'c', 'd'].map(id => [id, { running: false, completionUnread: false, pendingInteraction: undefined }]))
+  const c = createHarness({ wide: true, statuses: idleStatuses() })
+  const host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(c.element, host)
+  try {
+    const rerender = async () => act(async () => { root.render(React.createElement(c.element.type, { ...c.element.props })) })
+    assert.equal(document.querySelector('[data-dsh-sc-dock]'), null, 'auto mode hides the dock while nothing is active')
+    assert.equal(document.querySelector('[data-dsh-sc-dock-root]'), null, 'auto-hidden dock leaves no footer root or placeholder')
+    assert.ok(!document.querySelector('[data-dsh-sc-activity-badge]'))
+    await act(async () => { c.setStatuses(new Map([['a', { running: true, completionUnread: false, pendingInteraction: undefined }], ['b', { running: false, completionUnread: true, pendingInteraction: undefined }], ['c', { running: false, completionUnread: false, pendingInteraction: { kind: 'plan' } }], ['d', { running: false, completionUnread: false, pendingInteraction: { kind: 'question' } }]])) })
+    await rerender()
+    const dock = document.querySelector('[data-dsh-sc-dock]')
+    assert.ok(!dock.hasAttribute('data-dsh-sc-dock-empty'))
+    assert.ok(dock.textContent.includes('待确认') && dock.textContent.includes('未读') && dock.textContent.includes('运行中'))
+    assert.ok(visualCSS.includes('.dsh-sc-dock-count--pending { color: var(--dsw-alias-state-warn-primary); }'))
+    assert.equal(dock.querySelectorAll('.dsh-sc-dock-row').length, 4)
+    await act(async () => { click(dock.querySelector('.dsh-sc-dock-toggle')) })
+    assert.ok(dock.querySelector('.dsh-sc-dock-toggle').getAttribute('aria-expanded') === 'false')
+    await flush(280)
+    assert.equal(dock.querySelectorAll('.dsh-sc-dock-row').length, 0, 'collapsed dock rows unmount after the transition')
+    await unmount(root)
+    root = null
+
+    const narrow = createHarness({ wide: false })
+    const narrowHost = document.createElement('div')
+    document.body.appendChild(narrowHost)
+    root = await mount(narrow.element, narrowHost)
+    const badge = document.querySelector('[data-dsh-sc-activity-badge]')
+    assert.ok(badge, 'narrow rail keeps a compact activity badge')
+    assert.equal(badge.querySelector('.dsh-sc-activity-badge-count').textContent, '3')
+    assert.ok(badge.getAttribute('aria-label').includes('3'))
+    assert.equal(document.getElementById('native-parent').querySelector('.dsh-sc-sidebar'), null)
+  } finally {
+    if (root) await unmount(root)
+  }
+})
+
+test('workspace Emoji picker searches, remembers recents, uses workspace IDs, and restores the default folder icon', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  c.workspaces.items[1].title = c.workspaces.items[0].title
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    await act(async () => { c.stores.dialog.set({ ...c.stores.dialog.getSnapshot(), iconWorkspaceId: 'w1' }) })
+    const dialog = document.querySelector('[data-dsh-sc-icon-picker="w1"]')
+    assert.ok(dialog, 'the lightweight icon picker opens for the target workspace')
+    const inputNode = dialog.querySelector('input[type="search"]')
+    await act(async () => { input(inputNode, '测试') })
+    const matches = Array.from(dialog.querySelectorAll('[data-dsh-sc-emoji]')).map(node => node.getAttribute('data-dsh-sc-emoji'))
+    assert.ok(matches.includes('🧪'), 'search matches localized keywords rather than only the glyph')
+    assert.ok(!matches.includes('🚀'))
+    const chosen = Array.from(dialog.querySelectorAll('[data-dsh-sc-emoji]')).find(node => node.getAttribute('data-dsh-sc-emoji') === '🧪')
+    assert.ok(chosen)
+    await act(async () => { click(chosen) })
+    assert.deepEqual(c.stores.workspaceIcons.getSnapshot().byWorkspace, { w1: '🧪' }, 'the icon is stored under the stable workspace ID')
+    assert.equal(c.stores.workspaceIcons.getSnapshot().recent[0], '🧪')
+    assert.equal(c.stores.dialog.getSnapshot().iconWorkspaceId, null)
+    const w1Group = document.querySelector('[data-dsh-sc-workspace-id="w1"]')
+    assert.ok(w1Group.querySelector('.dsh-sc-group-toggle .dsh-sc-chevron'), 'fold arrow remains a separate leading element')
+    assert.equal(w1Group.querySelector('.dsh-sc-workspace-emoji').textContent, '🧪')
+    const sameTitleOther = c.workspaces.items[1].workspaceId
+    await act(async () => { c.stores.dialog.set({ ...c.stores.dialog.getSnapshot(), iconWorkspaceId: sameTitleOther }) })
+    const otherDialog = document.querySelector(`[data-dsh-sc-icon-picker="${sameTitleOther}"]`)
+    assert.equal(Array.from(otherDialog.querySelectorAll('[data-dsh-sc-emoji]')).find(node => node.getAttribute('data-dsh-sc-emoji') === '🧪').getAttribute('aria-pressed'), 'false')
+    await act(async () => { click(Array.from(otherDialog.querySelectorAll('[data-dsh-sc-emoji]')).find(node => node.getAttribute('data-dsh-sc-emoji') === '🚀')) })
+    assert.deepEqual(c.stores.workspaceIcons.getSnapshot().byWorkspace, { w1: '🧪', [sameTitleOther]: '🚀' }, 'same-title workspaces stay independent')
+    await act(async () => { c.stores.dialog.set({ ...c.stores.dialog.getSnapshot(), iconWorkspaceId: 'w1' }) })
+    const dialogNode = document.querySelector('[data-modal="工作区图标"]')
+    const restoreButton = Array.from(dialogNode.querySelectorAll('button')).find(button => button.textContent.includes('恢复默认文件夹'))
+    assert.ok(restoreButton)
+    await act(async () => { click(restoreButton) })
+    assert.equal(c.stores.workspaceIcons.getSnapshot().byWorkspace.w1, undefined)
+    assert.equal(c.stores.workspaceIcons.getSnapshot().byWorkspace[sameTitleOther], '🚀')
+    assert.ok(w1Group.querySelector('[data-icon="folder-open"], [data-icon="folder-close"]'))
+    assert.equal(c.stores.workspaceIcons.getSnapshot().recent[0], '🚀', 'recents keep the most recently chosen glyph first')
+  } catch (error) {
+    throw error
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('inline and hover reply previews load on demand from existing assistant text, stay bounded, and invalidate by updatedAt', async () => {
+  setupDom({ header: false })
+  const previewText = { a: '第一版 **回答**，带 `code`。', b: '', c: 'Gamma answer', d: '' }
+  const usingCalls = []
+  const sessionUsing = (id, options, operation) => {
+    usingCalls.push({ id, source: options.source })
+    const entries = [
+      { type: 'event', event: { type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '隐藏思考过程' }, { type: 'tool-call', text: 'tool secret' }, { type: 'text', text: previewText[id] }] } } } },
+    ]
+    return Promise.resolve(operation({ binding: { eventSource: { getSnapshot: () => ({ entries }) } } }))
+  }
+  const off = createHarness({ sessionUsing })
+  let host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(off.element, host)
+  assert.equal(usingCalls.length, 0, 'the default no-preview mode never reads history')
+  assert.equal(document.querySelector('[data-dsh-sc-reply-preview]'), null)
+  await unmount(root)
+
+  const form = statefulForm({ replyPreviewMode: 'inline' })
+  const c = createHarness({ form, liveConfig: true, sessionUsing, viewMode: 'flat' })
+  host = document.getElementById('native-parent').nextElementSibling
+  root = await mount(c.element, host)
+  try {
+    await flush(30)
+    assert.deepEqual([...new Set(usingCalls.map(call => call.id))].sort(), ['a', 'b', 'c', 'd'], 'only each visible session is requested once')
+    const previewA = document.querySelector('[data-session-id="a"] [data-dsh-sc-reply-preview="inline"]')
+    assert.ok(previewA)
+    assert.equal(previewA.textContent, '第一版 回答，带 code。')
+    assert.ok(!previewA.textContent.includes('隐藏思考过程') && !previewA.textContent.includes('tool secret'))
+    assert.equal(document.querySelector('[data-session-id="b"] [data-dsh-sc-reply-preview]'), null, 'an empty assistant answer renders no placeholder')
+
+    const before = usingCalls.length
+    const list = c.getList()
+    c.setList({ ...list, byId: { ...list.byId, a: { ...list.byId.a, updatedAt: list.byId.a.updatedAt + 1 } } })
+    previewText.a = '第二版回答'
+    await act(async () => { root.render(React.createElement(c.element.type, { ...c.element.props })) })
+    await flush(30)
+    assert.ok(usingCalls.length > before, 'a changed updatedAt invalidates the preview cache entry')
+    const refreshed = document.querySelector('[data-session-id="a"] [data-dsh-sc-reply-preview="inline"]')
+    assert.equal(refreshed.textContent, '第二版回答')
+
+    const afterInvalidation = usingCalls.length
+    await act(async () => { c.setStatuses(new Map([...c.getStatuses()].map(([id, state]) => [id, { ...state, running: !state.running }]))) })
+    await act(async () => { root.render(React.createElement(c.element.type, { ...c.element.props })) })
+    await flush(20)
+    assert.equal(usingCalls.length, afterInvalidation, 'status-only updates reuse the bounded preview cache')
+    await unmount(root)
+    root = null
+
+    await act(async () => { form.set('replyPreviewMode', 'hover') })
+    root = await mount(c.element, host)
+    const hoverBefore = usingCalls.length
+    const rowA = document.querySelector('.dsh-sc-row[data-session-id="a"]')
+    await act(async () => { rowA.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true })) })
+    await flush(20)
+    const popover = document.querySelector('[data-session-id="a"] [data-dsh-sc-reply-preview="hover"]')
+    assert.ok(popover, 'hover mode reveals a floating preview without changing row layout')
+    assert.equal(popover.textContent, '第二版回答')
+    assert.ok(usingCalls.length >= hoverBefore)
+  } finally {
+    if (root) await unmount(root)
+  }
+})
+
+test('locating a session hidden behind a workspace preview expands only the needed preview and highlights it', async () => {
+  setupDom({ header: false })
+  const fixture = withCurrentSession(groupPreviewFixture(), 'p8')
+  const c = groupPreviewHarness({ fixture, config: { previewSessionLimit: '5' } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    assert.equal(document.querySelector('[data-session-id="p8"]'), null, 'the sixth ordinary row starts behind Show more')
+    assert.ok(document.querySelector('[data-dsh-sc-show-more="workspace:parent"]'))
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(40)
+    const located = document.querySelector('.dsh-sc-row[data-session-id="p8"].is-located')
+    assert.ok(located, 'locator reveals and highlights the target row')
+    assert.ok(located.closest('[data-dsh-sc-workspace-id="parent"]'))
+    assert.ok(visualCSS.includes('box-shadow: inset 0 0 0 2px var(--dsw-alias-state-business-primary);'))
+    assert.ok(visualCSS.includes('@keyframes dsh-sc-locate-pulse'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('locating a workspace-pinned session expands its collapsed priority folder and clears a filter that hid it', async () => {
+  setupDom({ header: false })
+  const c = createHarness({
+    config: { pinMode: 'global', pinWorkspaces: true, locateExpandCollapsed: true },
+    view: {
+      filter: 'pending', pinnedWorkspaces: ['w1'], pinnedOrder: ['b'], pinScopes: { b: 'workspace' },
+      pinnedAreaCollapsed: true, collapsed: { 'workspace:w1': true },
+    },
+  })
+  c.workspaces.pinnedSessionIds = ['b']
+  const list = c.getList()
+  c.setList({ ...list, byId: { ...list.byId, b: { ...list.byId.b, retainedBy: { mainView: 1 } } } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-locate-btn')) })
+    await flush(320)
+    const view = c.stores.view.getSnapshot()
+    assert.equal(view.pinnedAreaCollapsed, true, 'locating a folder row does not touch the unrelated global-session fold')
+    assert.equal(view.collapsed['workspace:w1'], undefined)
+    assert.equal(view.filter, 'all', 'the status filter hid b even at the folder top, so locating reveals it')
+    assert.ok(document.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="w1"] .dsh-sc-row[data-session-id="b"].is-located'))
+    assert.equal(document.querySelector('[data-dsh-sc-time-pinned]'), null)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('completion unread survives a store reload and clears only on reading, rerunning, or confirmed removal', async () => {
+  setupDom({ header: false })
+  dom.window.localStorage.removeItem(core.STORAGE.unread)
+  const c = createHarness({ wide: true })
+  c.stores.unread = core.createStore(core.STORAGE.unread, { ids: [] })
+  const host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(c.element, host)
+  try {
+    await flush(10)
+    assert.ok(JSON.parse(dom.window.localStorage.getItem(core.STORAGE.unread)).ids.includes('b'))
+    await unmount(root)
+    const later = createHarness({
+      wide: true,
+      statuses: new Map(['a', 'b', 'c', 'd'].map(id => [id, { running: false, completionUnread: false, pendingInteraction: undefined }])),
+    })
+    later.stores.unread = core.createStore(core.STORAGE.unread, { ids: [] })
+    root = await mount(later.element, host)
+    await flush(10)
+    assert.ok(JSON.parse(dom.window.localStorage.getItem(core.STORAGE.unread)).ids.includes('b'), 'completionUnread:false after reload does not erase the reminder')
+    const row = document.querySelector('.dsh-sc-dock-row[data-session-id="b"]')
+    assert.ok(row, 'the remembered completion remains visible in the activity dock')
+    const list = later.getList()
+    await act(async () => { later.setList({ ...list, byId: { ...list.byId, b: { ...list.byId.b, retainedBy: { mainView: 1 } } } }) })
+    await act(async () => { root.render(React.createElement(later.element.type, { ...later.element.props })) })
+    await flush(10)
+    assert.ok(!JSON.parse(dom.window.localStorage.getItem(core.STORAGE.unread)).ids.includes('b'), 'opening the session clears its reminder')
+  } finally {
+    if (root) await unmount(root)
+    dom.window.localStorage.removeItem(core.STORAGE.unread)
+  }
+})
+
+test('inline pin buttons toggle global and workspace pins independently, keep both visible, and undo only the newly added scope', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const rowA = () => document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="a"]')
+  const button = (scope, rootNode = document) => rootNode.querySelector(`[data-dsh-sc-row-pin="${scope}"]`)
+  const refreshNativeWorkspaces = async () => {
+    const current = c.getWorkspaces()
+    c.setWorkspaces({ ...current, pinnedSessionIds: [...current.pinnedSessionIds] })
+    await act(async () => { root.render(React.createElement(c.element.type, { ...c.element.props })) })
+    await flush(10)
+  }
+  try {
+    const buttons = Array.from(rowA().querySelectorAll('[data-dsh-sc-row-pin]'))
+    assert.deepEqual(buttons.map(node => node.getAttribute('data-dsh-sc-row-pin')), ['workspace', 'global'])
+    assert.deepEqual(buttons.map(node => node.getAttribute('title')), ['置顶到工作区', '置顶到全局'])
+    assert.ok(button('workspace').querySelector('[data-icon="workspace-tree"]') && button('global').querySelector('[data-icon="pin"]'))
+    assert.ok(buttons.every(node => node.getAttribute('aria-pressed') === 'false' && !node.classList.contains('is-active')))
+
+    await act(async () => { click(button('workspace')) })
+    await flush(10)
+    await refreshNativeWorkspaces()
+    assert.deepEqual(c.calls.pin, ['a'])
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'workspace')
+    assert.equal(c.stores.toast.getSnapshot().message, '已置顶到工作区置顶区域。')
+    assert.ok(rowA().classList.contains('has-1-active-pin'))
+    assert.ok(button('workspace', rowA()).classList.contains('is-active'))
+    assert.equal(button('workspace', rowA()).getAttribute('title'), '取消工作区内置顶')
+    assert.equal(button('global', rowA()).getAttribute('aria-pressed'), 'false')
+
+    await act(async () => { click(button('workspace', rowA())) })
+    await flush(10)
+    await refreshNativeWorkspaces()
+    assert.deepEqual(c.calls.unpin, ['a'])
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, undefined)
+    assert.equal(c.stores.toast.getSnapshot().message, '已取消工作区内置顶。')
+    assert.ok(!rowA().classList.contains('has-active-pins'))
+
+    await act(async () => { click(button('global', rowA())) })
+    await flush(10)
+    await refreshNativeWorkspaces()
+    assert.deepEqual(c.calls.pin, ['a', 'a'])
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'global')
+    assert.equal(c.stores.toast.getSnapshot().message, '已置顶到全局置顶区域。')
+    assert.ok(rowA().classList.contains('has-1-active-pin'))
+
+    await act(async () => { click(button('workspace', rowA())) })
+    await flush(10)
+    assert.deepEqual(c.calls.pin, ['a', 'a'], 'adding the second pin state does not repeat the native pin call')
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'both')
+    assert.equal(c.stores.toast.getSnapshot().message, '已置顶到工作区置顶区域。')
+    assert.deepEqual(c.stores.toast.getSnapshot().undo, { kind: 'remove-pin-scope', sessionId: 'a', scope: 'workspace' })
+
+    const sidebar = document.querySelector('.dsh-sc-sidebar')
+    const copies = Array.from(sidebar.querySelectorAll('.dsh-sc-row[data-session-id="a"]'))
+    assert.equal(copies.length, 2, 'dual pin appears once in global pins and once at the workspace pinned position')
+    assert.ok(copies.some(node => node.closest('[data-dsh-sc-global-pin-token="session:a"]')))
+    const workspaceCopy = copies.find(node => !node.closest('[data-dsh-sc-global-pin-token]'))
+    assert.ok(workspaceCopy && workspaceCopy.closest('[data-dsh-sc-workspace-id="w1"]'), 'the second copy lives at the owning workspace pinned position')
+    for (const copy of copies) {
+      assert.ok(copy.classList.contains('has-2-active-pins'))
+      assert.equal(button('workspace', copy).getAttribute('aria-pressed'), 'true')
+      assert.equal(button('global', copy).getAttribute('aria-pressed'), 'true')
+    }
+
+    const undo = document.querySelector('[data-dsh-sc-undo-toast] .dsh-sc-undo-action')
+    await act(async () => { click(undo) })
+    await flush(20)
+    assert.deepEqual(c.calls.unpin, ['a'], 'undoing the second-scope addition keeps the native pin for the first scope')
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'global')
+    assert.equal(c.stores.toast.getSnapshot().message, '已撤销置顶。')
+    assert.equal(sidebar.querySelectorAll('.dsh-sc-row[data-session-id="a"]').length, 1)
+
+    // Removing the global side of a dual pin never changes the workspace pin.
+    await act(async () => { click(button('workspace', rowA())) })
+    await flush(10)
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'both')
+    const globalCopy = sidebar.querySelector('[data-dsh-sc-global-pin-token="session:a"]')
+    assert.ok(globalCopy)
+    const unpinCallsBefore = c.calls.unpin.length
+    await act(async () => { click(button('global', globalCopy)) })
+    await flush(10)
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'workspace')
+    assert.equal(c.calls.unpin.length, unpinCallsBefore, 'removing one scope keeps the host pin for the remaining workspace pin')
+    assert.equal(c.stores.toast.getSnapshot().message, '已取消全局置顶。')
+    const remaining = sidebar.querySelector('.dsh-sc-row[data-session-id="a"]')
+    assert.ok(remaining && remaining.closest('[data-dsh-sc-workspace-id="w1"]'), 'the workspace pin remains at its owning workspace pinned position')
+    assert.equal(sidebar.querySelector('[data-dsh-sc-global-pin-token="session:a"]'), null)
+    assert.equal(sidebar.querySelectorAll('.dsh-sc-row-stop').length, 0)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('workspace rows use a direct pin button to promote the same folder without creating a pinned workspace area', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const group = document.querySelector('[data-dsh-sc-workspace-id="w2"]')
+    const pin = group.querySelector('.dsh-sc-group-pin')
+    assert.ok(pin && !pin.classList.contains('is-pinned'))
+    assert.equal(pin.getAttribute('title'), '置顶工作区')
+    await act(async () => { click(pin) })
+    assert.deepEqual(c.stores.view.getSnapshot().pinnedWorkspaces, ['w2'])
+    assert.equal(document.querySelector('[data-dsh-sc-pinned-workspace]'), null)
+    assert.deepEqual(Array.from(document.querySelectorAll('.dsh-sc-group-section[data-dsh-sc-workspace-id]')).map(node => node.getAttribute('data-dsh-sc-workspace-id')),
+      ['w2', 'w1'], 'the pinned workspace is sorted ahead of ordinary folders in the same list')
+    const pinned = document.querySelector('[data-dsh-sc-workspace-id="w2"] .dsh-sc-group-pin')
+    assert.ok(pinned && pinned.classList.contains('is-pinned'))
+    assert.equal(pinned.getAttribute('aria-pressed'), 'true')
+    assert.equal(pinned.getAttribute('title'), '取消置顶工作区')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('always display keeps a one-line idle title and respects manual dock collapse when activity returns; hidden mode renders nothing', async () => {
+  setupDom({ header: false })
+  const idleStatuses = () => new Map(['a', 'b', 'c', 'd'].map(id => [id, { running: false, completionUnread: false, pendingInteraction: undefined }]))
+  const activeStatuses = new Map([['a', { running: true, completionUnread: false, pendingInteraction: undefined }], ['b', { running: false, completionUnread: false, pendingInteraction: undefined }], ['c', { running: false, completionUnread: false, pendingInteraction: undefined }], ['d', { running: false, completionUnread: false, pendingInteraction: undefined }]])
+  const c = createHarness({ wide: true, config: { dockDisplayMode: 'always' }, statuses: idleStatuses() })
+  const host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(c.element, host)
+  const rerender = async () => act(async () => { root.render(React.createElement(c.element.type, { ...c.element.props })) })
+  try {
+    const idle = document.querySelector('[data-dsh-sc-dock-empty]')
+    assert.ok(idle, 'always mode keeps the dock mounted while idle')
+    assert.equal(idle.textContent.trim(), '进行中')
+    assert.ok(!idle.textContent.includes('暂无进行中') && !idle.querySelector('.dsh-sc-dock-toggle'))
+    assert.ok(document.querySelector('.dsh-sc-filter-tabs'), 'status filters remain available')
+    assert.equal(document.querySelector('#dsh-sc-filter-all').getAttribute('aria-label'), '全部 4')
+
+    c.setStatuses(activeStatuses)
+    await rerender()
+    let dock = document.querySelector('[data-dsh-sc-dock]')
+    assert.ok(!dock.hasAttribute('data-dsh-sc-dock-empty'))
+    assert.equal(dock.querySelectorAll('.dsh-sc-dock-row').length, 1)
+    const toggle = dock.querySelector('.dsh-sc-dock-toggle')
+    await act(async () => { click(toggle) })
+    assert.equal(c.stores.dock.getSnapshot().collapsed, true)
+    assert.equal(dock.querySelector('.dsh-sc-dock-toggle').getAttribute('aria-expanded'), 'false')
+    assert.equal(dock.querySelector('.dsh-sc-dock-toggle .dsh-sc-region-arrow').firstElementChild.tagName.toLowerCase(), 'span')
+    assert.ok(dock.querySelector('.dsh-sc-dock-toggle'))
+    assert.ok(dock.querySelector('.dsh-sc-dock-counts'), 'collapsed title keeps right-side counts')
+    await flush(280)
+    assert.equal(dock.querySelectorAll('.dsh-sc-dock-row').length, 0)
+
+    c.setStatuses(idleStatuses())
+    await rerender()
+    assert.equal(document.querySelector('[data-dsh-sc-dock]').textContent.trim(), '进行中')
+    c.setStatuses(new Map(activeStatuses))
+    await rerender()
+    dock = document.querySelector('[data-dsh-sc-dock]')
+    assert.equal(dock.querySelector('.dsh-sc-dock-toggle').getAttribute('aria-expanded'), 'false', 'returning activity respects the user-selected collapse')
+    await flush(280)
+    assert.equal(dock.querySelectorAll('.dsh-sc-dock-row').length, 0)
+    await unmount(root)
+    root = null
+
+    const hidden = createHarness({ wide: true, config: { dockDisplayMode: 'hidden' } })
+    root = await mount(hidden.element, document.getElementById('native-parent').nextElementSibling)
+    assert.equal(document.querySelector('[data-dsh-sc-dock]'), null)
+    assert.equal(document.querySelector('[data-dsh-sc-dock-root]'), null)
+    assert.equal(document.querySelectorAll('.dsh-sc-filter-tab').length, 4, 'hiding the dock does not hide status filters')
+    assert.equal(document.querySelector('#dsh-sc-filter-running').getAttribute('aria-label'), '运行中 1')
+    assert.ok(document.querySelector('.dsh-sc-dock-root') === null)
+    await unmount(root)
+    root = null
+
+    const hiddenNarrow = createHarness({ wide: false, config: { dockDisplayMode: 'hidden' } })
+    const narrowHost = document.createElement('div')
+    document.body.appendChild(narrowHost)
+    root = await mount(hiddenNarrow.element, narrowHost)
+    assert.equal(document.querySelector('[data-dsh-sc-activity-badge]'), null, 'hidden mode also suppresses the narrow rail badge')
+  } finally {
+    if (root) await unmount(root)
+  }
+})
+
+test('region headers share arrow, icon, title, and right-aligned counts with independent title-body folding', async () => {
+  setupDom()
+  const c = createHarness({ config: { dockDisplayMode: 'always' } })
+  c.workspaces.pinnedSessionIds = ['a']
+  c.stores.view.set({ ...c.stores.view.getSnapshot(), pinnedOrder: ['a'], pinScopes: { a: 'global' } })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  try {
+    const sidebar = document.querySelector('.dsh-sc-sidebar')
+    const pinned = sidebar.querySelector('.dsh-sc-pinned-section > .dsh-sc-region-header')
+    const dock = document.querySelector('.dsh-sc-dock > .dsh-sc-region-header')
+    const functions = document.querySelector('[data-dsh-sc-region-header="functions"] .dsh-sc-region-header')
+    const plugins = document.querySelector('[data-dsh-sc-region-header="plugins"] .dsh-sc-region-header')
+    const topbar = sidebar.querySelector('.dsh-sc-topbar')
+    for (const [name, node] of Object.entries({ pinned, dock, functions, plugins, topbar })) assert.ok(node, `${name} uses the common structure`)
+    const directShape = node => Array.from(node.children).map(child => child.className.split(' ')[0])
+    assert.deepEqual(directShape(pinned), ['dsh-sc-region-arrow', 'dsh-sc-region-icon', 'dsh-sc-region-title', 'dsh-sc-region-right'])
+    assert.deepEqual(directShape(dock), ['dsh-sc-region-arrow', 'dsh-sc-region-icon', 'dsh-sc-region-title', 'dsh-sc-region-right'])
+    assert.deepEqual(directShape(functions), ['dsh-sc-region-arrow', 'dsh-sc-region-icon', 'dsh-sc-region-title'])
+    assert.deepEqual(directShape(plugins), ['dsh-sc-region-arrow', 'dsh-sc-region-icon', 'dsh-sc-region-title'])
+    assert.equal(pinned.querySelector('.dsh-sc-region-title').textContent, '全局置顶')
+    assert.equal(dock.querySelector('.dsh-sc-region-title').textContent, '进行中')
+    assert.equal(functions.querySelector('.dsh-sc-region-title').textContent, '功能')
+    assert.equal(plugins.querySelector('.dsh-sc-region-title').textContent, '插件')
+    assert.ok(pinned.querySelector('.dsh-sc-region-right .dsh-sc-count'), 'pinned count is right-aligned')
+    assert.ok(dock.querySelector('.dsh-sc-region-right .dsh-sc-dock-counts'), 'dock counts are right-aligned')
+    assert.ok(dock.querySelector('.dsh-sc-region-arrow').contains(dock.querySelector('.dsh-sc-chevron')), 'dock fold arrow is on the left')
+    assert.ok(topbar.classList.contains('dsh-sc-region-header'))
+    const topArrow = topbar.querySelector('.dsh-sc-workspace-menu > .dsh-sc-region-arrow')
+    const topIcon = topbar.querySelector('.dsh-sc-workspace-btn > .dsh-sc-region-icon')
+    assert.ok(topArrow && topIcon && topbar.querySelector('.dsh-sc-workspace-btn > .dsh-sc-region-title'))
+    assert.ok(visualCSS.includes('.dsh-sc-region-header {') && visualCSS.includes('--dsh-sc-region-pad-x: 12px; --dsh-sc-region-height: 32px; --dsh-sc-region-title-size: 14px;'))
+
+    await act(async () => { click(topbar.querySelector('.dsh-sc-search-toggle')) })
+    assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, false, 'an internal toolbar action never folds the workspace region')
+    assert.ok(document.querySelector('.dsh-sc-search-row'))
+    await act(async () => { click(topbar.querySelector('.dsh-sc-search-toggle')) })
+
+    await act(async () => { click(pinned.querySelector('.dsh-sc-region-title')) })
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, true)
+    assert.equal(c.stores.view.getSnapshot().functionsCollapsed, false)
+    assert.equal(c.stores.view.getSnapshot().pluginsCollapsed, false)
+    assert.equal(c.stores.dock.getSnapshot().collapsed, false)
+
+    await act(async () => { click(dock.querySelector('.dsh-sc-region-title')) })
+    assert.equal(c.stores.dock.getSnapshot().collapsed, true)
+    assert.equal(c.stores.view.getSnapshot().pluginsCollapsed, false)
+    assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, false)
+
+    await act(async () => { click(functions.querySelector('.dsh-sc-region-title')) })
+    assert.equal(c.stores.view.getSnapshot().functionsCollapsed, true)
+    assert.equal(c.stores.view.getSnapshot().pluginsCollapsed, false)
+    await act(async () => { click(plugins.querySelector('.dsh-sc-region-title')) })
+    assert.equal(c.stores.view.getSnapshot().pluginsCollapsed, true)
+    assert.equal(c.stores.view.getSnapshot().functionsCollapsed, true)
+
+    await act(async () => { click(topArrow) })
+    assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, true)
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, true)
+    assert.equal(c.stores.dock.getSnapshot().collapsed, true)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('global pinned sessions stay complete and ordered across views while pinned workspaces sort ordinary folders independently', async () => {
+  setupDom({ header: false })
+  const initialConfig = {
+    pinMode: 'global', pinWorkspaces: true, pinKeepGlobalDuplicates: false,
+    pinShowWorkspace: false, showWorkspaceName: false, timeGroupsMode: 'all',
+  }
+  const c = createHarness({
+    config: initialConfig, form: statefulForm(initialConfig), liveConfig: true,
+    workspaces: {
+      items: [
+        { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b'] },
+        { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
+      ],
+      archivedSessionIds: [],
+      pinnedSessionIds: ['b', 'c'],
+    },
+    view: {
+      pinnedWorkspaces: ['w1'], pinnedOrder: ['c', 'b'],
+      pinScopes: { c: 'global', b: 'both' },
+      pinnedMixedOrder: ['session:c', 'workspace:w1', 'session:b'],
+    },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const sidebar = () => document.querySelector('.dsh-sc-sidebar')
+  const pinnedSection = () => sidebar().querySelector('.dsh-sc-pinned-section')
+  const topTokens = () => Array.from(sidebar().querySelectorAll('.dsh-sc-global-pin-list > [data-dsh-sc-global-pin-token]'))
+    .map(node => node.getAttribute('data-dsh-sc-global-pin-token'))
+  const pinnedFolder = () => sidebar().querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="w1"]')
+  const assertPinnedFolder = label => {
+    const folder = pinnedFolder()
+    assert.ok(folder, label)
+    assert.equal(folder.closest('.dsh-sc-pinned-section'), null, 'the pinned folder is never in the global session pinned section')
+    assert.equal(folder.closest('[data-dsh-sc-folder-time-group]'), null, 'the pinned folder is not repeated in a time bucket')
+    assert.equal(folder, sidebar().querySelector('.dsh-sc-group-section'), 'the pinned folder is simply first in the ordinary folder list')
+    assert.deepEqual(Array.from(folder.querySelectorAll('.dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      ['b', 'a'], 'workspace-pinned b leads its folder; ordinary a follows in the same rows body')
+    assert.ok(folder.querySelector('.dsh-sc-group-pin.is-pinned'))
+    assert.equal(folder.className, sidebar().querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="w2"]').className)
+  }
+  const assertTop = label => {
+    assert.deepEqual(topTokens(), ['session:c', 'session:b'], label)
+    assert.equal(pinnedSection().querySelector('[data-workspace-id], [data-dsh-sc-pinned-workspace]'), null)
+    assert.equal(pinnedSection().querySelector('[data-dsh-sc-time-group]'), null)
+    const wsC = pinnedSection().querySelector('[data-dsh-sc-global-pin-token="session:c"] .dsh-sc-row-ws')
+    const wsB = pinnedSection().querySelector('[data-dsh-sc-global-pin-token="session:b"] .dsh-sc-row-ws')
+    assert.ok(wsC && wsC.textContent.includes('Two'), 'global session shows owning workspace even when ordinary workspace labels are disabled')
+    assert.ok(wsB && wsB.textContent.includes('One'))
+    assert.ok(visualCSS.includes('.dsh-sc-pinned-section .dsh-sc-row-ws { color: var(--dsh-sc-tertiary); opacity: .92; }'), 'workspace subtitle uses weakened theme text')
+  }
+  try {
+    assertTop('all workspaces grouped default')
+    assertPinnedFolder('the pinned workspace is a priority folder in the ordinary all-workspaces list')
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, false)
+    await act(async () => { await c.form.set('timeGroupsMode', 'off'); await Promise.resolve() })
+    await flush(10)
+    assertTop('disabling time grouping below never changes pinned entries or their order')
+    assertPinnedFolder('without time grouping the pinned folder still sorts ahead of ordinary workspaces')
+    await act(async () => { await c.form.set('timeGroupsMode', 'all'); await Promise.resolve() })
+    await flush(10)
+
+    await act(async () => { click(document.querySelector('#dsh-sc-filter-pending')) })
+    assert.equal(c.stores.view.getSnapshot().filter, 'pending')
+    assertTop('status filter does not remove pinned entries or their worktree children')
+
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await act(async () => { input(document.querySelector('.dsh-sc-search-row input'), 'zzzz-no-such-session') })
+    await flush(10)
+    assertTop('search only filters ordinary lists, never the global pinned region')
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="grouped"]')) })
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat')
+    assertTop('Recent view shows every global pin')
+    assert.equal(sidebar().querySelector('[data-dsh-sc-workspace-id]'), null, 'Recent does not add any workspace folders')
+
+    await act(async () => { click(sidebar().querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w1"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w1')
+    assertTop('single workspace w1 shows its own pinned worktree plus all cross-workspace global pins')
+    assert.ok(sidebar().querySelector('.dsh-sc-single-workspace-list'))
+    assert.ok(sidebar().querySelector('[data-dsh-sc-single-workspace] > .dsh-sc-rows [data-session-id="b"]'), 'workspace-pinned b leads the selected folder body')
+    assert.ok(sidebar().querySelector('.dsh-sc-single-workspace-list .dsh-sc-time-group [data-session-id="a"]'))
+    assert.equal(sidebar().querySelector('[data-workspace-id]'), null, 'single-workspace view renders no folder header or other workspace folder')
+
+    await act(async () => { click(sidebar().querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w2"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w2')
+    assertTop('single workspace w2 still shows the pinned w1 worktree and both global sessions')
+    assert.equal(sidebar().querySelector('[data-workspace-id]'), null)
+    assert.deepEqual(Array.from(sidebar().querySelectorAll('.dsh-sc-single-workspace-list .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      ['d'], 'global-only c stays out of w2 lower list by the existing dedupe rule; ordinary d remains')
+
+    await act(async () => { c.stores.view.set({ ...c.stores.view.getSnapshot(), sortBy: 'created', workspaceId: null, viewMode: 'grouped' }) })
+    await flush(10)
+    assertTop('changing ordinary sort order does not reorder global pins')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('global session pinned expansion survives view switches while a pinned folder uses the ordinary per-view workspace fold', async () => {
+  setupDom({ header: false })
+  const c = createHarness({
+    config: { pinMode: 'global', pinWorkspaces: true, collapsePinned: true, pinPersistCollapsed: true },
+    workspaces: {
+      items: [
+        { workspaceId: 'w1', title: 'One', path: '/one', sessionIds: ['a', 'b'] },
+        { workspaceId: 'w2', title: 'Two', path: '/two', sessionIds: ['c', 'd'] },
+      ],
+      archivedSessionIds: [],
+      pinnedSessionIds: ['c'],
+    },
+    view: { pinnedWorkspaces: ['w1'], pinnedOrder: ['c'], pinScopes: { c: 'global' }, pinnedMixedOrder: ['workspace:w1', 'session:c'] },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  let root = await mount(c.element, host)
+  const header = () => document.querySelector('.dsh-sc-pinned-section > .dsh-sc-region-header')
+  const folderToggle = () => document.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="w1"] .dsh-sc-group-toggle')
+  try {
+    assert.equal(header().getAttribute('aria-expanded'), 'true', 'global pinned area starts expanded')
+    assert.equal(folderToggle().getAttribute('aria-expanded'), 'true', 'pinned workspace folder starts expanded')
+    assert.ok(document.querySelector('.dsh-sc-global-pin-list [data-dsh-sc-global-pin-token="session:c"]'))
+
+    await act(async () => { click(header().querySelector('.dsh-sc-region-title')) })
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, true)
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="grouped"]')) })
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat')
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, true, 'switching to Recent keeps the area folded')
+    assert.equal(header().getAttribute('aria-expanded'), 'false')
+    await flush(280)
+    assert.equal(document.querySelector('.dsh-sc-global-pin-list'), null, 'a folded global pinned region releases its hidden list')
+
+    await act(async () => { click(header().querySelector('.dsh-sc-region-title')) })
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, false)
+    assert.ok(document.querySelector('.dsh-sc-global-pin-list'))
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:w1"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceId, 'w1')
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, false, 'single-workspace navigation preserves expanded pinned state')
+    assert.ok(document.querySelector('[data-dsh-sc-global-pin-token="session:c"]'))
+    assert.ok(document.querySelector('.dsh-sc-single-workspace-list'))
+
+    await act(async () => { click(document.querySelector('.dsh-sc-workspace-btn')) })
+    await act(async () => { click(document.querySelector('[data-menu-item="ws:all"]')) })
+    assert.equal(c.stores.view.getSnapshot().workspaceId, null)
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat', 'leaving single-workspace returns to the prior all-workspaces Recent view')
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="flat"]')) })
+    await flush(10)
+    await act(async () => { click(folderToggle()) })
+    assert.equal(c.stores.view.getSnapshot().collapsed['workspace:w1'], true)
+    assert.equal(c.stores.view.getSnapshot().collapsed['pinned-workspace:w1'], undefined, 'pinned folders use the ordinary workspace fold key')
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="grouped"]')) })
+    await flush(10)
+    assert.equal(document.querySelector('[data-dsh-sc-workspace-id]'), null, 'Recent does not render pinned workspace folders')
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="flat"]')) })
+    await flush(10)
+    assert.equal(folderToggle().getAttribute('aria-expanded'), 'false', 'ordinary workspace fold state returns with its view')
+    assert.equal(c.stores.view.getSnapshot().collapsed['workspace:w1'], true)
+    await act(async () => { click(folderToggle()) })
+    assert.equal(folderToggle().getAttribute('aria-expanded'), 'true')
+    await act(async () => { c.stores.view.set({ ...c.stores.view.getSnapshot(), viewMode: 'grouped', workspaceId: null, pinnedAreaCollapsed: true }) })
+    await flush(10)
+    assert.equal(header().getAttribute('aria-expanded'), 'false')
+    await unmount(root)
+    root = await mount(c.element, host)
+    assert.equal(c.stores.view.getSnapshot().pinnedAreaCollapsed, true)
+    assert.equal(header().getAttribute('aria-expanded'), 'false', 'remount keeps the user-chosen folded state')
+  } finally {
+    if (root) await unmount(root)
+  }
+})
+
+test('multiple pinned workspaces keep their custom folder priority across sorts and live updates while sharing counts, folds, and Show more', async () => {
+  setupDom({ header: false })
+  const c = timeGroupHarness({
+    config: { pinWorkspaces: true, pinDragSort: true, previewSessionLimit: '3', timeGroupsMode: 'all' },
+    view: { viewMode: 'grouped', workspaceId: null, pinnedWorkspaces: ['w2', 'w1'] },
+  })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mountAtFixedNow(c.element, host)
+  const groupIds = () => Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-group-section[data-dsh-sc-workspace-id]'))
+    .map(node => node.getAttribute('data-dsh-sc-workspace-id'))
+  const folder = id => document.querySelector(`.dsh-sc-sidebar .dsh-sc-group-section[data-dsh-sc-workspace-id="${id}"]`)
+  try {
+    assert.deepEqual(groupIds(), ['w2', 'w1'])
+    assert.equal(folder('w2').closest('[data-dsh-sc-folder-time-group]'), null)
+    assert.equal(folder('w1').closest('[data-dsh-sc-folder-time-group]'), null)
+    assert.equal(document.querySelector('.dsh-sc-pinned-section').querySelector('[data-dsh-sc-workspace-id]'), null)
+    assert.equal(folder('w2').querySelector('.dsh-sc-group-pin').getAttribute('aria-pressed'), 'true')
+    assert.equal(folder('w1').querySelector('.dsh-sc-group-pin').getAttribute('aria-pressed'), 'true')
+    assert.equal(folder('w2').querySelector('.dsh-sc-group-head .dsh-sc-count').textContent.trim(), '2')
+
+    const showMore = folder('w1').querySelector('[data-dsh-sc-show-more]')
+    assert.ok(showMore, 'a priority folder keeps the same preview and Show more controls as any folder')
+    assert.equal(showMore.querySelector('.dsh-sc-show-more-count').textContent.trim(), '2')
+    assert.deepEqual(Array.from(folder('w1').querySelectorAll('.dsh-sc-workspace-group-body .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      ['wp', 'wt', 'wy', 'ww'], 'the workspace pin stays first and the preview limit applies to the remaining ordinary rows')
+    await act(async () => { click(showMore) })
+    assert.deepEqual(Array.from(folder('w1').querySelectorAll('.dsh-sc-workspace-group-body .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id')),
+      ['wp', 'wt', 'wy', 'ww', 'wm', 'we'])
+
+    await act(async () => { c.stores.view.set({ ...c.stores.view.getSnapshot(), sortBy: 'created' }) })
+    await flush(10)
+    assert.deepEqual(groupIds(), ['w2', 'w1'], 'ordinary sort mode never reorders priority folders')
+
+    const changed = new Map(c.getStatuses())
+    changed.set('g2', { running: true, completionUnread: false, pendingInteraction: undefined })
+    changed.set('wt', { running: true, completionUnread: true, pendingInteraction: { kind: 'plan' } })
+    c.setStatuses(changed)
+    await act(async () => { root.render(React.createElement(c.element.type, { ...c.element.props })) })
+    await flush(10)
+    assert.deepEqual(groupIds(), ['w2', 'w1'], 'live status and recency changes never reorder priority folders')
+
+    await act(async () => { click(folder('w2').querySelector('.dsh-sc-group-toggle')) })
+    await flush(280)
+    const collapsedFolder = folder('w2')
+    assert.equal(collapsedFolder.querySelector('.dsh-sc-group-toggle').getAttribute('aria-expanded'), 'false')
+    assert.equal(collapsedFolder.querySelector('.dsh-sc-group-head .dsh-sc-count').textContent.trim(), '2', 'folding keeps the total count')
+    assert.ok(collapsedFolder.querySelector('.dsh-sc-status-hints'), 'folding keeps live status hints')
+    assert.equal(collapsedFolder.querySelector('.dsh-sc-workspace-group-body .dsh-sc-row'), null)
+
+    await act(async () => { click(folder('w2').querySelector('.dsh-sc-group-pin')) })
+    assert.deepEqual(c.stores.view.getSnapshot().pinnedWorkspaces, ['w1'])
+    assert.ok(folder('w2').closest('[data-dsh-sc-folder-time-group]'), 'unpinning returns the folder to its ordinary time bucket')
+    assert.ok(folder('w1').closest('[data-dsh-sc-folder-time-group]') === null, 'remaining priority folders keep their custom order')
+    assert.equal(document.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id]').getAttribute('data-dsh-sc-workspace-id'), 'w1')
   } finally {
     await unmount(root)
   }

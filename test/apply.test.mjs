@@ -142,22 +142,29 @@ function createHarness(options = {}) {
   return { ctx, form, state, remote, calls, registrations, contributions, effects, footer, settings, injected }
 }
 
-test('apply registers one settings page, one footer action, and one stop contribution', () => {
+test('apply registers one settings page, one footer action, the pin slot, and scoped menu contributions', () => {
   const harness = createHarness()
   assert.equal(harness.settings.options.id, 'session-control')
   assert.equal(harness.footer.options.id, 'session-control')
   const settingsInjected = harness.settings.options.inject()
   assert.equal(settingsInjected.stores.view.getSnapshot().sidebarMode, 'enhanced')
   assert.equal(typeof settingsInjected.stores.view.set, 'function')
-  assert.equal(harness.contributions.length, 1)
-  assert.equal(harness.contributions[0].id, 'session-control.stop-session.v2')
-  assert.equal(harness.contributions[0].target, 'session')
-  assert.equal(harness.contributions[0].order, 550)
+  assert.equal(harness.contributions.length, 3)
+  const stop = harness.contributions.find(entry => entry.id === 'session-control.stop-session.v2')
+  assert.equal(stop.target, 'session')
+  assert.equal(stop.order, 550)
+  const children = harness.contributions.find(entry => entry.id === 'session-control.stop-children.v1')
+  assert.equal(children.target, 'session')
+  assert.equal(children.order, 560)
+  const workspace = harness.contributions.find(entry => entry.id === 'session-control.workspace-actions.v1')
+  assert.equal(workspace.target, 'workspace')
+  assert.ok(harness.registrations.some(entry => entry.options.name === 'sidebar.workspaces.session.menu.item'),
+    'the custom pin menu row is registered even when no remote-access wrapper is available')
 })
 
 test('context menu resolves one stop-session action and keeps it when main stopped', () => {
   const harness = createHarness()
-  const contribution = harness.contributions[0]
+  const contribution = harness.contributions.find(entry => entry.id === 'session-control.stop-session.v2')
   const target = { sessionId: 's1', displayTitle: 'Alpha' }
 
   let actions = contribution.resolve(target)
@@ -181,9 +188,10 @@ test('context menu resolves one stop-session action and keeps it when main stopp
   assert.ok(actions[0].label.includes('没有可停止的任务'))
 
   harness.form.set('stopSession', false)
-  assert.equal(harness.contributions.length, 0)
+  assert.deepEqual(harness.contributions.map(entry => entry.id), ['session-control.workspace-actions.v1'],
+    'turning off stop removes both stop contributions while leaving workspace actions registered')
   harness.form.set('stopSession', true)
-  assert.equal(harness.contributions.length, 1)
+  assert.equal(harness.contributions.filter(entry => entry.target === 'session').length, 2)
 })
 
 test('stop controller confirms once, prevents duplicate submission, and calls native endpoints', async () => {
@@ -438,4 +446,87 @@ test('stop requests expose visible progress, block duplicates, and then report s
   assert.equal(failing.injected.stopController.isBusy('s1'), false)
   assert.ok(failing.injected.stores.toast.getSnapshot().message.includes('停止失败'))
   assert.ok(failing.injected.stores.toast.getSnapshot().message.includes('boom'))
+})
+
+test('stop-children contribution is scoped to the selected parent, hides when inapplicable, and never cancels unrelated sessions', async () => {
+  const harness = createHarness()
+  const { stopController, stores } = harness.injected
+  const contribution = harness.contributions.find(entry => entry.id === 'session-control.stop-children.v1')
+  const target = { sessionId: 's1', displayTitle: 'Alpha' }
+  let actions = contribution.resolve(target)
+  assert.deepEqual(actions.map(action => action.id), ['stop-children'])
+  assert.equal(actions[0].label, '停止所有子智能体')
+  assert.equal(actions[0].available, undefined)
+  assert.equal(actions[0].disabled, false)
+
+  const unrelated = { sessionId: 's2', displayTitle: 'Beta' }
+  assert.deepEqual(contribution.resolve(unrelated), [], 'a session without running children gets no stop-children action')
+  harness.form.set('hideUnavailableStop', false)
+  actions = contribution.resolve(unrelated)
+  assert.equal(actions[0].disabled, true)
+  assert.ok(actions[0].label.includes('没有运行中的子智能体'))
+  harness.form.set('hideUnavailableStop', true)
+  harness.form.set('confirmStop', false)
+
+  // Even if s1 already stopped, only its own still-running children are interrupted.
+  harness.state.statuses.set('s1', { running: false, completionUnread: false, pendingInteraction: undefined })
+  actions = contribution.resolve(target)
+  let release
+  const originalInterrupt = harness.remote.subagents.interruptByUser
+  harness.remote.subagents.interruptByUser = async id => {
+    if (id === 'c1') await new Promise(resolve => { release = resolve })
+    return originalInterrupt(id)
+  }
+  actions[0].run()
+  assert.equal(stopController.isBusy('s1'), true)
+  assert.equal(stores.toast.getSnapshot().message, '正在停止该会话的子智能体…')
+  assert.deepEqual(harness.calls.cancel, [], 'stopping subagents never cancels the main session')
+  assert.deepEqual(harness.calls.interrupt, [], 'the first interrupt is waiting on the test gate')
+  release()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(harness.calls.interrupt, ['c1', 'c2'], 'only children from the selected parent catalog are interrupted')
+  assert.deepEqual(harness.calls.cancel, [])
+  assert.equal(stopController.isBusy('s1'), false)
+  assert.equal(stores.toast.getSnapshot().message, '已请求停止该会话的 2 个子智能体。')
+})
+
+test('workspace context contribution pins, opens the icon picker, and folds groups without touching time-group state', () => {
+  const workspaces = {
+    items: [{ workspaceId: 'w1', title: 'One', path: '/one', sessionIds: [] }],
+    archivedSessionIds: [], pinnedSessionIds: [],
+  }
+  const harness = createHarness({ workspaces })
+  const contribution = harness.contributions.find(entry => entry.id === 'session-control.workspace-actions.v1')
+  const target = { kind: 'workspace', value: { workspaceId: 'w1', path: '/one', displayTitle: 'One' } }
+  const { stores } = harness.injected
+  stores.view.set({ ...stores.view.getSnapshot(), collapsed: { 'time-group:today': true, 'workspace:w1': true } })
+  let items = contribution.resolve(target)
+  assert.deepEqual(items.map(item => item.id), [
+    'session-control.toggle-workspace-pin',
+    'session-control.change-workspace-icon',
+    'session-control.expand-all-workspaces',
+    'session-control.collapse-all-workspaces',
+  ])
+  const byId = id => items.find(item => item.id === id)
+  byId('session-control.toggle-workspace-pin').run()
+  assert.deepEqual(stores.view.getSnapshot().pinnedWorkspaces, ['w1'])
+  assert.deepEqual(stores.view.getSnapshot().pinnedMixedOrder, ['workspace:w1'])
+  byId('session-control.change-workspace-icon').run()
+  assert.equal(stores.dialog.getSnapshot().iconWorkspaceId, 'w1')
+  byId('session-control.collapse-all-workspaces').run()
+  assert.equal(stores.view.getSnapshot().collapsed['workspace:w1'], true)
+  assert.equal(stores.view.getSnapshot().collapsed['pinned-workspace:w1'], true)
+  assert.equal(stores.view.getSnapshot().collapsed['time-group:today'], true, 'workspace folding leaves independent time groups alone')
+  byId('session-control.expand-all-workspaces').run()
+  assert.equal(stores.view.getSnapshot().collapsed['workspace:w1'], undefined)
+  assert.equal(stores.view.getSnapshot().collapsed['pinned-workspace:w1'], undefined)
+  assert.equal(stores.view.getSnapshot().collapsed['time-group:today'], true)
+
+  items = contribution.resolve({ kind: 'workspace', value: { workspaceId: 'missing', path: '/missing', displayTitle: 'Missing' } })
+  assert.ok(items.length >= 2, 'workspace-targeted actions still resolve for a live workspace target')
+  harness.form.set('workspaceIcons', false)
+  harness.form.set('pinSessions', false)
+  items = contribution.resolve(target)
+  assert.deepEqual(items.map(item => item.id), ['session-control.expand-all-workspaces', 'session-control.collapse-all-workspaces'])
 })

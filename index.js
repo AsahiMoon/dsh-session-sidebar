@@ -25,6 +25,11 @@ export const Config = z.object({
   showCounts: bool(true, 'Show status counts beside filters and in the dock.'),
   showViewSwitch: bool(true, 'Offer grouped-by-workspace and flat session views in the More menu.'),
   showSortMenu: bool(true, 'Offer last-updated, last-visited, and created-time sorting in the More menu.'),
+  defaultViewMode: text('grouped', 'Default all-workspaces view for fresh or reset local state: grouped workspaces or flat recent sessions.'),
+  defaultFilter: text('all', 'Default status filter for fresh local state: all, running, pending, or unread.'),
+  workspaceIcons: bool(true, 'Allow custom Emoji icons for workspaces, keyed by workspace ID. Right-click a workspace to choose one or restore the default folder icon.'),
+  replyPreviewMode: text('none', 'Recent-answer preview: none (default), hover, or inline. Only the last existing assistant text is shown, loaded on demand without model calls.'),
+  previewSessionLimit: text('5', 'Number of ordinary sessions initially shown inside an expanded workspace or folder: 3, 5, 8, or 10.'),
   timeGroupsMode: text('all', 'Local time grouping mode: off, recent, recent-single, or all views (default). Explicit legacy timeGroupsRecent/timeGroupsSingle preferences remain honored until this field is explicitly set.'),
   sessionTimeDisplay: text('smart', 'Session row time display: smart (hide repeated time inside time groups), always, never, or hover. Legacy showUpdatedAt/timeGroupsHideRowTime preferences are honored until this field is explicitly set.'),
   sessionSearch: bool(true, 'Offer the local session search button and field in the sidebar toolbar.'),
@@ -51,7 +56,7 @@ export const Config = z.object({
 
   pinSessions: bool(true, 'Enable session pinning. Disabling hides pin UI while keeping existing pin records.'),
   pinMode: text('global', 'Default pin scope for a new pin action: global, workspace, or auto (recommended from the current view). It only sets the initial choice and never restricts manual scope selection.'),
-  pinShowWorkspace: bool(true, 'Show the owning workspace name on pinned session rows beside the updated time.'),
+  pinShowWorkspace: bool(true, 'Legacy compatibility field. Global pinned sessions now always show their owning workspace as weakened right-side text; the visible setting was removed.'),
   pinDragSort: bool(true, 'Allow dragging pinned sessions to change pin order independently of ordinary sorting.'),
   pinPersistCollapsed: bool(true, 'Remember whether the global pinned area is collapsed across reloads.'),
   pinHideDuplicates: bool(true, 'Legacy hide-global-pin-duplicates preference retained for lossless migration; superseded by pinKeepGlobalDuplicates.'),
@@ -68,6 +73,9 @@ export const Config = z.object({
   rememberCollapsed: bool(true, 'Automatically save region and per-workspace collapse state and restore it across reloads and restarts.'),
 
   dockEnabled: bool(true, 'Show the in-progress session dock above the sidebar footer.'),
+  dockDisplayMode: text('auto', 'In-progress component display mode: auto (default, shown only while sessions are active), always (a compact title row even when idle), or hidden (never rendered).'),
+  dockHideWhenEmpty: bool(false, 'Legacy empty-state switch kept for migration. Explicit dockDisplayMode supersedes it.'),
+  dockNarrowBadge: bool(true, 'Show a compact active-session count badge when the main sidebar is in narrow icon mode.'),
   dockCounts: bool(true, 'Show running, pending, and unread counts in the dock header.'),
   dockPersistCollapsed: bool(true, 'Remember whether the dock is collapsed across reloads.'),
 

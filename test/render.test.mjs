@@ -129,7 +129,7 @@ function fakeForm(value = core.DEFAULTS, user = {}) {
   }
 }
 
-test('settings page renders compact top master, four category tabs, list controls, and reset only in Advanced', () => {
+test('settings page keeps the master switch and four task-oriented categories with low-frequency folds closed', () => {
   const renderSettings = ({ sidebarMode = 'enhanced', overrides = {}, user = {}, initialCategory } = {}) => renderToStaticMarkup(React.createElement(core.SettingsPage, {
     form: fakeForm({ ...core.DEFAULTS, ...overrides }, user),
     locale: null,
@@ -138,30 +138,23 @@ test('settings page renders compact top master, four category tabs, list control
   }))
   const html = renderSettings()
   for (const text of [
-    'Session Control', '插件总开关', '会话列表', '置顶', '快捷操作', '高级',
-    '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '显示密度', '分支标识', '快捷视图切换', '快捷排序菜单',
-    '显示所属工作区', '嵌套子文件夹工作区', '状态筛选栏', '筛选栏数量统计', '时间分组', '时间维度', '今天', '昨天', '本周', '本月', '更早', '允许折叠时间分组', '会话时间',
-    '启用工作区区域折叠', '启用独立工作区折叠', '启用功能区域折叠', '启用插件区域折叠',
-    '启用置顶区域折叠', '启用进行中会话坞折叠', '记住折叠状态',
+    'Session Control', '插件总开关', '常规与布局', '会话与工作区', '活动会话', '高级设置',
+    '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '默认会话视图', '默认状态筛选', '显示密度',
+    '记忆视图及滚动位置', '记住折叠状态',
   ]) assert.ok(html.includes(text), `missing ${text}`)
-  for (const option of ['关闭', '仅最近会话', '最近会话及单独工作区', '所有视图']) {
-    assert.ok(html.includes(`>${option}</option>`), `missing time group option ${option}`)
-  }
   for (const option of ['舒适模式', '紧凑模式']) {
     assert.ok(html.includes(`>${option}</option>`), `missing display density option ${option}`)
   }
   assert.ok(html.includes('<option value="comfortable" selected="">舒适模式</option>'), 'comfortable density is the default')
+  assert.ok(html.includes('<option value="grouped" selected="">工作区</option>'))
+  assert.ok(html.includes('<option value="all" selected="">全部</option>'))
   assert.ok(html.includes('data-dsh-sc-setting="displayDensity"'))
   assert.ok(!html.includes('data-dsh-sc-setting="compact"'), 'legacy compact boolean is replaced by the density select')
-  for (const option of ['智能显示', '始终显示', '始终隐藏', '悬停显示']) {
-    assert.ok(html.includes(`>${option}</option>`), `missing session time option ${option}`)
-  }
-  assert.ok(html.includes('<option value="all" selected="">所有视图</option>'))
-  assert.ok(html.includes('<option value="smart" selected="">智能显示</option>'))
   assert.ok(html.includes('data-dsh-sc-settings-master'))
   assert.ok(html.includes('data-dsh-sc-sidebar-mode="enhanced"'))
   assert.equal((html.match(/data-segmented=/g) || []).length, 1, 'one compact category navigation')
   assert.ok(html.includes('data-segmented="设置分类"'))
+  assert.ok(html.includes('data-dsh-sc-settings-category="general"'))
   assert.ok(!html.includes('data-dsh-sc-setting="timeGroupsRecent"'))
   assert.ok(!html.includes('data-dsh-sc-setting="timeGroupsSingle"'))
   assert.ok(!html.includes('data-dsh-sc-setting="timeGroupsHideRowTime"'))
@@ -169,24 +162,43 @@ test('settings page renders compact top master, four category tabs, list control
   assert.ok(!html.includes('恢复默认设置'), 'reset lives in Advanced, not the default tab')
   assert.ok(!html.includes('class="dsh-sc-setting-desc"'), 'descriptions are hover tooltips instead of repeated helper rows')
 
+  const session = renderSettings({ initialCategory: 'session' })
+  for (const text of [
+    '启用全局置顶区', '默认置顶范围', '置顶工作区', '拖拽排序', '隐藏重复置顶对象',
+    '全局置顶区域最大高度', '记住置顶区域折叠', '自定义工作区图标', '最近回答预览', '默认展示会话数量',
+    '嵌套子文件夹工作区', '时间分组', '时间维度', '今天', '昨天', '本周', '本月', '更早',
+    '允许折叠时间分组', '相对时间', '分支标识', '状态筛选栏', '筛选栏数量统计',
+  ]) assert.ok(session.includes(text), `missing Session & workspaces text ${text}`)
+  for (const option of ['不显示预览', '悬停时显示预览', '最近会话列表内显示预览']) {
+    assert.ok(session.includes(`>${option}</option>`), `missing preview option ${option}`)
+  }
+  assert.ok(session.includes('data-dsh-sc-setting="replyPreviewMode"'))
+  assert.ok(session.includes('data-dsh-sc-setting="workspaceIcons"'))
+  assert.ok(session.includes('data-dsh-sc-setting="pinKeepGlobalDuplicates"'))
+  assert.ok(!session.includes('data-dsh-sc-setting="pinShowWorkspace"'), 'the obsolete subtitle switch is hidden; global pins always show their workspace')
+  assert.ok(!session.includes('data-dsh-sc-setting="pinHideDuplicates"'))
+  for (const option of ['关闭', '仅最近会话', '最近会话及单独工作区', '所有视图', '智能显示', '始终显示', '始终隐藏', '悬停显示', '自动限制', '120', '180', '260']) {
+    assert.ok(session.includes(option), `missing select option ${option}`)
+  }
+  assert.ok(session.includes('<option value="all" selected="">所有视图</option>'))
+  assert.ok(session.includes('<option value="smart" selected="">智能显示</option>'))
+  assert.ok(session.includes('<option value="none" selected="">不显示预览</option>'))
+  assert.ok(session.includes('<option value="5" selected="">5 条</option>'))
+
+  const activity = renderSettings({ initialCategory: 'activity' })
+  for (const text of ['启用活动组件', '显示所属工作区', '完成未读提醒', '显示详细状态', '进行中组件显示模式', '自动显示', '始终显示', '完全隐藏', '窄侧边栏状态徽标', '启用进行中会话坞折叠', '记住会话坞折叠状态']) {
+    assert.ok(activity.includes(text), `missing Activity text ${text}`)
+  }
+  assert.ok(activity.includes('data-dsh-sc-setting="dockDisplayMode"'))
+  assert.ok(activity.includes('<option value="auto" selected="">自动显示</option>'))
+
   const advanced = renderSettings({ initialCategory: 'advanced' })
-  for (const text of ['进行中会话坞', '显示会话坞数量统计', '记住会话坞折叠状态', '未读提醒', '列表顺序稳定模式', '滚动位置记忆', '界面动画', '恢复默认设置']) {
+  for (const text of ['高级性能选项', '兼容性选项', '列表顺序稳定模式', '界面动画', '快捷视图切换', '启用当前会话定位按钮', '会话搜索', '右键停止操作', '恢复默认设置']) {
     assert.ok(advanced.includes(text), `missing Advanced text ${text}`)
   }
   assert.ok(advanced.includes('data-dsh-sc-setting="reset"'))
-
-  const pins = renderSettings({ initialCategory: 'pins' })
-  for (const text of ['启用置顶', '默认置顶范围', '全局工作区置顶', '拖拽排序', '置顶行显示所属工作区', '在普通列表中保留全局置顶会话', '全局置顶区域最大高度', '记住置顶区域折叠']) {
-    assert.ok(pins.includes(text), `missing Pins text ${text}`)
-  }
-  assert.ok(pins.includes('data-dsh-sc-setting="pinKeepGlobalDuplicates"'))
-  assert.ok(!pins.includes('隐藏普通列表中的重复置顶会话'), 'the legacy inverse duplicate-hiding toggle is replaced by the requested retention switch')
-  for (const option of ['自动限制', '120 px', '180 px', '260 px']) assert.ok(pins.includes(`>${option}</option>`))
-
-  const quick = renderSettings({ initialCategory: 'quick' })
-  for (const text of ['启用当前会话定位按钮', '会话搜索', '右键停止操作', '停止前二次确认', '隐藏不可用的停止项']) {
-    assert.ok(quick.includes(text), `missing Quick text ${text}`)
-  }
+  assert.equal((advanced.match(/data-dsh-sc-settings-fold=/g) || []).length, 2)
+  assert.ok(!/<details[^>]*\bopen\b/.test(advanced), 'low-frequency advanced groups start collapsed')
 
   const nativeHtml = renderSettings({ sidebarMode: 'native' })
   assert.ok(nativeHtml.includes('data-dsh-sc-sidebar-mode="native"'))
@@ -194,60 +206,62 @@ test('settings page renders compact top master, four category tabs, list control
   assert.ok(nativeHtml.includes('恢复增强侧栏'))
 })
 
-test('settings children follow parent switches and restore when parent returns', () => {
+test('settings children follow their parent switches inside the new categories and restore with them', () => {
   const renderSettings = (overrides, initialCategory, user = {}) => renderToStaticMarkup(React.createElement(core.SettingsPage, {
     form: fakeForm({ ...core.DEFAULTS, ...overrides }, user),
     locale: null,
     stores: { view: core.createStore(null, { sidebarMode: 'enhanced' }) },
     initialCategory,
   }))
-  const listOff = renderSettings({ showFilters: false }, 'list')
+  const listOff = renderSettings({ showFilters: false }, 'session')
   assert.ok(listOff.includes('data-dsh-sc-setting="showFilters"'))
   assert.ok(!listOff.includes('data-dsh-sc-setting="showCounts"'))
-  const listOn = renderSettings({ showFilters: true }, 'list')
+  const listOn = renderSettings({ showFilters: true }, 'session')
   assert.ok(listOn.includes('data-dsh-sc-setting="showCounts"'))
-  const groupingOff = renderSettings({ timeGroupsMode: 'off' }, 'list', { timeGroupsMode: 'off' })
+  const groupingOff = renderSettings({ timeGroupsMode: 'off' }, 'session', { timeGroupsMode: 'off' })
   assert.ok(groupingOff.includes('data-dsh-sc-setting="timeGroupsMode"'))
   assert.ok(!groupingOff.includes('data-dsh-sc-setting="timeGroupsCollapsible"'), 'collapsible time groups hide when grouping is off')
   assert.ok(!groupingOff.includes('data-dsh-sc-setting="timeGroupDimensions"'), 'dimension toggles hide when grouping is off')
   assert.ok(groupingOff.includes('data-dsh-sc-setting="sessionTimeDisplay"'), 'session time remains independently configurable when grouping is off')
-  const groupingOn = renderSettings({}, 'list')
+  const groupingOn = renderSettings({}, 'session')
   assert.ok(groupingOn.includes('data-dsh-sc-setting="timeGroupsCollapsible"'))
   assert.ok(groupingOn.includes('data-dsh-sc-setting="timeGroupDimensions"'))
 
-  const pinsOff = renderSettings({ pinSessions: false }, 'pins')
+  const pinsOff = renderSettings({ pinSessions: false }, 'session')
   assert.ok(pinsOff.includes('data-dsh-sc-setting="pinSessions"'))
-  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinShowWorkspace', 'pinKeepGlobalDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
+  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinKeepGlobalDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
     assert.ok(!pinsOff.includes(`data-dsh-sc-setting="${key}"`), `${key} should hide when pins are off`)
   }
-  const pinsRestored = renderSettings({ pinSessions: true }, 'pins')
-  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinShowWorkspace', 'pinKeepGlobalDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
+  const pinsRestored = renderSettings({ pinSessions: true }, 'session')
+  for (const key of ['pinMode', 'pinWorkspaces', 'pinDragSort', 'pinKeepGlobalDuplicates', 'pinMaxHeight', 'pinPersistCollapsed']) {
     assert.ok(pinsRestored.includes(`data-dsh-sc-setting="${key}"`), `${key} should restore when pins return`)
   }
-  const pinsRememberOff = renderSettings({ pinSessions: true, rememberCollapsed: false }, 'pins')
+  const pinsRememberOff = renderSettings({ pinSessions: true, rememberCollapsed: false }, 'session')
   assert.ok(!pinsRememberOff.includes('data-dsh-sc-setting="pinPersistCollapsed"'))
 
-  const quickOff = renderSettings({ locateCurrentSession: false, stopSession: false }, 'quick')
+  const quickOff = renderSettings({ locateCurrentSession: false, stopSession: false }, 'advanced')
   for (const key of ['locateSwitchWorkspace', 'locateExpandCollapsed', 'confirmStop', 'hideUnavailableStop']) {
     assert.ok(!quickOff.includes(`data-dsh-sc-setting="${key}"`), `${key} should hide under its disabled parent`)
   }
   assert.ok(quickOff.includes('data-dsh-sc-setting="sessionSearch"'))
-  const quickRestored = renderSettings({ locateCurrentSession: true, stopSession: true }, 'quick')
+  const quickRestored = renderSettings({ locateCurrentSession: true, stopSession: true }, 'advanced')
   for (const key of ['locateSwitchWorkspace', 'locateExpandCollapsed', 'confirmStop', 'hideUnavailableStop']) {
     assert.ok(quickRestored.includes(`data-dsh-sc-setting="${key}"`), `${key} should restore with its parent`)
   }
 
-  const advancedOff = renderSettings({ dockEnabled: false, rememberCollapsed: false }, 'advanced')
+  const advancedOff = renderSettings({ dockEnabled: false, rememberCollapsed: false }, 'activity')
   assert.ok(advancedOff.includes('data-dsh-sc-setting="dockEnabled"'))
-  assert.ok(!advancedOff.includes('data-dsh-sc-setting="dockCounts"'))
-  assert.ok(!advancedOff.includes('data-dsh-sc-setting="dockPersistCollapsed"'))
-  assert.ok(advancedOff.includes('data-dsh-sc-setting="stableOrder"'))
-  const advancedRestored = renderSettings({ dockEnabled: true, collapseDock: true, rememberCollapsed: true }, 'advanced')
-  assert.ok(advancedRestored.includes('data-dsh-sc-setting="dockCounts"'))
-  assert.ok(advancedRestored.includes('data-dsh-sc-setting="dockPersistCollapsed"'))
+  for (const key of ['dockCounts', 'dockDisplayMode', 'dockNarrowBadge', 'collapseDock', 'dockPersistCollapsed']) {
+    assert.ok(!advancedOff.includes(`data-dsh-sc-setting="${key}"`), `${key} hides when the activity component is off`)
+  }
+  assert.ok(renderSettings({}, 'advanced').includes('data-dsh-sc-setting="stableOrder"'))
+  const advancedRestored = renderSettings({ dockEnabled: true, collapseDock: true, rememberCollapsed: true }, 'activity')
+  for (const key of ['dockCounts', 'dockDisplayMode', 'dockNarrowBadge', 'collapseDock', 'dockPersistCollapsed']) {
+    assert.ok(advancedRestored.includes(`data-dsh-sc-setting="${key}"`))
+  }
 })
 
-test('pin menu row offers one action and a compact default scope selector', () => {
+test('pin menu row offers two independent scope buttons with active labels and icons', () => {
   const renderMenu = ({ pinned = [], values = {}, viewOverrides = {} } = {}) => {
     const viewStore = core.createStore(null, { ...view, pinnedOrder: [], pinScopes: {}, ...viewOverrides })
     const toastStore = core.createStore(null, { message: null, tone: 'info', seq: 0 })
@@ -267,24 +281,20 @@ test('pin menu row offers one action and a compact default scope selector', () =
 
   const defaultRow = renderMenu()
   assert.ok(defaultRow.includes('data-dsh-sc-pin-menu-row'))
-  assert.ok(defaultRow.includes('置顶会话'))
-  assert.ok(defaultRow.includes('>项目</button>'))
-  assert.ok(defaultRow.includes('dsh-sc-pin-scope-option is-active">全局</button>'))
-  assert.equal((defaultRow.match(/role="menuitem"/g) || []).length, 1)
+  assert.ok(defaultRow.includes('data-dsh-sc-pin-menu-scope="workspace"'))
+  assert.ok(defaultRow.includes('data-dsh-sc-pin-menu-scope="global"'))
+  assert.ok(defaultRow.includes('置顶到工作区') && defaultRow.includes('置顶到全局'))
+  assert.equal((defaultRow.match(/role="menuitem"/g) || []).length, 2)
+  assert.ok(defaultRow.includes('data-icon="workspace-tree"') && defaultRow.includes('data-icon="pin"'), 'workspace and global buttons use distinct icons')
 
-  const workspaceDefault = renderMenu({ values: { pinMode: 'workspace' } })
-  assert.ok(workspaceDefault.includes('dsh-sc-pin-scope-option is-active">项目</button>'))
-
-  const autoGrouped = renderMenu({ values: { pinMode: 'auto' }, viewOverrides: { viewMode: 'grouped' } })
-  assert.ok(autoGrouped.includes('dsh-sc-pin-scope-option is-active">项目</button>'))
-  const autoFlat = renderMenu({ values: { pinMode: 'auto' }, viewOverrides: { viewMode: 'flat' } })
-  assert.ok(autoFlat.includes('dsh-sc-pin-scope-option is-active">全局</button>'))
-
-  const pinnedRow = renderMenu({ pinned: ['a'] })
-  assert.ok(pinnedRow.includes('取消置顶'))
-  assert.ok(!pinnedRow.includes('置顶会话'))
-  assert.ok(!pinnedRow.includes('radiogroup'))
-  assert.ok(!pinnedRow.includes('dsh-sc-pin-scope-option'))
+  const globalRow = renderMenu({ pinned: ['a'], viewOverrides: { pinScopes: { a: 'global' } } })
+  assert.ok(globalRow.includes('取消全局置顶') && globalRow.includes('置顶到工作区'))
+  assert.ok(globalRow.includes('aria-pressed="true"') && globalRow.includes('aria-pressed="false"'))
+  const workspaceRow = renderMenu({ pinned: ['a'], viewOverrides: { pinScopes: { a: 'workspace' } } })
+  assert.ok(workspaceRow.includes('置顶到全局') && workspaceRow.includes('取消工作区内置顶'))
+  const bothRow = renderMenu({ pinned: ['a'], viewOverrides: { pinScopes: { a: 'both' } } })
+  assert.ok(bothRow.includes('取消全局置顶') && bothRow.includes('取消工作区内置顶'))
+  assert.ok(!bothRow.includes('radiogroup'))
 
   assert.equal(renderMenu({ values: { pinSessions: false } }), '')
   assert.equal(renderMenu({ values: { enabled: false } }), '')
@@ -309,7 +319,8 @@ test('pin menu row disappears in native/fallback modes and for denied or archive
       scStores: { view: viewStore, toast: toastStore, runtime: runtimeStore },
     }))
   }
-  assert.ok(renderMenu().includes('置顶会话'))
+  const defaultMenu = renderMenu()
+  assert.ok(defaultMenu.includes('置顶到工作区') && defaultMenu.includes('置顶到全局'))
   assert.equal(renderMenu({ viewOverrides: { sidebarMode: 'native' } }), '')
   assert.equal(renderMenu({ runtimeFallback: true }), '')
   assert.equal(renderMenu({ allowed: false }), '')
@@ -341,9 +352,20 @@ test('daily sidebar renders workspace switcher, filters, more menu, and session 
   assert.ok(html.includes('data-icon="play"') && html.includes('data-icon="check-circle"') && html.includes('data-icon="mail-unread"'), 'the three non-All filters use semantic status icons')
 })
 
-test('compact dock renders nothing when empty or disabled', () => {
-  assert.equal(renderToStaticMarkup(React.createElement(core.Dock, {
+test('dock display modes: auto hides when idle, always keeps one title row, hidden never renders', () => {
+  const auto = renderToStaticMarkup(React.createElement(core.Dock, {
     config, rows: [], collapsed: false, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
+  }))
+  assert.equal(auto, '', 'auto mode renders nothing without active work')
+  const always = renderToStaticMarkup(React.createElement(core.Dock, {
+    config: { ...config, dockDisplayMode: 'always' }, rows: [], collapsed: false, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
+  }))
+  assert.ok(always.includes('data-dsh-sc-dock-empty'))
+  assert.ok(always.includes('进行中'))
+  assert.ok(!always.includes('暂无进行中'), 'always-idle shows only the one-line title, not an empty message')
+  assert.ok(!always.includes('dsh-sc-dock-toggle'), 'an idle title row has no fold button')
+  assert.equal(renderToStaticMarkup(React.createElement(core.Dock, {
+    config: { ...config, dockDisplayMode: 'hidden' }, rows: [row], collapsed: false, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
   })), '')
   assert.equal(renderToStaticMarkup(React.createElement(core.Dock, {
     config: { ...config, dockEnabled: false }, rows: [row], collapsed: false, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
@@ -434,7 +456,8 @@ test('global pinned area sits above the workspace switcher with a workspace subt
   assert.ok(html.includes('>One<'))
   assert.ok(html.includes('data-dsh-sc-time-hidden=""'), 'smart time strategy hides concrete time on pinned rows')
   assert.ok(html.includes('data-dsh-sc-time-display="smart-hidden"'))
-  assert.ok(!html.includes('dsh-sc-row-pin'), 'global pinned rows do not duplicate the pin glyph as a row action')
+  assert.ok(html.includes('data-dsh-sc-row-pin="global"') && html.includes('data-dsh-sc-row-pin="workspace"'),
+    'pinned rows keep direct independent pin controls, with the active state visible')
   assert.ok(html.includes('dsh-sc-row-more'), 'the hover-revealed menu remains available for unpin and scope actions')
   assert.ok(html.includes('运行中'))
   assert.ok(html.includes('max-height:min(32vh, 220px)'))
