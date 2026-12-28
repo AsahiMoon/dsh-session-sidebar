@@ -142,10 +142,10 @@ test('settings page keeps the master switch and four task-oriented categories wi
     '侧栏模式', '当前使用增强会话侧栏', '切换到原生侧栏', '默认会话视图', '默认状态筛选', '显示密度',
     '记忆视图及滚动位置', '记住折叠状态',
   ]) assert.ok(html.includes(text), `missing ${text}`)
-  for (const option of ['舒适模式', '紧凑模式']) {
+  for (const option of ['紧凑模式', '标准模式', '宽松模式']) {
     assert.ok(html.includes(`>${option}</option>`), `missing display density option ${option}`)
   }
-  assert.ok(html.includes('<option value="comfortable" selected="">舒适模式</option>'), 'comfortable density is the default')
+  assert.ok(html.includes('<option value="compact" selected="">紧凑模式</option>'), 'compact density is the default')
   assert.ok(html.includes('<option value="grouped" selected="">工作区</option>'))
   assert.ok(html.includes('<option value="all" selected="">全部</option>'))
   assert.ok(html.includes('data-dsh-sc-setting="displayDensity"'))
@@ -186,7 +186,7 @@ test('settings page keeps the master switch and four task-oriented categories wi
   assert.ok(session.includes('<option value="5" selected="">5 条</option>'))
 
   const activity = renderSettings({ initialCategory: 'activity' })
-  for (const text of ['启用活动组件', '显示所属工作区', '完成未读提醒', '显示详细状态', '进行中组件显示模式', '自动显示', '始终显示', '完全隐藏', '窄侧边栏状态徽标', '启用进行中会话坞折叠', '记住会话坞折叠状态']) {
+  for (const text of ['启用活动组件', '显示所属工作区', '完成未读提醒', '显示详细状态', '活动会话显示模式', '自动显示', '始终显示', '完全隐藏', '窄侧边栏状态徽标', '启用活动会话折叠', '记住会话坞折叠状态']) {
     assert.ok(activity.includes(text), `missing Activity text ${text}`)
   }
   assert.ok(activity.includes('data-dsh-sc-setting="dockDisplayMode"'))
@@ -361,8 +361,8 @@ test('dock display modes: auto hides when idle, always keeps one title row, hidd
     config: { ...config, dockDisplayMode: 'always' }, rows: [], collapsed: false, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
   }))
   assert.ok(always.includes('data-dsh-sc-dock-empty'))
-  assert.ok(always.includes('进行中'))
-  assert.ok(!always.includes('暂无进行中'), 'always-idle shows only the one-line title, not an empty message')
+  assert.ok(always.includes('活动会话'))
+  assert.ok(!always.includes('暂无活动会话'), 'always-idle shows only the one-line title, not an empty message')
   assert.ok(!always.includes('dsh-sc-dock-toggle'), 'an idle title row has no fold button')
   assert.equal(renderToStaticMarkup(React.createElement(core.Dock, {
     config: { ...config, dockDisplayMode: 'hidden' }, rows: [row], collapsed: false, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
@@ -543,7 +543,7 @@ test('dock, row, and dialogs render without throwing', () => {
   const dock = renderToStaticMarkup(React.createElement(core.Dock, {
     config, rows: [row], collapsed: false, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
   }))
-  assert.ok(dock.includes('进行中'))
+  assert.ok(dock.includes('活动会话'))
   assert.ok(dock.includes('Alpha'))
 
   const sessionRow = renderToStaticMarkup(React.createElement(core.SessionRow, {

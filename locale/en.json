@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Control",
-    "description": "A compact DSH session sidebar organized by workspace, time, and status. The global pinned region is the only separate pin area and contains globally pinned sessions only. Workspace pins merely prioritize folder rows, and workspace-scoped session pins only sort sessions inside their owning folder. The three mechanisms stay independent, with direct buttons, dragging, undo, search, locate, workspace Emoji, and on-demand answer previews.",
+    "description": "A refined DSH session sidebar organized by workspace, time, and status. Global pins are the only separate pin area and contain sessions only, with title-first rows and a leading accent pin. Workspace pins prioritize folder rows; workspace-scoped pins sort inside their owning folder. Status summaries adapt to sidebar width, active sessions share the region typography, and compact, standard, and relaxed density switch live.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -16,8 +16,8 @@ const text = (defaultValue, description) => z.string()
 
 export const Config = z.object({
   enabled: bool(true, 'Show the Session Control sidebar and dock instead of the native workspace browser.'),
-  compact: bool(false, 'Legacy compact-display preference kept for migration; superseded by displayDensity.'),
-  displayDensity: text('comfortable', 'Display density: comfortable (default, roomier rows and larger titles) or compact. Legacy compact:true migrates to compact unless this field is explicitly set.'),
+  compact: bool(true, 'Legacy compact-display preference kept for migration; superseded by displayDensity.'),
+  displayDensity: text('compact', 'Display density: compact (default, 28px session rows), standard (34px session rows), or relaxed (42px session rows). Legacy compact and comfortable values migrate unless displayDensity is explicitly set.'),
   showSessionBranch: bool(true, 'Show the current git branch on the right side of session rows when branch metadata is available.'),
   animations: bool(true, 'Allow interface transitions and motion in Session Control surfaces.'),
 

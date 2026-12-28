@@ -1,6 +1,6 @@
-# 实现说明（0.33.0）
+# 实现说明（0.34.0）
 
-本文说明 0.30.0–0.33.0 的增量设计、已有能力、参考项目差异与验证结果。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
+本文说明 0.30.0–0.34.0 的增量设计、已有能力、参考项目差异与验证结果。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
 
 ## 1. 基线、范围与参考项目
 
@@ -76,8 +76,27 @@
 
 1. **常规与布局**：侧栏模式、默认会话视图、默认状态筛选、显示密度、记忆视图及滚动位置、折叠记忆。
 2. **会话与工作区**：启用全局置顶区及子项（含反相的「隐藏重复置顶对象」）、工作区 Emoji、回答预览模式、默认展示数量、子文件夹嵌套、时间分组/维度/折叠、相对时间、分支标识、状态筛选。
-3. **活动会话**：启用组件、显示工作区名称、完成未读提醒、详细状态、进行中组件显示模式（自动 / 始终 / 隐藏）、窄轨徽标、折叠及记忆。
+3. **活动会话**：启用组件、显示工作区名称、完成未读提醒、详细状态、活动会话显示模式（自动 / 始终 / 隐藏）、窄轨徽标、折叠及记忆。
 4. **高级设置**：默认折叠的 `<details>`「高级性能选项」「兼容性选项」，以及始终可见的恢复默认设置。依赖父开关的子项仍只在父功能开启时渲染；隐藏时不清除已保存的值。
+
+### 2.9 UI 精细化、统一密度与容器响应（0.34.0）
+
+- **全局置顶专用行**：`renderRow(..., 'global-pin')` 只传给顶部全局会话；`SessionRow` 的 `variant === 'global-pin'` 保持原有 pin/undo 业务，只换呈现。行 DOM 顺序为左侧独立 `button.dsh-sc-row-global-pin`（`dsh-sc-row-pin--global is-active`，实心 14px 图钉、business 强调色，仍调用 `onTogglePin(id,'global')`）→ `row-open`（标题优先的 `row-main` 与右侧 `row-aux`）→ 右侧仅 workspace/更多操作。全局按钮不再出现在右侧，双重置顶的 workspace 按钮仍可见。CSS 内边距 `0 6px 0 4px`，右侧只在 workspace pin 激活时预留 32px；`row-aux` 为 `flex:0 1000 auto;max-width:20%;font-size:11px`，比标题更快收缩。专用行只渲染弱化 workspace label；branch、time、snippet、state 文本和状态图标均不进入 aux。根与标题的 Tooltip 都包含完整 title 与 owning workspace，`row.owningWorkspace` 有中英本地化；点击/取消/双范围撤销/right-click 不变。
+- **工作区文件夹行**：保留 `renderGroupSection`，文件图标从 16 调为 15，leading 宽 29、gap2、toggle 左 10px、gap5，标题占剩余宽度且展开/折叠均 500；只有 `group.pinned` 添加 `has-pinned-workspace` 让非 emoji 文件夹图标用 business 色，普通展开/折叠保持 secondary。`renderGroupSection` 始终渲染 `renderStatusHints(groupCounts,...)` 与 count，折叠不再才出现统计。`.dsh-sc-group-actions` 改为绝对右对齐、不占布局槽；未激活 `.dsh-sc-group-action` 仍 opacity0/pointer-events none，hover/focus-within 才显示，激活 `.dsh-sc-group-pin.is-pinned` 24px 始终可见，置顶组 toggle 右侧预留 29px，其余不预留。hover/focus 时只把统计与 count opacity 置 0，DOM 宽度不变，因此标题不跳动。coarse pointer 保留可见操作并为两个按钮预留 53px；这是无 hover 输入方式必要的可访问回退。原生工作区菜单与拖拽未动。
+- **状态图标统一**：新增 `StatusGlyph`，分别复用顶部筛选的 `IconPlayOutlineRegular` / `IconCheckCircleOutlineRegular` / `IconMailUnreadOutlineRegular`，tone running/pending/unread；空闲不渲染。`renderStatusHints` 用图标代替圆点，文案取完整 `dock.running/pending/unread`（运行中/待确认/未读），输出 `data-dsh-sc-primary`，优先级计算为 pending → running → unread。tone 色通过语义变量 success/warn/business，行内 `.dsh-sc-row-status`、Dock 行与标题使用同一套 glyph。
+- **容器自适应**：sidebar 自身 `container-type:inline-size;overflow-x:hidden`，用现有 `@container`。`max-width:360px` 时工作区状态隐藏文字名，保留图标+数量并提供完整 `title`/`aria-label`；`max-width:260px` 只显示 primary 对应 hint 的图标并隐藏状态数量。`max-width:300px` 普通会话 aux 上限降为 42%，隐藏 workspace/folder 名并压缩 branch/snippet；`max-width:260px` 再降为 36%、隐藏 branch 名与 snippet，但保留时间与语义状态。全局专用 workspace label 随通用窄容器规则隐藏，Tooltip 仍保留。Dock 作为自己的容器在 ≤320px 隐藏 count 名称、≤240px 仅保留 primary 统计（toggle 的 aria/title 仍涵盖完整统计）。这些规则只改 CSS 显示，不增加 resize 监听、React state 或列表重算。
+- **时间分组**：`renderTimeGroupsFor` 与 `renderFolderTimeGroups` 的 button 和 static 标题现在都渲染 `time-count`，折叠/展开均沿用实际 row id 计数，folder bucket 仍用 `countSessions` 去重，空桶仍过滤。字体从 14/20 降为 13/18、图标盒 15px，标题/计数 secondary，保留日历、hairline 和右箭头。`.dsh-sc-time-group` 外边距由固定 12/10 改 `--dsh-sc-time-gap`（8/10/12）；`variant none` 的 workspace-scoped session pin 逻辑未动，置顶文件夹仍不进桶。
+- **活动会话**：可见文案 `dock.title` 中英改为 活动会话 / Active sessions，empty 与设置标题/说明同步；持久化键、`dockDisplayMode`、`dockEnabled`、filters/state 与停止契约不变。Dock header 仍用 SectionHeader，活动头部图标改用 primary StatusGlyph，计数改用完整名称并带语义图标。Dock 条目 leading 从圆点改 StatusGlyph；副标题数组移除 `row.state.labelKey`，只留工作区（受 showWorkspaceName）和相对时间（受 sessionTimeDisplay）。button 的 Tooltip 始终由标题、完整详细状态（如等待审批/计划待审/等待回答）、工作区、精确更新时间组成，即使 `dockCounts:false`/时间隐藏也能从 title 获取。最大高度、滚动、portal footer、右键停止均未改。
+- **显示密度**：`DENSITY_MODES=['compact','standard','relaxed']`，默认 `compact`，legacy `compact:false` 与旧 `displayDensity:'comfortable'` 归一为 `standard`，legacy `compact:true` 保持 compact；显式新值优先。`compact` 派生为 density===compact，持久化仍走现有 config form。Sidebar、Dock、原生 Function/Plugin 标题都带 `dsh-sc-density-*`；仅用 CSS 变量控制：
+
+  | 密度 | 会话行 | 工作区行 | 区域标题 | 列表 gap | 时间组上方 | 水平区域边距 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | compact（默认） | 28px | 32px | 30px | 1px | 8px | 10px |
+  | standard | 34px | 36px | 34px | 2px | 10px | 12px |
+  | relaxed | 42px | 42px | 38px | 3px | 12px | 12px |
+
+- 统一视觉尺度：主区域/工作区 14px/500，Dock 标题 14/500，会话/Dock 条目 14/400，时间/普通区域 13/500，辅助 11–12px，箭头 12px，普通文件夹/状态 glyph 14–15px，辅助 glyph 12–14px。透明背景、hairline、主题变量、当前选中背景与行透明均保留；没有硬编码大面积不透明底。
+- 兼容/性能：未增加数据源、订阅、轮询、事件监听、设置字段或宿主组件替换；仅新增 variant/CSS 与纯展示 helper。React state、折叠状态、滚动、业务置顶顺序和选择逻辑没改。字号/宽度主要通过 CSS 和全量稳定类切换，density 表单变化仍走现有配置更新。
 
 ## 3. 性能与稳定性
 
@@ -114,7 +133,7 @@
 | `client.js` | 核心增量：三种置顶职责分离、工作区优先文件夹统一排序与拖拽、工作区内会话置顶单列表排序、全局会话专属区域、旧 pinned-workspace 迁移、定位/筛选适配，以及双按钮/原生业务协调、视图作用域、Emoji、预览缓存、活动组件、统一标题与主题样式。 |
 | `index.js` | volatile 配置共 60 项，保持旧字段和默认值兼容；0.32.0 将 `pinShowWorkspace` 与 `dockHideWhenEmpty` 归为隐藏兼容字段，0.33.0 未改 schema。 |
 | `locale/zh.json`、`locale/en.json` | 插件页简介补充新能力，继续映射各自语言的单图详情页。 |
-| `package.json`、`package-lock.json` | 版本 0.33.0、描述更新、benchmark 使用 `--expose-gc`、发布文件加入 CHANGELOG。 |
+| `package.json`、`package-lock.json` | 版本 0.34.0、描述更新、benchmark 使用 `--expose-gc`、发布文件加入 CHANGELOG。 |
 | `README.md`、`README.en.md`、`docs/IMPLEMENTATION.md`、`CHANGELOG.md` | 中文优先说明、实现/比较/性能记录、版本说明；[DETAIL.zh.md](DETAIL.zh.md) / [DETAIL.md](DETAIL.md) 仍为 DSH 单图规范。 |
 | `scripts/benchmark.mjs` | 100 / 1000 / 1800 / 3600 / 5000 / 5400 规模；冷路径、缓存增量、Dock 对照与计时隔离。 |
 | `test/ux.test.mjs`、`render.test.mjs`、`apply.test.mjs`、`core.test.mjs` | 更新受规格变更影响的旧断言，添加优先文件夹排序/拖拽/控件一致、嵌套提升、全局区仅会话、工作区内置顶单列表、Recent/单工作区隔离、筛选/时间维度/定位、迁移、视图状态、活动/Dock、Emoji、预览、停止及菜单回归。 |
@@ -122,7 +141,8 @@
 
 ## 5. 验证与已知兼容性
 
-- 已执行 `npm test`（非强制退出，验证计时器/清理不会阻止测试结束）、`npm run check`、`npm run benchmark`；0.33.0 共 **186 项测试通过**（新增工作区优先文件夹顺序/拖拽/取消回归、嵌套置顶提升、同组文件夹样式与控件一致、全局区仅会话、工作区内置顶在文件夹内单列表、Recent/单工作区无额外置顶区、旧数据/顺序/折叠键迁移、时间维度与定位适配）。
+- 已执行 `npm test`（非强制退出，验证计时器/清理不会阻止测试结束）、`npm run check`、`npm run benchmark`；0.34.0 共 **189 项测试通过**（新增全局前置图钉/标题优先/弱化工作区/完整 Tooltip、工作区语义状态摘要及折叠/取消保持、活动会话统一命名与副标题去重、三档密度实时切换和持久化、容器查询与主题 CSS 契约）。
+- **真实 Chromium 几何冒烟**：使用本机 Python Playwright 1.59 + Google Chrome headless，把插件实际生成的完整 CSS 注入深色主题变量下的代表性侧栏/Dock 静态 DOM，覆盖 `240 / 260 / 300 / 340 / 420px` × `compact / standard / relaxed` 共 15 组。每组验证：侧栏和 Dock 的 `scrollWidth <= clientWidth` 无横向溢出；会话/工作区/区域标题实测高度为 `28|32|30`（compact）、`34|36|34`（standard）、`42|42|38`（relaxed）；全局前置 pin、标题、工作区 11px label 无相交，240/260/300px 该 label 先隐藏而 340/420px 保留；文件夹 title→status→count→active pin 无相交；悬停前后标题 `left/width` 不变、统计 opacity 变 0、激活/未激活控件按规则显示；宽容器三状态名称、中窄容器 icon+count、240/260px 仅 primary glyph；Dock 计数名称在 300px 隐藏、240px 仅 primary，标题/副标题无重叠且背景透明。结果：**0 个几何/可见性问题**。产物位于系统临时目录，未提交截图或测试依赖；这是对真实 CSS 的浏览器布局验证，仍不等同于在每个第三方主题下对真实 DSH 宿主做人工截图验收。
 - 没有在真实 DSH Desktop 会话历史库上打开多条会话做人工预览验收；预览读取面依据当前运行版本可用的 `sessions.using` / `binding.eventSource` 契约与 jsdom mock 验证。若宿主后续改动事件窗口形状，需更新 `previewFromEntries`。
 - 参考 `running-sessions-float` 的 engine 范围不含当前 DSH `0.3.0-rc.3`，没有安装或复制其代码；参考 `dsh-session-deck` 使用旧版 DSH API，没有照搬其 DOM 扫描/全局右击拦截。
 - 工作区 Emoji 和置顶工作区顺序为本机浏览器偏好，不跨设备同步；实际 Emoji 字形由操作系统字体决定，Windows/macOS/Linux 可能外观不同。

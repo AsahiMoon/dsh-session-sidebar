@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-sidebar",
-  "version": "0.33.0",
-  "description": "A compact daily sidebar for DeepSeek Harness sessions. Global pins are the only separate pinned area and contain sessions only; workspace pins simply prioritize ordinary folder rows, and workspace-scoped session pins sort rows inside their own folder. Also includes direct pin controls, priority-folder dragging, three activity display modes, unified region headers, answer previews, workspace Emoji, and native settings.",
+  "version": "0.34.0",
+  "description": "A compact daily sidebar for DeepSeek Harness sessions. Global pins are the only separate pinned area and contain sessions only; workspace pins simply prioritize ordinary folder rows, and workspace-scoped session pins sort rows inside their own folder. Includes title-first pinned rows, adaptive status summaries, unified region typography, three density modes, direct pin controls, priority-folder dragging, activity display modes, answer previews, workspace Emoji, and native settings.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AsahiMoon/dsh-session-sidebar.git"
