@@ -208,6 +208,152 @@ test('native pin/archive style result objects are checked so rejected writes nev
   assert.equal(core.ensureRemoteAccepted(undefined), undefined)
 })
 
+test('color state accepts only palette tags, keeps scoped mappings independent, and resolves nearest background precedence', () => {
+  assert.deepEqual([...core.COLOR_KEYS], ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'])
+  assert.deepEqual([...core.COLOR_FILTERS], ['all', ...core.COLOR_KEYS])
+  const dirty = {
+    sessions: { a: 'red', bad: 'chartreuse', __proto__: 'blue', constructor: 'green' },
+    workspaces: { w1: 'blue', w2: 42 },
+    folders: { f1: 'yellow', '': 'red' },
+    recent: ['red', 'red', 'nope', 'blue', 'orange', 'green', 'teal', 'purple', 'pink', 'gray'],
+  }
+  const normalized = core.normalizeColorState(dirty)
+  assert.deepEqual(normalized.sessions, { a: 'red' })
+  assert.deepEqual(normalized.workspaces, { w1: 'blue' })
+  assert.deepEqual(normalized.folders, { f1: 'yellow' })
+  assert.deepEqual(normalized.recent, ['red', 'blue', 'orange', 'green', 'teal', 'purple'])
+  assert.deepEqual(core.normalizeColorState('broken'), { sessions: {}, workspaces: {}, folders: {}, recent: [] })
+  let state = core.setColorRecord(normalized, 'session', 'a', 'blue')
+  assert.equal(state.sessions.a, 'blue')
+  assert.equal(state.workspaces.w1, 'blue', 'changing a session never rewrites folder or workspace mappings')
+  assert.deepEqual(state.recent, ['blue', 'red', 'orange', 'green', 'teal', 'purple'])
+  state = core.setColorRecord(state, 'workspace', 'w1', 'green')
+  state = core.setColorRecord(state, 'folder', 'f1', 'pink')
+  assert.equal(state.workspaces.w1, 'green')
+  assert.equal(state.folders.f1, 'pink')
+  assert.deepEqual(core.colorUsageCounts(state), { red: 0, orange: 0, yellow: 0, green: 1, teal: 0, blue: 1, purple: 0, pink: 1, gray: 0 })
+  const cleared = core.setColorRecord(state, 'session', 'a', null)
+  assert.equal(cleared.sessions.a, undefined)
+  assert.equal(cleared.workspaces.w1, 'green')
+  assert.equal(cleared.folders.f1, 'pink')
+  assert.ok(cleared.recent.includes('blue'), 'clearing a surface keeps the recently used palette quick choices')
+  assert.deepEqual(core.setColorRecord(state, 'session', 'a', 'chartreuse'), state)
+  assert.deepEqual(core.setColorRecord(state, 'unknown', 'a', 'red'), state)
+  assert.equal(core.normalizeColorFilter('violet'), 'all')
+
+  const row = { id: 'a', workspaceId: 'w1', folderId: 'f1' }
+  assert.equal(core.colorKeyForRow(row, state), 'blue', 'explicit session color wins')
+  assert.equal(core.colorKeyForRow({ ...row, id: 'other' }, state), 'pink', 'custom folder color overrides workspace color')
+  assert.equal(core.colorKeyForRow({ id: 'other', workspaceId: 'w1' }, state), 'green')
+  assert.equal(core.colorKeyForRow({ id: 'plain', workspaceId: 'w9' }, state), null)
+  assert.equal(core.colorKeyForGroup({ type: 'workspace', workspaceId: 'w1' }, state), 'green')
+  assert.equal(core.colorKeyForGroup({ type: 'folder', folderId: 'f1' }, state), 'pink')
+})
+
+test('color filter keeps matching groups, matching descendants, and matching empty folders without inventing flat rows', () => {
+  const colors = core.normalizeColorState({
+    sessions: { redRow: 'red', blueRow: 'blue' },
+    workspaces: { redWorkspace: 'red' },
+    folders: { yellowFolder: 'yellow' },
+  })
+  const groups = [
+    { key: 'workspace:redWorkspace', type: 'workspace', workspaceId: 'redWorkspace', rows: [], children: [] },
+    { key: 'workspace:plain', type: 'workspace', workspaceId: 'plain', rows: [{ id: 'blueRow' }], children: [] },
+    { key: 'folder:yellowFolder', type: 'folder', folderId: 'yellowFolder', rows: [], children: [] },
+    { key: 'workspace:parent', type: 'workspace', workspaceId: 'parent', rows: [], children: [
+      { key: 'folder:yellowFolder', type: 'folder', folderId: 'yellowFolder', rows: [], children: [] },
+    ] },
+  ]
+  assert.equal(core.filterGroupsByColor(groups, colors, 'all'), groups)
+  assert.deepEqual(core.filterGroupsByColor(groups, colors, 'red').map(group => group.key), ['workspace:redWorkspace'])
+  assert.deepEqual(core.filterGroupsByColor(groups, colors, 'blue').map(group => group.key), ['workspace:plain'])
+  const yellow = core.filterGroupsByColor(groups, colors, 'yellow')
+  assert.deepEqual(yellow.map(group => group.key), ['folder:yellowFolder', 'workspace:parent'])
+  assert.deepEqual(yellow[1].children.map(group => group.key), ['folder:yellowFolder'])
+  assert.deepEqual(core.filterGroupsByColor(groups, colors, 'gray'), [])
+})
+
+test('provider mapping prioritizes the route, adds distinct vendor and transit marks, and embeds every brand asset', () => {
+  assert.equal(core.PROVIDER_BRAND_KEYS.length, 23)
+  assert.deepEqual([...core.PROVIDER_BRAND_KEYS].sort(), Object.keys(core.PROVIDER_ICON_SVG).sort())
+  for (const brand of core.PROVIDER_BRAND_KEYS) {
+    assert.ok(core.PROVIDER_ICON_SVG[brand].startsWith('<svg'), `${brand} has an embedded SVG`)
+    assert.ok(core.PROVIDER_ICON_SVG[brand].endsWith('</svg>'), `${brand} SVG is complete`)
+  }
+  assert.equal(core.normalizeProviderIdentity('  @scope/dsh-DeepSeek-Official '), 'deepseek-official')
+  assert.equal(core.providerBrandOf('deepseek-official'), 'deepseek')
+  assert.equal(core.providerBrandOf('claude'), 'anthropic')
+  assert.equal(core.providerBrandOf('codex'), 'openai')
+  assert.equal(core.providerBrandOf('opencode-go'), 'opencode')
+  assert.equal(core.providerBrandOf('traex'), 'trae')
+  assert.equal(core.providerBrandOf('dsh-magpie-connect'), 'magpie')
+  assert.equal(core.providerBrandOf('acme-router'), undefined, 'unknown routes are never guessed from display text')
+  assert.equal(core.modelBrandOf('deepseek-v4-pro'), 'deepseek')
+  assert.equal(core.modelBrandOf('gpt-6.5'), 'openai')
+  assert.equal(core.modelBrandOf('claude-opus-5'), 'anthropic')
+  assert.equal(core.modelBrandOf('Gemini-3.1-Pro'), 'gemini')
+  assert.equal(core.modelBrandOf('Qwen3.8-Max'), 'qwen')
+  assert.equal(core.modelBrandOf('Kimi-K2.7'), 'kimi')
+  assert.equal(core.modelBrandOf('glm-5.3'), 'glm')
+  assert.equal(core.modelBrandOf('grok-5'), 'grok')
+  assert.equal(core.modelBrandOf('omen-alpha'), undefined)
+
+  assert.deepEqual(core.providerBadgeBrands('deepseek-official', 'deepseek-v4-pro'), { primary: 'deepseek', secondary: undefined, transit: undefined })
+  assert.deepEqual(core.providerBadgeBrands('claude', 'claude-opus-5'), { primary: 'anthropic', secondary: undefined, transit: undefined }, 'same-brand route and model render one mark')
+  assert.deepEqual(core.providerBadgeBrands('opencode-go', 'deepseek-v4-flash'), { primary: 'opencode', secondary: 'deepseek', transit: undefined })
+  assert.deepEqual(core.providerBadgeBrands('opencode-go', 'private-model'), { primary: 'opencode', secondary: undefined, transit: undefined })
+  assert.deepEqual(core.providerBadgeBrands('dsh-magpie-connect', 'opencode-go/deepseek-v4.1-flash'), { primary: 'magpie', secondary: 'deepseek', transit: 'opencode' })
+  assert.deepEqual(core.providerBadgeBrands('dsh-magpie-connect', 'claude/claude-haiku-5-5'), { primary: 'magpie', secondary: 'anthropic', transit: undefined }, 'a direct vendor behind the gateway collapses its duplicate transit mark')
+  assert.deepEqual(core.providerBadgeBrands('acme-router', 'deepseek-v4-pro'), { primary: 'deepseek', secondary: undefined, transit: undefined }, 'an unknown route falls back to the model vendor')
+
+  const single = core.providerBadgeHtml('deepseek-official', 'deepseek-v4-pro')
+  assert.ok(single.startsWith('<svg') && single.includes('width="14"') && single.includes('height="14"'))
+  const composite = core.providerBadgeHtml('opencode-go', 'deepseek-v4-flash')
+  assert.ok(composite.includes('data-composite') && composite.includes('data-sub-brand="deepseek"'))
+  assert.ok(!composite.includes('data-transit-brand'))
+  const triple = core.providerBadgeHtml('dsh-magpie-connect', 'opencode-go/deepseek-v4.1-flash')
+  assert.ok(triple.includes('data-sub-brand="deepseek"') && triple.includes('data-transit-brand="opencode"'))
+  assert.equal((triple.match(/data-sub-brand=/g) || []).length, 1)
+  assert.equal((triple.match(/data-transit-brand=/g) || []).length, 1)
+  const unknown = core.providerBadgeHtml('acme-router', '<private>')
+  assert.ok(unknown.includes('background:#8a9199') && unknown.includes('&lt;') && !unknown.includes('<private>'), 'unknown identities use an escaped neutral initial, not an invented logo')
+  assert.equal(core.providerBadgeTitle('opencode-go', 'deepseek-v4-flash'), 'opencode-go · deepseek-v4-flash')
+})
+
+test('provider selections prefer live observation, then durable model selection, then last-request fallback per session', () => {
+  const list = {
+    ids: ['a', 'b', 'c', 'd', 'e'],
+    byId: {
+      a: { id: 'a', projectionValues: { modelSelection: { next: { provider: 'anthropic', model: 'claude-opus-5' } }, provider: { provider: 'old', model: 'old-model' } } },
+      b: { id: 'b', projectionValues: { provider: { provider: 'dsh-magpie-connect', model: 'opencode-go/deepseek-v4.1-flash' } } },
+      c: { id: 'c', modelSelection: { next: { provider: 'codex', model: 'gpt-6.5' } } },
+      d: { id: 'd', projectionValues: { modelSelection: { next: null }, provider: null } },
+      e: { id: 'e' },
+    },
+    projectionsBySession: {
+      e: { values: { modelSelection: { next: { provider: 'opencode-go', model: 'kimi-k2.7' } } } },
+    },
+  }
+  assert.deepEqual(core.providerSelectionFromSnapshot({ current: { provider: 'openai', model: 'gpt-6.5' } }), { provider: 'openai', model: 'gpt-6.5' })
+  assert.deepEqual(core.providerSelectionFromSnapshot({ provider: 'xai', model: 'grok-5' }), { provider: 'xai', model: 'grok-5' })
+  assert.equal(core.providerSelectionFromSnapshot({ current: { provider: '', model: 'orphan' } }), null)
+  assert.equal(core.providerSelectionFromSnapshot({ current: null }), null)
+  assert.deepEqual(core.durableProviderSelection(list.byId.a, undefined), { provider: 'anthropic', model: 'claude-opus-5' }, 'selected next intent wins over the last request')
+  assert.deepEqual(core.durableProviderSelection(list.byId.b, undefined), { provider: 'dsh-magpie-connect', model: 'opencode-go/deepseek-v4.1-flash' })
+  assert.deepEqual(core.durableProviderSelection(list.byId.e, list.projectionsBySession.e.values), { provider: 'opencode-go', model: 'kimi-k2.7' })
+  assert.equal(core.durableProviderSelection(list.byId.d, undefined), null)
+  assert.equal(core.durableProviderSelection(list.byId.e, undefined), null)
+  const observed = { sessionId: 'a', provider: 'opencode-go', model: 'deepseek-v4-flash' }
+  const map = core.providerSelectionsForList(list, observed)
+  assert.deepEqual([...map.keys()], ['a', 'b', 'c', 'e'])
+  assert.deepEqual(map.get('a'), { provider: 'opencode-go', model: 'deepseek-v4-flash' }, 'verifiable live composer selection overrides durable data')
+  assert.deepEqual(map.get('b'), { provider: 'dsh-magpie-connect', model: 'opencode-go/deepseek-v4.1-flash' })
+  assert.equal(map.has('d'), false, 'sessions without evidence receive no badge')
+  const other = core.providerSelectionsForList(list, { sessionId: 'b', provider: 'gemini', model: 'gemini-3.1-pro' })
+  assert.deepEqual(other.get('a'), { provider: 'anthropic', model: 'claude-opus-5' }, 'an observation never leaks onto another session')
+  assert.deepEqual(other.get('b'), { provider: 'gemini', model: 'gemini-3.1-pro' })
+})
+
 test('dual pin state transitions keep global and workspace scopes independent', () => {
   const config = core.normalizeConfig({ pinMode: 'global', pinKeepGlobalDuplicates: false })
   const base = { viewMode: 'grouped', workspaceId: null, pinnedOrder: [], pinScopes: {}, pinnedWorkspaces: [], pinnedMixedOrder: [] }

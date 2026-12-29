@@ -149,7 +149,7 @@ test('apply registers one settings page, one footer action, the pin slot, and sc
   const settingsInjected = harness.settings.options.inject()
   assert.equal(settingsInjected.stores.view.getSnapshot().sidebarMode, 'enhanced')
   assert.equal(typeof settingsInjected.stores.view.set, 'function')
-  assert.equal(harness.contributions.length, 3)
+  assert.equal(harness.contributions.length, 4)
   const stop = harness.contributions.find(entry => entry.id === 'session-control.stop-session.v2')
   assert.equal(stop.target, 'session')
   assert.equal(stop.order, 550)
@@ -158,6 +158,9 @@ test('apply registers one settings page, one footer action, the pin slot, and sc
   assert.equal(children.order, 560)
   const workspace = harness.contributions.find(entry => entry.id === 'session-control.workspace-actions.v1')
   assert.equal(workspace.target, 'workspace')
+  const sessionColor = harness.contributions.find(entry => entry.id === 'session-control.session-color.v1')
+  assert.equal(sessionColor.target, 'session')
+  assert.equal(sessionColor.order, 540)
   assert.ok(harness.registrations.some(entry => entry.options.name === 'sidebar.workspaces.session.menu.item'),
     'the custom pin menu row is registered even when no remote-access wrapper is available')
 })
@@ -188,10 +191,10 @@ test('context menu resolves one stop-session action and keeps it when main stopp
   assert.ok(actions[0].label.includes('没有可停止的任务'))
 
   harness.form.set('stopSession', false)
-  assert.deepEqual(harness.contributions.map(entry => entry.id), ['session-control.workspace-actions.v1'],
-    'turning off stop removes both stop contributions while leaving workspace actions registered')
+  assert.deepEqual(harness.contributions.map(entry => entry.id), ['session-control.session-color.v1', 'session-control.workspace-actions.v1'],
+    'turning off stop removes both stop contributions while leaving color and workspace actions registered')
   harness.form.set('stopSession', true)
-  assert.equal(harness.contributions.filter(entry => entry.target === 'session').length, 2)
+  assert.equal(harness.contributions.filter(entry => entry.target === 'session').length, 3)
 })
 
 test('stop controller confirms once, prevents duplicate submission, and calls native endpoints', async () => {
@@ -505,6 +508,7 @@ test('workspace context contribution pins, opens the icon picker, and folds grou
   assert.deepEqual(items.map(item => item.id), [
     'session-control.toggle-workspace-pin',
     'session-control.change-workspace-icon',
+    'session-control.change-workspace-color',
     'session-control.expand-all-workspaces',
     'session-control.collapse-all-workspaces',
   ])
@@ -528,5 +532,33 @@ test('workspace context contribution pins, opens the icon picker, and folds grou
   harness.form.set('workspaceIcons', false)
   harness.form.set('pinSessions', false)
   items = contribution.resolve(target)
-  assert.deepEqual(items.map(item => item.id), ['session-control.expand-all-workspaces', 'session-control.collapse-all-workspaces'])
+  assert.deepEqual(items.map(item => item.id), ['session-control.change-workspace-color', 'session-control.expand-all-workspaces', 'session-control.collapse-all-workspaces'])
+})
+
+test('session and workspace color menu actions open the shared picker with the right target', () => {
+  const workspaces = {
+    items: [{ workspaceId: 's1', title: 'Alpha workspace', path: '/alpha', sessionIds: ['s1'] }],
+    archivedSessionIds: [], pinnedSessionIds: [],
+  }
+  const harness = createHarness({ workspaces })
+  const { stores } = harness.injected
+  const sessionColor = harness.contributions.find(entry => entry.id === 'session-control.session-color.v1')
+  const actions = sessionColor.resolve({ sessionId: 's1', displayTitle: 'Alpha' })
+  assert.deepEqual(actions.map(action => action.id), ['session-color'])
+  assert.equal(actions[0].label, '设置会话背景颜色…')
+  actions[0].run()
+  assert.deepEqual(stores.dialog.getSnapshot().colorTarget, { kind: 'session', id: 's1', title: 'Alpha' })
+
+  const workspace = harness.contributions.find(entry => entry.id === 'session-control.workspace-actions.v1')
+  const workspaceActions = workspace.resolve({ kind: 'workspace', value: { workspaceId: 's1', path: '/alpha', displayTitle: 'Alpha workspace' } })
+  const colorAction = workspaceActions.find(action => action.id === 'session-control.change-workspace-color')
+  assert.equal(colorAction.label, '设置工作区背景颜色…')
+  colorAction.run()
+  assert.deepEqual(stores.dialog.getSnapshot().colorTarget, { kind: 'workspace', id: 's1', title: 'Alpha workspace' })
+
+  stores.dialog.set({ ...stores.dialog.getSnapshot(), colorTarget: null })
+  harness.form.set('enabled', false)
+  assert.equal(harness.contributions.some(entry => entry.id === 'session-control.session-color.v1'), false,
+    'disabling the plugin also removes its color menu contribution')
+  assert.equal(sessionColor.resolve({ sessionId: 's1', displayTitle: 'Alpha' }).length, 0)
 })

@@ -28,6 +28,7 @@ export const Config = z.object({
   defaultViewMode: text('grouped', 'Default all-workspaces view for fresh or reset local state: grouped workspaces or flat recent sessions.'),
   defaultFilter: text('all', 'Default status filter for fresh local state: all, running, pending, or unread.'),
   workspaceIcons: bool(true, 'Allow custom Emoji icons for workspaces, keyed by workspace ID. Right-click a workspace to choose one or restore the default folder icon.'),
+  providerIcons: bool(true, 'Show provider and model brand marks before session titles when DSH exposes a model selection or provider projection. Purely informational; no network lookup or selection writes.'),
   replyPreviewMode: text('none', 'Recent-answer preview: none (default), hover, or inline. Only the last existing assistant text is shown, loaded on demand without model calls.'),
   previewSessionLimit: text('5', 'Number of ordinary sessions initially shown inside an expanded workspace or folder: 3, 5, 8, or 10.'),
   timeGroupsMode: text('all', 'Local time grouping mode: off, recent, recent-single, or all views (default). Explicit legacy timeGroupsRecent/timeGroupsSingle preferences remain honored until this field is explicitly set.'),

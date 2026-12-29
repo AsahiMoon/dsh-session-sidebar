@@ -1,6 +1,6 @@
-# 实现说明（0.34.0）
+# 实现说明（0.36.0）
 
-本文说明 0.30.0–0.34.0 的增量设计、已有能力、参考项目差异与验证结果。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
+本文说明 0.30.0–0.36.0 的增量设计、已有能力、参考项目差异与验证结果。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
 
 ## 1. 基线、范围与参考项目
 
@@ -81,7 +81,7 @@
 
 ### 2.9 UI 精细化、统一密度与容器响应（0.34.0）
 
-- **全局置顶专用行**：`renderRow(..., 'global-pin')` 只传给顶部全局会话；`SessionRow` 的 `variant === 'global-pin'` 保持原有 pin/undo 业务，只换呈现。行 DOM 顺序为左侧独立 `button.dsh-sc-row-global-pin`（`dsh-sc-row-pin--global is-active`，实心 14px 图钉、business 强调色，仍调用 `onTogglePin(id,'global')`）→ `row-open`（标题优先的 `row-main` 与右侧 `row-aux`）→ 右侧仅 workspace/更多操作。全局按钮不再出现在右侧，双重置顶的 workspace 按钮仍可见。CSS 内边距 `0 6px 0 4px`，右侧只在 workspace pin 激活时预留 32px；`row-aux` 为 `flex:0 1000 auto;max-width:20%;font-size:11px`，比标题更快收缩。专用行只渲染弱化 workspace label；branch、time、snippet、state 文本和状态图标均不进入 aux。根与标题的 Tooltip 都包含完整 title 与 owning workspace，`row.owningWorkspace` 有中英本地化；点击/取消/双范围撤销/right-click 不变。
+- **全局置顶专用行（0.36.0 精简）**：`renderRow(..., 'global-pin')` 只传给顶部全局会话；`SessionRow` 的 `variant === 'global-pin'` 保持原有 pin/undo 业务和单行信息层级，但不再在左侧显示已置顶按钮：`.dsh-sc-row-global-pin` 及其 CSS 已移除，行首直接是 `button.dsh-sc-row-open`（`row-main` 标题优先，后接 `row-aux` 弱化工作区标签）。取消全局置顶仍在常规右侧操作区的 `dsh-sc-row-action dsh-sc-row-pin--global is-active` 中，仅悬停/聚焦显示并使用 business 实心 12px 图钉；双重置顶时 workspace pin 也保持激活，两枚并存。通用右侧预留规则对全局行不再被覆盖：`has-1-active-pin` 预留 32px、`has-2-active-pins` 预留 56px；单行内边距仍为 `0 6px 0 4px`。`row-aux` 为 `flex:0 1000 auto;max-width:20%;font-size:11px`，比标题更快收缩；专用行只渲染弱化 workspace label，branch、time、snippet、state 文本和状态图标不进入 aux。根与标题 Tooltip 保留完整 title 与 owning workspace，点击/取消/双范围撤销/right-click 行为不变。
 - **工作区文件夹行**：保留 `renderGroupSection`，文件图标从 16 调为 15，leading 宽 29、gap2、toggle 左 10px、gap5，标题占剩余宽度且展开/折叠均 500；只有 `group.pinned` 添加 `has-pinned-workspace` 让非 emoji 文件夹图标用 business 色，普通展开/折叠保持 secondary。`renderGroupSection` 始终渲染 `renderStatusHints(groupCounts,...)` 与 count，折叠不再才出现统计。`.dsh-sc-group-actions` 改为绝对右对齐、不占布局槽；未激活 `.dsh-sc-group-action` 仍 opacity0/pointer-events none，hover/focus-within 才显示，激活 `.dsh-sc-group-pin.is-pinned` 24px 始终可见，置顶组 toggle 右侧预留 29px，其余不预留。hover/focus 时只把统计与 count opacity 置 0，DOM 宽度不变，因此标题不跳动。coarse pointer 保留可见操作并为两个按钮预留 53px；这是无 hover 输入方式必要的可访问回退。原生工作区菜单与拖拽未动。
 - **状态图标统一**：新增 `StatusGlyph`，分别复用顶部筛选的 `IconPlayOutlineRegular` / `IconCheckCircleOutlineRegular` / `IconMailUnreadOutlineRegular`，tone running/pending/unread；空闲不渲染。`renderStatusHints` 用图标代替圆点，文案取完整 `dock.running/pending/unread`（运行中/待确认/未读），输出 `data-dsh-sc-primary`，优先级计算为 pending → running → unread。tone 色通过语义变量 success/warn/business，行内 `.dsh-sc-row-status`、Dock 行与标题使用同一套 glyph。
 - **容器自适应**：sidebar 自身 `container-type:inline-size;overflow-x:hidden`，用现有 `@container`。`max-width:360px` 时工作区状态隐藏文字名，保留图标+数量并提供完整 `title`/`aria-label`；`max-width:260px` 只显示 primary 对应 hint 的图标并隐藏状态数量。`max-width:300px` 普通会话 aux 上限降为 42%，隐藏 workspace/folder 名并压缩 branch/snippet；`max-width:260px` 再降为 36%、隐藏 branch 名与 snippet，但保留时间与语义状态。全局专用 workspace label 随通用窄容器规则隐藏，Tooltip 仍保留。Dock 作为自己的容器在 ≤320px 隐藏 count 名称、≤240px 仅保留 primary 统计（toggle 的 aria/title 仍涵盖完整统计）。这些规则只改 CSS 显示，不增加 resize 监听、React state 或列表重算。
@@ -97,6 +97,25 @@
 
 - 统一视觉尺度：主区域/工作区 14px/500，Dock 标题 14/500，会话/Dock 条目 14/400，时间/普通区域 13/500，辅助 11–12px，箭头 12px，普通文件夹/状态 glyph 14–15px，辅助 glyph 12–14px。透明背景、hairline、主题变量、当前选中背景与行透明均保留；没有硬编码大面积不透明底。
 - 兼容/性能：未增加数据源、订阅、轮询、事件监听、设置字段或宿主组件替换；仅新增 variant/CSS 与纯展示 helper。React state、折叠状态、滚动、业务置顶顺序和选择逻辑没改。字号/宽度主要通过 CSS 和全量稳定类切换，density 表单变化仍走现有配置更新。
+
+### 2.10 会话/文件夹颜色标签与颜色筛选（0.35.0）
+
+- **数据模型**：`STORAGE.colors = 'dsh-session-control:colors:v1'` 独立保存 `{sessions, workspaces, folders, recent}`，分别按会话 ID、工作区 ID、自定义文件夹 ID 映射到固定 9 色 key：`red orange yellow green teal blue purple pink gray`。`normalizeColorState` 只接受 allowlist key 与非危险字符串 ID，过滤未知颜色/非法类型；三种映射互不覆盖，`recent` 去重、最多 6 个，仅在设置非空颜色时前插，清除背景保留最近色。`setColorRecord` 纯函数用于写入单个映射；`colorUsageCounts` 统计各色直接着色对象数（会话+工作区+文件夹，供筛选菜单显示）。不增加 config 字段，也不改动 DSH 原生工作区/会话数据。
+- **仅右键的设置入口与对话框（0.36.0 精简）**：着色是低频操作，会话行、文件夹标题和 `.dsh-sc-group-actions` 均不显示调色板按钮或占位；旧的 `.dsh-sc-row-color`、`.dsh-sc-group-color` 行内按钮与样式已移除，触屏文件夹操作回退恢复只预留原先的新建/置顶等按钮空间（53px）。会话的原生右键 contribution `session-control.session-color.v1`（target `session`，order 540）在插件启用时注册，目标标题带入对话框。工作区原生菜单 `workspace-actions` 包含 `session-control.change-workspace-color`；自定义文件夹由 `renderGroupSection` 的组标题 `onContextMenu` 直接 preventDefault/stopPropagation 并打开同一目标，不截获工作区自身的原生 trigger props。三个入口都调用 `openColorPicker({kind,id,title})`，仅写 `stores.dialog.colorTarget`；`ColorPickerDialog` 是共享 Modal，显示目标标题、当前颜色、最近色（最多6）和完整 9 palette swatch，选项带名称/`aria-pressed`，footer 的“无背景颜色”清除当前映射；`setSurfaceColor(kind,id,color)` 经 `setColorRecord` 写入 `stores.colors` 后关闭。取消/清除不影响置顶、搜索、停靠或原生右键停止/重命名。
+- **背景渲染**：颜色只作为 CSS 类 `.dsh-sc-has-tint.dsh-sc-tint-<key>`，九色曲线色值仅作小面积变量 `--dsh-sc-tint`；实际底色由 `color-mix(in srgb, var(--dsh-sc-tint) N%, transparent/theme state)` 生成，避免硬编码大面积不透明底或牺牲浅/深/透明/壁纸主题。`SessionRow` 的 `colorKey` prop参与 memo comparator，直接着色的会话显示约14% tint并且 hover/selected/located 使用叠加合成本主题色。分组视图的 `renderGroupSection` 对工作区或自定义文件夹给 section/header 加 tint（header约13%、section约7%），组内未直接着色的会话透出文件夹色；同一会话的两处 pin 拷贝都按会话 ID 读取同一颜色。Recent/单工作区等没有分组容器的行由 Daily 计算有效继承色：会话自身 > 自定义文件夹 > 工作区，直接给行 tint；全局置顶独立行只取会话自身颜色，不继承工作区色。置顶文件夹图标仍保留 business 强调色；背景 tint 独立于操作按钮，不改变任何激活/未激活图标的语义。
+- **颜色筛选**：`view.colorFilter` 默认 `'all'`，由 `normalizeColorFilter` 限定为 `all`+9色，随 `captureViewScope`/`scopedViewDefaults`/`activateViewScope` 与现有 view contexts 按视图独立保存/恢复；旧 context 缺省为 all。顶部现有筛选行在存在颜色标签或激活筛选时出现 `.dsh-sc-color-filter-btn`，否则不渲染；`Menu` 仅列 `all`、有使用计数的颜色和当前激活色，显示色点、名称、数量、check，`actions.setColorFilter` 写回当前视图。`actions.clearFilters` 同步重置 `colorFilter` 为 all，空结果仍显示既有清除按钮。筛选使 `colorFilteredDerived.rows` 只保留 `colorKeyForRow(row, colors) === active` 的会话（最直接覆盖优先），在 pinView/group/time-bucket 之前应用，因此分组、计数、时间桶和 Recent/单工作区共用过滤后的实际 rows；状态计数保持现有全量口径。`filterGroupsByColor` 递归保留匹配自身颜色的工作区和文件夹、含匹配行的父/自定义文件夹，以及匹配的深层子组；工作区自身色匹配但当前 rows 不匹配时，通过 `view.forceVisibleWorkspaces` 让 `groupRows` 保留空壳。`ordinaryGroups` 使用过滤结果，`pinnedRows/globalPinnedEntries/dockRows/scopeCounts` 来自独立数据，因此全局置顶区、活动会话和顶部状态数字不因颜色筛选改变。
+- **持久化与缓存**：`stores.colors` 是新的低频本地 store，不轮询；UI 变更只写该 store 或 view.colorFilter，不回写会话/原生列表。`EnabledRuntime` 的 `colors` 用 `normalizeColorState(raw)` memo，只有颜色快照变化才重算 `colorFilteredDerived`/pinView/groups；`DailySidebar` 把 `colors` 加入现有 group render cache inputs，并把组自身颜色加入 `groupUiSignature`，确保设置/清除颜色时缓存正确失效；没有颜色变化时原有性能优化路径仍复用行/组。`SessionRow` comparator 检测 `colorKey`，回调身份仍被忽略；`groupRows` 仅读取 `forceVisibleWorkspaces`，不新增监听器或渲染副作用。
+
+### 2.11 可选的模型供应商图标（0.36.0）
+
+- **参考与适配**：参考 [`prgrmrwy/dsh-sidebar-session-provider-icon`](https://github.com/prgrmrwy/dsh-sidebar-session-provider-icon) 的 route-first 品牌规则、模型厂商角标、Magpie 三层推断、MIT 品牌资产与真实数据优先级。参考插件是向官方行 DOM 注入 badge 的独立插件；本插件已经拥有 React 行渲染器，因此将小图标直接集成到 `SessionRow` 标题行和现有 memo/comparator，不使用 MutationObserver、不查询 `[role=treeitem]`、不按标题反查、不替换宿主组件，也不叠加第二套插件。
+- **可观测数据**：`providerSelectionsForList(list, observed)` 为每行生成 `{provider, model}`。优先级为：① 仅当前打开会话（`retainedBy.mainView > 0`）且可解析的 `services.modelDirectories.directoryFor(id).store` 的实时 `current`；② `summary.projectionValues.modelSelection.next`（兼容 `list.projectionsBySession[id].values` 与 `summary.modelSelection.next`）；③ 已有 projection 的 `provider`（最近一次真实请求）或 `list.projectionsBySession[id].values.provider`。本插件不自行注册 Host projection；若 DSH 或其他插件提供该 fallback 则读取，否则没有持久模型证据的行保持无图标。空 provider、空 snapshot 或选择器解析抛错都不会猜测或泄露其他会话数据。
+- **实时绑定的生命周期**：新增 `useLiveModelSelection`，只在 `config.providerIcons !== false` 时解析开放会话目录；订阅该 store 的 `current`，变化后只更新该 session 的观察对象。每次 list 重新解析 store 身份：同会话换成新目录/新 store 时先退订旧 store 再订阅新 store；snapshot `current` 为空则撤回 live 值，退回持久投影；当前会话离开、目录不可解析或开关关闭时立即释放订阅和观察值；组件卸载清理。没有轮询、全局事件总线或 DOM 观察器。`providerSelections` 用内容比较保持 Map 身份，仅在 provider/model 真变化时更新。
+- **品牌判定**：照搬参考的语义而非模糊匹配：`providerBrandOf(route)` 先识别网关/中转（magpie、opencode、trae 等），`modelBrandOf(model)` 独立识别模型厂（deepseek、openai、anthropic、gemini、qwen、kimi、glm、minimax、grok、meta 等 23 个品牌）；同品牌只画单个主图；不同模型厂追加右下 `-sub`；magpie 网关下 `<上游平台>/<模型>` 的上游若为不同品牌，再追加左下 `-via`。未知 route 可由模型厂决定主图；真正未知的已知 provider 给中性灰首字母徽标；没有证据的行不创建占位。
+- **DOM、尺寸与无障碍**：`ProviderBadge` 是 React 普通内联组件（无 memo/状态），SVG 资产封装在 `PROVIDER_ICON_SVG` 并随 `client.js` 发布，不发起网络请求。主框固定 14×14，两级角标 10×10 向所在角落外溢 4px，不占额外布局行；父级 `overflow:visible`。仅 `config.providerIcons !== false && providerId && !renaming` 时渲染在 `.dsh-sc-row-title-wrap`、标题之前；标题 wrapper 从纵向列改为横向居中，原有标题文本、重命名输入、分支/时间/状态均不改写。外层 `role="img"`、`data-dsh-sc-provider`、`data-dsh-sc-model`、`title` 与本地化 `aria-label`；精确悬停字符串为 `provider · model`，空 model 为 provider。未知字母做 HTML escape；SVG id 对 `-sub/-via` 分别加后缀避免多行重复定义冲突。全局置顶、文件夹、单工作区、Recent 行共用该组件；颜色背景、选中、定位、状态图标与操作按钮仍各自独立。
+- **可选设置**：新增 schema 字段 `providerIcons`（boolean，默认 `true`，volatile），DEFAULTS/CONFIG_FIELDS/SETTINGS_CATEGORIES 的 `session` 分类同步，中英文标签与描述见 locale DICT。配置表单现有通用开关即时持久化并重渲染；默认开启但用户可随时关闭。关闭后 `useLiveModelSelection` 释放订阅、`ProviderBadge` 全部不渲染，不保留空槽，不再观察模型选择。没有额外设置按钮或新工具条项。
+- **打包依赖与许可**：`package.json` 的 `dsh.client.inject` 增加 `@deepseek-ai/dsh-client-ui-model-selection`，客户端 `inject` 增加可选 `modelDirectories` getter；不向宿主导入额外 npm 运行依赖。23 个第三方品牌 SVG 以 MIT 资产原样内嵌，来源与第三方许可完整列入 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)，并加入 npm `files`。
+- **缓存兼容**：在保留 0.35 未提交性能改动的前提下，`SessionRow` comparator 增加 `providerId/modelId`；Daily 的组元素缓存 inputs 增加 `providerSelections`。否则实时模型变化发生在同一 config/view 下时，缓存的 SessionRow 元素会保留旧图标。Map 身份稳定后普通状态刷新不会误清缓存；模型或会话切换才失效对应行/组。测试专门覆盖实时更新、开关释放、旧 store 退订、新 store 重绑和切换会话后的持久回退。
 
 ## 3. 性能与稳定性
 
@@ -133,7 +152,7 @@
 | `client.js` | 核心增量：三种置顶职责分离、工作区优先文件夹统一排序与拖拽、工作区内会话置顶单列表排序、全局会话专属区域、旧 pinned-workspace 迁移、定位/筛选适配，以及双按钮/原生业务协调、视图作用域、Emoji、预览缓存、活动组件、统一标题与主题样式。 |
 | `index.js` | volatile 配置共 60 项，保持旧字段和默认值兼容；0.32.0 将 `pinShowWorkspace` 与 `dockHideWhenEmpty` 归为隐藏兼容字段，0.33.0 未改 schema。 |
 | `locale/zh.json`、`locale/en.json` | 插件页简介补充新能力，继续映射各自语言的单图详情页。 |
-| `package.json`、`package-lock.json` | 版本 0.34.0、描述更新、benchmark 使用 `--expose-gc`、发布文件加入 CHANGELOG。 |
+| `package.json`、`package-lock.json` | 版本 0.36.0、描述更新、benchmark 使用 `--expose-gc`、发布文件加入 CHANGELOG 与第三方许可说明。 |
 | `README.md`、`README.en.md`、`docs/IMPLEMENTATION.md`、`CHANGELOG.md` | 中文优先说明、实现/比较/性能记录、版本说明；[DETAIL.zh.md](DETAIL.zh.md) / [DETAIL.md](DETAIL.md) 仍为 DSH 单图规范。 |
 | `scripts/benchmark.mjs` | 100 / 1000 / 1800 / 3600 / 5000 / 5400 规模；冷路径、缓存增量、Dock 对照与计时隔离。 |
 | `test/ux.test.mjs`、`render.test.mjs`、`apply.test.mjs`、`core.test.mjs` | 更新受规格变更影响的旧断言，添加优先文件夹排序/拖拽/控件一致、嵌套提升、全局区仅会话、工作区内置顶单列表、Recent/单工作区隔离、筛选/时间维度/定位、迁移、视图状态、活动/Dock、Emoji、预览、停止及菜单回归。 |
@@ -141,7 +160,7 @@
 
 ## 5. 验证与已知兼容性
 
-- 已执行 `npm test`（非强制退出，验证计时器/清理不会阻止测试结束）、`npm run check`、`npm run benchmark`；0.34.0 共 **189 项测试通过**（新增全局前置图钉/标题优先/弱化工作区/完整 Tooltip、工作区语义状态摘要及折叠/取消保持、活动会话统一命名与副标题去重、三档密度实时切换和持久化、容器查询与主题 CSS 契约）。
+- 已执行 `npm test`（非强制退出，验证计时器/清理不会阻止测试结束）、`npm run check`、`npm run benchmark`；0.36.0 共 **198 项测试通过**（新增颜色与模型供应商状态校验/隔离/优先级、最近色/清除持久化、三类 palette 对话框入口、原生 Session/Workspace context menu 贡献、颜色筛选与视图组合、供应商品牌/复合角标/持久投影优先级、实时选择器订阅与退订/替换/离开回退、可选开关即时隐藏及缓存失效契约）。
 - **真实 Chromium 几何冒烟**：使用本机 Python Playwright 1.59 + Google Chrome headless，把插件实际生成的完整 CSS 注入深色主题变量下的代表性侧栏/Dock 静态 DOM，覆盖 `240 / 260 / 300 / 340 / 420px` × `compact / standard / relaxed` 共 15 组。每组验证：侧栏和 Dock 的 `scrollWidth <= clientWidth` 无横向溢出；会话/工作区/区域标题实测高度为 `28|32|30`（compact）、`34|36|34`（standard）、`42|42|38`（relaxed）；全局前置 pin、标题、工作区 11px label 无相交，240/260/300px 该 label 先隐藏而 340/420px 保留；文件夹 title→status→count→active pin 无相交；悬停前后标题 `left/width` 不变、统计 opacity 变 0、激活/未激活控件按规则显示；宽容器三状态名称、中窄容器 icon+count、240/260px 仅 primary glyph；Dock 计数名称在 300px 隐藏、240px 仅 primary，标题/副标题无重叠且背景透明。结果：**0 个几何/可见性问题**。产物位于系统临时目录，未提交截图或测试依赖；这是对真实 CSS 的浏览器布局验证，仍不等同于在每个第三方主题下对真实 DSH 宿主做人工截图验收。
 - 没有在真实 DSH Desktop 会话历史库上打开多条会话做人工预览验收；预览读取面依据当前运行版本可用的 `sessions.using` / `binding.eventSource` 契约与 jsdom mock 验证。若宿主后续改动事件窗口形状，需更新 `previewFromEntries`。
 - 参考 `running-sessions-float` 的 engine 范围不含当前 DSH `0.3.0-rc.3`，没有安装或复制其代码；参考 `dsh-session-deck` 使用旧版 DSH API，没有照搬其 DOM 扫描/全局右击拦截。

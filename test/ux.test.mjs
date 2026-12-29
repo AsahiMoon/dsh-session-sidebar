@@ -293,6 +293,7 @@ function createHarness(options = {}) {
   if (options.pinAllowed) services.pinAllowed = options.pinAllowed
   if (options.sessionCreateAllowed) services.sessionCreateAllowed = options.sessionCreateAllowed
   if (options.sessionUsing) services.sessions.using = options.sessionUsing
+  if (options.modelDirectories) services.modelDirectories = options.modelDirectories
   services.contextMenus = {
     open: (target, point, openOptions) => calls.contextMenu.push({ target, point, options: openOptions }),
   }
@@ -322,8 +323,9 @@ function createHarness(options = {}) {
     visited: core.createStore(null, { seen: options.visited || {} }),
     unread: core.createStore(null, { ids: [] }),
     workspaceIcons: core.createStore(null, { byWorkspace: {}, recent: [] }),
+    colors: core.createStore(null, core.normalizeColorState(options.colors)),
     confirm: core.createStore(null, { request: null }),
-    dialog: core.createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null }),
+    dialog: core.createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null, colorTarget: null }),
     toast: core.createStore(null, { message: null, tone: 'info', seq: 0 }),
     runtime: core.createStore(null, { fallbackNative: false }),
   }
@@ -437,10 +439,10 @@ test('CSS density tokens, compact global pins, adaptive folder states, and calm 
   assert.ok(visualCSS.includes('.dsh-sc-row-action { opacity: 0; pointer-events: none; width: 24px; height: 24px;'), 'inactive row controls are hidden and overlay without reserving layout space')
   assert.ok(visualCSS.includes('.dsh-sc-row-action:hover') && visualCSS.includes('.dsh-sc-row:hover .dsh-sc-row-action, .dsh-sc-row:focus-within .dsh-sc-row-action { opacity: 1; pointer-events: auto; }'))
   assert.ok(visualCSS.includes('.dsh-sc-row-pin.is-active { opacity: 1; pointer-events: auto; color: var(--dsw-alias-state-business-primary); }'), 'active pins stay visible in the theme accent')
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {') && visualCSS.includes('padding: 0 6px 0 4px;') && visualCSS.includes('.dsh-sc-row-global-pin {'))
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {') && visualCSS.includes('padding: 0 6px 0 4px;') && !visualCSS.includes('.dsh-sc-row-global-pin {'), 'global pinned rows no longer reserve or style a leading unpin button')
   assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-aux {') && visualCSS.includes('flex: 0 1000 auto; max-width: 20%;') && visualCSS.includes('overflow: hidden; font-size: 11px;'), 'global workspace label is tiny, right-aligned, capped at 20%, and shrinks before the title')
   assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-ws { display: inline-flex; max-width: 100%; min-width: 0; color: var(--dsh-sc-tertiary); opacity: .9; }'))
-  assert.ok(visualCSS.includes('.dsh-sc-row-global-pin {') && visualCSS.includes('color: var(--dsw-alias-state-business-primary);'), 'leading global pin uses the business accent')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-1-active-pin { padding-right: 32px; }') && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-2-active-pins { padding-right: 56px; }'), 'right-side active pins reserve one or two 24px action slots without a permanent rail for inactive buttons')
   const rowRule = visualCSS.match(/\n\.dsh-sc-row \{([^}]*)\}/)
   assert.ok(rowRule && rowRule[1].includes('background: transparent;') && rowRule[1].includes('box-shadow: none;'), 'ordinary rows remain flat and transparent')
   assert.ok(visualCSS.includes('font-size: 14px; line-height: 20px; font-weight: 400;'), 'session names use 14px regular weight')
@@ -460,13 +462,14 @@ test('CSS density tokens, compact global pins, adaptive folder states, and calm 
   assert.ok(visualCSS.includes('.dsh-sc-status-hints[data-dsh-sc-primary="pending"] .dsh-sc-status-hint--pending') && visualCSS.includes('.dsh-sc-status-count { display: none; }'), 'very narrow folders keep only the highest-priority status glyph')
   assert.ok(visualCSS.includes('.dsh-sc-group-actions { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); z-index: 2;') && !/^\.dsh-sc-group-actions \{ display: flex;[^}]*width: 46px;/m.test(visualCSS), 'folder actions overlay the right edge instead of reserving a permanent 46px rail')
   assert.ok(visualCSS.includes('.dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 24px; color: var(--dsw-alias-state-business-primary); }') && visualCSS.includes('.dsh-sc-group-head.has-pinned-workspace .dsh-sc-group-toggle { padding-right: 29px; }'))
+  assert.ok(!visualCSS.includes('.dsh-sc-row-color') && !visualCSS.includes('.dsh-sc-group-color') && visualCSS.includes('.dsh-sc-group-head .dsh-sc-group-toggle { padding-right: 53px; }'), 'low-frequency color actions stay out of row and folder action rails; coarse pointers reserve only the remaining controls')
   assert.ok(visualCSS.includes('.dsh-sc-group-head.has-pinned-workspace .dsh-sc-group-folder:not(.has-emoji) { color: var(--dsw-alias-state-business-primary); }') && visualCSS.includes('.dsh-sc-group-toggle.is-expanded .dsh-sc-group-folder { color: var(--dsh-sc-secondary); }'), 'only pinned folders use the accent folder glyph; ordinary open and closed folders stay neutral')
   assert.ok(visualCSS.includes('.dsh-sc-group-head:hover .dsh-sc-status-hints, .dsh-sc-group-head:focus-within .dsh-sc-status-hints,') && visualCSS.includes('.dsh-sc-group-head:focus-within > .dsh-sc-group-toggle .dsh-sc-count { opacity: 0; }'), 'hovering reveals controls over faded stats without changing their space or causing title jump')
   const timeHeadMatch = visualCSS.match(/\n\.dsh-sc-time-head \{([^}]*)\}/)
   assert.ok(timeHeadMatch && /font-size:\s*13px;/.test(timeHeadMatch[1]) && /line-height:\s*18px;/.test(timeHeadMatch[1]) && /font-weight:\s*500;/.test(timeHeadMatch[1]), 'time headings use the quiet 13px medium scale below 14px workspace names')
   assert.ok(visualCSS.includes('.dsh-sc-time-calendar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 15px; height: 15px; color: var(--dsh-sc-secondary); }'))
   assert.ok(visualCSS.includes('.dsh-sc-time-count { flex: none; color: var(--dsh-sc-secondary); font-size: 12px; line-height: 17px; font-weight: 400; font-variant-numeric: tabular-nums; }'), 'time counts are weak tabular auxiliary text')
-  assert.ok(visualCSS.includes('.dsh-sc-pinned-section { min-width: 0; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid') && visualCSS.includes('.dsh-sc-filters { padding: 0 0 2px; margin-bottom: 2px; border-bottom: 1px solid'), 'only one light divider separates filters, global pins, time groups, and dock')
+  assert.ok(visualCSS.includes('.dsh-sc-pinned-section { min-width: 0; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid') && visualCSS.includes('.dsh-sc-filters { display: flex; align-items: center; gap: 4px; padding: 0 0 2px; margin-bottom: 2px; border-bottom: 1px solid'), 'only one light divider separates filters, global pins, time groups, and dock')
   assert.ok(/\.dsh-sc-dock \{[^}]*max-height: min\(28vh, 200px\);[^}]*background: transparent; box-shadow: none;/.test(visualCSS), 'activity region keeps its bounded height, transparent base, and no shadow')
   assert.ok(visualCSS.includes('.dsh-sc-dock-head [data-dsh-sc-status-icon="pending"] { color: var(--dsw-alias-state-warn-primary); }') && visualCSS.includes('.dsh-sc-dock-count .dsh-sc-status-glyph { color: inherit; }'))
   assert.ok(visualCSS.includes('@container (max-width: 320px) {\n  .dsh-sc-dock .dsh-sc-dock-counts { gap: 4px; }\n  .dsh-sc-dock .dsh-sc-dock-count-name { display: none; }'))
@@ -5593,7 +5596,7 @@ test('multiple pinned workspaces keep their custom folder priority across sorts 
   }
 })
 
-test('global pinned rows use a leading accent pin, title-first layout, right-aligned weak workspace label, and rich hover text', async () => {
+test('global pinned rows stay title-first without a leading pinned button, keep active unpin on the right, and retain the weak workspace label and rich hover text', async () => {
   setupDom({ header: false })
   const c = createHarness({
     view: {
@@ -5618,14 +5621,13 @@ test('global pinned rows use a leading accent pin, title-first layout, right-ali
     const rows = topRows()
     assert.deepEqual(rows.map(row => row.getAttribute('data-session-id')), ['b', 'a', 'c'])
     for (const row of rows) {
+      assert.equal(row.querySelector('.dsh-sc-row-global-pin'), null, 'the left leading pinned button is gone')
       assert.equal(row.firstElementChild.tagName.toLowerCase(), 'button')
-      assert.ok(row.firstElementChild.classList.contains('dsh-sc-row-global-pin'))
-      assert.ok(row.firstElementChild.classList.contains('dsh-sc-row-pin--global'))
-      assert.ok(row.firstElementChild.classList.contains('is-active'))
-      assert.equal(row.firstElementChild.getAttribute('data-dsh-sc-row-pin'), 'global')
-      assert.equal(row.firstElementChild.getAttribute('title'), '取消全局置顶')
-      assert.ok(row.firstElementChild.nextElementSibling.classList.contains('dsh-sc-row-open'), 'the accent pin is placed before the open/title control')
-      assert.equal(row.querySelector('.dsh-sc-row-actions [data-dsh-sc-row-pin="global"]'), null, 'global pin is not repeated in the right action rail')
+      assert.ok(row.firstElementChild.classList.contains('dsh-sc-row-open'), 'the open/title control starts the row')
+      const unpin = row.querySelector('.dsh-sc-row-actions [data-dsh-sc-row-pin="global"]')
+      assert.ok(unpin && unpin.classList.contains('dsh-sc-row-action') && unpin.classList.contains('is-active'), 'unpin remains directly available in the regular right action rail')
+      assert.equal(unpin.getAttribute('aria-label'), '取消全局置顶')
+      assert.equal(unpin.getAttribute('aria-pressed'), 'true')
       for (const absent of ['.dsh-sc-row-time', '.dsh-sc-row-branch', '.dsh-sc-row-snippet', '.dsh-sc-row-state', '.dsh-sc-row-status', '.dsh-sc-row-sub']) {
         assert.equal(row.querySelector(absent), null, `global pinned row stays single-line without ${absent}`)
       }
@@ -5645,9 +5647,9 @@ test('global pinned rows use a leading accent pin, title-first layout, right-ali
     assert.equal(longA.querySelector('.dsh-sc-row-ws').getAttribute('title'), longHint, 'hovering the weakened workspace text still exposes full title and workspace')
     assert.equal(longA.querySelector('.dsh-sc-row-ws').textContent, 'One')
     assert.equal(globalC.querySelector('.dsh-sc-row-ws').textContent, 'Two')
-    assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-aux {') && visualCSS.includes('flex: 0 1000 auto; max-width: 20%;') && visualCSS.includes('.dsh-sc-row-global-pin {'), 'leading pin and shrink-first 20%-capped workspace label are theme-styled')
+    assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-aux {') && visualCSS.includes('flex: 0 1000 auto; max-width: 20%;') && !visualCSS.includes('.dsh-sc-row-global-pin {'), 'shrink-first 20%-capped workspace label remains theme-styled without the removed leading pin')
 
-    await act(async () => { click(longA.querySelector('.dsh-sc-row-global-pin')) })
+    await act(async () => { click(longA.querySelector('.dsh-sc-row-actions .dsh-sc-row-pin--global')) })
     await flush(10)
     await refreshNativePins()
     assert.deepEqual(c.calls.unpin, ['a'])
@@ -5655,7 +5657,7 @@ test('global pinned rows use a leading accent pin, title-first layout, right-ali
     assert.deepEqual(topRows().map(row => row.getAttribute('data-session-id')), ['b', 'c'])
 
     const beforeDualRemove = c.calls.unpin.length
-    await act(async () => { click(topRows()[0].querySelector('.dsh-sc-row-global-pin')) })
+    await act(async () => { click(topRows()[0].querySelector('.dsh-sc-row-actions .dsh-sc-row-pin--global')) })
     await flush(10)
     assert.equal(c.stores.view.getSnapshot().pinScopes.b, 'workspace')
     assert.equal(c.calls.unpin.length, beforeDualRemove, 'removing the global side of a dual pin keeps its native workspace pin')
@@ -5742,6 +5744,312 @@ test('activity region uses the shared title, semantic status icons, and non-redu
     assert.ok(visualCSS.includes('max-height: min(28vh, 200px)') && visualCSS.includes('overflow-y: auto; scrollbar-width: thin;'), 'activity list remains internally scrollable within its bounded footer footprint')
     assert.ok(visualCSS.includes('.dsh-sc-dock .dsh-sc-dock-row-title { font-size: 14px; line-height: 19px; font-weight: 400; }'))
     assert.ok(visualCSS.includes('.dsh-sc-dock-row { padding-top: var(--dsh-sc-dock-row-pad-y, 4px); padding-bottom: var(--dsh-sc-dock-row-pad-y, 4px); }'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('right-click color entry points open one palette dialog without inline color buttons and apply theme-tinted backgrounds with clear and recent choices', async () => {
+  setupDom({ header: false })
+  const c = createHarness()
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const colorButton = text => Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === text)
+  const option = (key, recent = false) => document.querySelector(
+    `[data-dsh-sc-color-picker] .dsh-sc-color-grid${recent ? '.dsh-sc-color-grid--recent' : ':not(.dsh-sc-color-grid--recent)'} [data-dsh-sc-color-option="${key}"]`,
+  )
+  const openFromNativeMenu = async target => {
+    await act(async () => {
+      c.stores.dialog.set({ ...c.stores.dialog.getSnapshot(), colorTarget: target })
+    })
+  }
+  try {
+    assert.equal(document.querySelector('.dsh-sc-color-filter-btn'), null, 'no color filter control appears before any surface is colored')
+    const rowA = () => document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="a"]')
+    assert.equal(document.querySelector('.dsh-sc-row-color'), null, 'low-frequency session coloring is not placed in the row action rail')
+    assert.equal(document.querySelector('.dsh-sc-group-color'), null, 'low-frequency folder coloring is not placed in folder actions')
+    await openFromNativeMenu({ kind: 'session', id: 'a', title: 'Alpha' })
+    assert.deepEqual(c.stores.dialog.getSnapshot().colorTarget, { kind: 'session', id: 'a', title: 'Alpha' })
+    let picker = document.querySelector('[data-dsh-sc-color-picker="a"]')
+    assert.ok(picker && picker.getAttribute('data-dsh-sc-color-kind') === 'session')
+    assert.equal(picker.querySelector('.dsh-sc-color-picker-name').textContent, 'Alpha')
+    assert.equal(picker.querySelector('.dsh-sc-color-picker-sub').textContent, '当前无背景颜色')
+    assert.deepEqual(Array.from(picker.querySelectorAll('.dsh-sc-color-grid:not(.dsh-sc-color-grid--recent) [data-dsh-sc-color-option]')).map(node => node.getAttribute('data-dsh-sc-color-option')),
+      ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'])
+    await act(async () => { click(option('red')) })
+    assert.equal(c.stores.colors.getSnapshot().sessions.a, 'red')
+    assert.deepEqual(c.stores.colors.getSnapshot().recent, ['red'])
+    assert.equal(c.stores.dialog.getSnapshot().colorTarget, null)
+    assert.ok(rowA().classList.contains('dsh-sc-has-tint') && rowA().classList.contains('dsh-sc-tint-red'))
+    assert.ok(document.querySelector('.dsh-sc-color-filter-btn[data-dsh-sc-color-filter="all"]'), 'the color filter becomes available once a color exists')
+
+    await openFromNativeMenu({ kind: 'session', id: 'a', title: 'Alpha' })
+    picker = document.querySelector('[data-dsh-sc-color-picker="a"]')
+    assert.equal(picker.querySelector('.dsh-sc-color-picker-sub').textContent, '当前：红色')
+    assert.deepEqual(Array.from(picker.querySelectorAll('.dsh-sc-color-grid--recent [data-dsh-sc-color-option]')).map(node => node.getAttribute('data-dsh-sc-color-option')), ['red'])
+    await act(async () => { click(option('blue')) })
+    assert.equal(c.stores.colors.getSnapshot().sessions.a, 'blue')
+    assert.deepEqual(c.stores.colors.getSnapshot().recent, ['blue', 'red'])
+    assert.ok(rowA().classList.contains('dsh-sc-tint-blue') && !rowA().classList.contains('dsh-sc-tint-red'))
+    await openFromNativeMenu({ kind: 'session', id: 'a', title: 'Alpha' })
+    await act(async () => { click(colorButton('无背景颜色')) })
+    assert.equal(c.stores.colors.getSnapshot().sessions.a, undefined)
+    assert.ok(!rowA().classList.contains('dsh-sc-has-tint'))
+    assert.deepEqual(c.stores.colors.getSnapshot().recent, ['blue', 'red'], 'clearing one surface does not erase recent palette choices')
+
+    const workspaceSection = () => document.querySelector('.dsh-sc-sidebar .dsh-sc-group-section[data-dsh-sc-workspace-id="w2"]')
+    assert.equal(workspaceSection().querySelector('.dsh-sc-group-color'), null)
+    await openFromNativeMenu({ kind: 'workspace', id: 'w2', title: 'Two' })
+    picker = document.querySelector('[data-dsh-sc-color-picker="w2"]')
+    assert.ok(picker && picker.getAttribute('data-dsh-sc-color-kind') === 'workspace')
+    assert.equal(document.querySelector('[data-dsh-sc-color-picker="w2"] .dsh-sc-color-picker-name').textContent, 'Two')
+    await act(async () => { click(option('green')) })
+    assert.equal(c.stores.colors.getSnapshot().workspaces.w2, 'green')
+    assert.ok(workspaceSection().classList.contains('dsh-sc-has-tint') && workspaceSection().classList.contains('dsh-sc-tint-green'))
+    assert.equal(workspaceSection().querySelector('.dsh-sc-row[data-session-id="c"]').classList.contains('dsh-sc-has-tint'), false,
+      'grouped descendants inherit the folder surface through the section instead of stacking a second direct row tint')
+
+    await act(async () => { c.stores.folders.set({ folders: [{ id: 'focus', name: 'Focus', sessionIds: ['b'] }] }) })
+    await flush(10)
+    const folderSection = () => document.querySelector('.dsh-sc-group-section[data-dsh-sc-folder-id="focus"]')
+    assert.ok(folderSection())
+    assert.equal(folderSection().querySelector('.dsh-sc-group-color'), null)
+    let allowed = true
+    await act(async () => {
+      const event = new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      allowed = folderSection().querySelector('.dsh-sc-group-head').dispatchEvent(event)
+    })
+    assert.equal(allowed, false, 'right-clicking a custom folder is handled instead of opening a browser menu')
+    assert.deepEqual(c.stores.dialog.getSnapshot().colorTarget, { kind: 'folder', id: 'focus', title: 'Focus' })
+    picker = document.querySelector('[data-dsh-sc-color-picker="focus"]')
+    assert.ok(picker && picker.getAttribute('data-dsh-sc-color-kind') === 'folder')
+    assert.equal(picker.querySelector('.dsh-sc-color-picker-name').textContent, 'Focus')
+    await act(async () => { click(option('purple')) })
+    assert.equal(c.stores.colors.getSnapshot().folders.focus, 'purple')
+    assert.equal(c.stores.colors.getSnapshot().workspaces.w2, 'green', 'folder color is stored independently from workspace color')
+    assert.ok(folderSection().classList.contains('dsh-sc-has-tint') && folderSection().classList.contains('dsh-sc-tint-purple'))
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('color filter combines with status and view state, separates grouped folders and recent rows, and clears through the empty-state action', async () => {
+  setupDom({ header: false })
+  const initialColors = {
+    sessions: { a: 'red', c: 'red' },
+    workspaces: { w2: 'green' },
+    folders: { focus: 'yellow' },
+    recent: ['red', 'green', 'yellow'],
+  }
+  const c = createHarness({ colors: initialColors })
+  c.stores.folders.set({ folders: [{ id: 'focus', name: 'Focus', sessionIds: ['d'] }] })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const rowIds = () => Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id]')).map(node => node.getAttribute('data-session-id'))
+  const groupIds = () => Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-group-section[data-dsh-sc-workspace-id]')).map(node => node.getAttribute('data-dsh-sc-workspace-id'))
+  const filterButton = () => document.querySelector('.dsh-sc-color-filter-btn')
+  const chooseColor = async key => {
+    await act(async () => { click(filterButton()) })
+    await act(async () => { click(document.querySelector(`[data-menu-item="color-filter:${key}"]`)) })
+    await flush(10)
+  }
+  try {
+    assert.ok(filterButton() && filterButton().getAttribute('data-dsh-sc-color-filter') === 'all')
+    await act(async () => { click(filterButton()) })
+    assert.ok(document.querySelector('[data-menu-item="color-filter:red"]'))
+    assert.ok(document.querySelector('[data-menu-item="color-filter:green"]'))
+    assert.ok(document.querySelector('[data-menu-item="color-filter:yellow"]'))
+    assert.equal(document.querySelector('[data-menu-item="color-filter:blue"]'), null, 'colors not currently assigned are omitted')
+    assert.ok(document.querySelector('[data-menu-item="color-filter:red"]').textContent.includes('2'))
+    await act(async () => { click(document.querySelector('[data-menu-item="color-filter:red"]')) })
+    assert.equal(c.stores.view.getSnapshot().colorFilter, 'red')
+    assert.deepEqual(rowIds().sort(), ['a', 'c'])
+    assert.deepEqual(groupIds().sort(), ['w1', 'w2'])
+    assert.equal(filterButton().getAttribute('data-dsh-sc-color-filter'), 'red')
+    assert.ok(filterButton().getAttribute('aria-label').includes('红色'))
+
+    await act(async () => { click(document.querySelector('#dsh-sc-filter-pending')) })
+    assert.equal(c.stores.view.getSnapshot().filter, 'pending')
+    assert.deepEqual(rowIds(), ['c'], 'color filtering combines with the existing status filter')
+    await act(async () => { click(document.querySelector('#dsh-sc-filter-all')) })
+    await flush(10)
+    assert.deepEqual(rowIds().sort(), ['a', 'c'])
+
+    await chooseColor('green')
+    assert.equal(c.stores.view.getSnapshot().colorFilter, 'green')
+    assert.deepEqual(rowIds(), [], 'a red session override does not match the green workspace beneath it')
+    assert.ok(document.querySelector('.dsh-sc-empty-clear'), 'an empty color result offers the existing clear-filters action')
+    assert.ok(document.querySelector('.dsh-sc-empty-text').textContent.length > 0)
+    await act(async () => { click(document.querySelector('.dsh-sc-empty-clear')) })
+    await flush(10)
+    assert.equal(c.stores.view.getSnapshot().colorFilter, 'all')
+    assert.deepEqual(rowIds().sort(), ['a', 'b', 'c', 'd'])
+
+    await chooseColor('yellow')
+    assert.deepEqual(rowIds(), ['d'], 'uncolored sessions inherit their custom folder color')
+    assert.deepEqual(groupIds(), [], 'no workspace group is kept for a folder-only color match')
+    assert.ok(document.querySelector('.dsh-sc-group-section[data-dsh-sc-folder-id="focus"]').classList.contains('dsh-sc-tint-yellow'))
+
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="grouped"]')) })
+    await flush(10)
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'flat')
+    assert.equal(c.stores.view.getSnapshot().colorFilter, 'all', 'Recent starts with its own unfiltered color context')
+    assert.deepEqual(rowIds().sort(), ['a', 'b', 'c', 'd'])
+    const recentRow = id => document.querySelector(`.dsh-sc-sidebar .dsh-sc-row[data-session-id="${id}"]`)
+    assert.ok(recentRow('a').classList.contains('dsh-sc-tint-red'))
+    assert.ok(recentRow('c').classList.contains('dsh-sc-tint-red'), 'direct session color overrides inherited workspace tint in Recent')
+    assert.ok(recentRow('d').classList.contains('dsh-sc-tint-yellow'), 'Recent rows carry the inherited custom-folder tint as a direct surface')
+    assert.equal(recentRow('b').classList.contains('dsh-sc-has-tint'), false)
+
+    await act(async () => { click(document.querySelector('[data-dsh-sc-view-toggle="flat"]')) })
+    await flush(10)
+    assert.equal(c.stores.view.getSnapshot().viewMode, 'grouped')
+    assert.equal(c.stores.view.getSnapshot().colorFilter, 'yellow', 'returning to workspaces restores the grouped color filter')
+    assert.deepEqual(rowIds(), ['d'])
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('color tags persist through the dedicated storage key and remain theme-aware translucent tint variables', () => {
+  setupDom({ header: false })
+  dom.window.localStorage.removeItem(core.STORAGE.colors)
+  const first = core.createStore(core.STORAGE.colors, core.normalizeColorState())
+  first.set(core.setColorRecord({}, 'session', 'persisted', 'teal'))
+  const reopened = core.createStore(core.STORAGE.colors, core.normalizeColorState())
+  assert.deepEqual(core.normalizeColorState(reopened.getSnapshot()).sessions, { persisted: 'teal' })
+  assert.ok(core.STORAGE.colors.includes('colors'))
+  for (const key of core.COLOR_KEYS) {
+    assert.ok(visualCSS.includes(`.dsh-sc-tint-${key} { --dsh-sc-tint:`), `missing translucent palette token ${key}`)
+  }
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint {') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 14%, transparent);'))
+  assert.ok(visualCSS.includes('.dsh-sc-group-section.dsh-sc-has-tint > .dsh-sc-group-head {') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 13%, transparent);'))
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint.is-current,') && visualCSS.includes('var(--dsw-alias-interactive-bg-active)'), 'selected state retains the theme interactive color beneath the tint')
+})
+
+test('provider icons follow live composer selection, durable projections, and the optional setting without inventing badges or leaking observations', async () => {
+  setupDom({ header: false })
+  let snapshot = { current: { provider: 'opencode-go', model: 'deepseek-v4-flash' } }
+  const firstListeners = new Set()
+  const firstStore = {
+    getSnapshot: () => snapshot,
+    subscribe: listener => { firstListeners.add(listener); return () => firstListeners.delete(listener) },
+  }
+  let directory = { store: firstStore, load: async () => undefined }
+  let resolveCalls = []
+  const modelDirectories = {
+    directoryFor: id => {
+      resolveCalls.push(id)
+      if (id === 'a') return directory
+      throw new Error('no retained selector scope')
+    },
+  }
+  const baseList = {
+    phase: 'ready',
+    ids: ['a', 'b', 'c', 'd'],
+    byId: {
+      a: { id: 'a', displayTitle: 'Alpha', updatedAt: NOW - 60_000, running: false, blank: false, retainedBy: { mainView: 1 },
+        projectionValues: { modelSelection: { next: { provider: 'anthropic', model: 'claude-opus-5-durable' } } } },
+      b: { id: 'b', displayTitle: 'Beta', updatedAt: NOW - 120_000, running: false, blank: false, retainedBy: {},
+        projectionValues: { modelSelection: { next: { provider: 'anthropic', model: 'claude-opus-5' } } } },
+      c: { id: 'c', displayTitle: 'Gamma', updatedAt: NOW - 180_000, running: false, blank: false, retainedBy: {},
+        projectionValues: { provider: { provider: 'dsh-magpie-connect', model: 'opencode-go/deepseek-v4.1-flash' } } },
+      d: { id: 'd', displayTitle: 'Delta', updatedAt: NOW - 240_000, running: false, blank: false, retainedBy: {} },
+    },
+    projectionsBySession: {},
+  }
+  const form = statefulForm({ providerIcons: true })
+  const c = createHarness({ form, liveConfig: true, list: baseList, modelDirectories })
+  const host = document.getElementById('native-parent').nextElementSibling
+  const root = await mount(c.element, host)
+  const row = id => document.querySelector(`.dsh-sc-sidebar .dsh-sc-row[data-session-id="${id}"]`)
+  const badge = id => row(id).querySelector('.dsh-sc-provider-badge')
+  try {
+    assert.ok(resolveCalls.includes('a'))
+    assert.equal(firstListeners.size, 1, 'only the retained open session selector is observed')
+    assert.equal(badge('a').getAttribute('data-dsh-sc-provider'), 'opencode-go')
+    assert.equal(badge('a').getAttribute('data-dsh-sc-model'), 'deepseek-v4-flash')
+    assert.equal(badge('a').getAttribute('role'), 'img')
+    assert.equal(badge('a').getAttribute('title'), 'opencode-go · deepseek-v4-flash', 'tooltip carries the exact unlocalized provider and model ids')
+    assert.ok(badge('a').getAttribute('aria-label').includes('opencode-go · deepseek-v4-flash'))
+    assert.ok(badge('a').querySelector('[data-sub-brand="deepseek"]'), 'OpenCode route keeps its primary mark and adds DeepSeek as the vendor corner mark')
+    assert.equal(row('a').querySelector('.dsh-sc-row-title').textContent, 'Alpha', 'the badge never replaces or mutates the session title')
+    assert.equal(badge('b').getAttribute('data-dsh-sc-provider'), 'anthropic')
+    assert.equal(badge('b').getAttribute('title'), 'anthropic · claude-opus-5')
+    assert.equal(badge('b').querySelector('[data-sub-brand]'), null, 'same-brand Claude and Anthropic stay a single logo')
+    assert.equal(badge('c').getAttribute('title'), 'dsh-magpie-connect · opencode-go/deepseek-v4.1-flash')
+    assert.ok(badge('c').querySelector('[data-sub-brand="deepseek"]') && badge('c').querySelector('[data-transit-brand="opencode"]'), 'a gateway can express route, transit platform, and model vendor')
+    assert.equal(row('d').querySelector('.dsh-sc-provider-badge'), null, 'rows without evidence keep their original title and no blank icon slot')
+    assert.equal(document.querySelectorAll('.dsh-sc-provider-badge').length, 3)
+    assert.ok(document.querySelectorAll('.dsh-sc-provider-badge svg').length >= 4)
+
+    await act(async () => { await form.set('providerIcons', false) })
+    await flush(10)
+    assert.equal(document.querySelectorAll('.dsh-sc-provider-badge').length, 0)
+    assert.equal(firstListeners.size, 0, 'turning the optional switch off releases the selector subscription')
+    assert.equal(row('a').querySelector('.dsh-sc-row-title').textContent, 'Alpha')
+    assert.equal(form.getSnapshot().value.providerIcons, false)
+    await act(async () => { await form.set('providerIcons', true) })
+    await flush(10)
+    assert.equal(document.querySelectorAll('.dsh-sc-provider-badge').length, 3)
+    assert.equal(firstListeners.size, 1, 'turning it back on re-subscribes without reloading the plugin')
+
+    await act(async () => {
+      snapshot = { current: { provider: 'claude', model: 'claude-opus-5' } }
+      for (const listener of [...firstListeners]) listener()
+    })
+    await flush(10)
+    assert.equal(badge('a').getAttribute('data-dsh-sc-provider'), 'claude')
+    assert.equal(badge('a').getAttribute('data-dsh-sc-model'), 'claude-opus-5')
+    assert.equal(badge('a').getAttribute('title'), 'claude · claude-opus-5')
+    assert.equal(badge('a').querySelector('[data-sub-brand]'), null, 'a live vendor change redraws without a stale secondary mark')
+    assert.equal(badge('b').getAttribute('data-dsh-sc-provider'), 'anthropic', 'live updates only affect the observed open session')
+
+    await act(async () => {
+      snapshot = { current: null }
+      for (const listener of [...firstListeners]) listener()
+    })
+    await flush(10)
+    assert.equal(badge('a').getAttribute('data-dsh-sc-provider'), 'anthropic')
+    assert.equal(badge('a').getAttribute('data-dsh-sc-model'), 'claude-opus-5-durable')
+    assert.equal(badge('a').getAttribute('title'), 'anthropic · claude-opus-5-durable', 'an unverifiable or empty selector falls back to durable selection')
+
+    const secondListeners = new Set()
+    const secondStore = {
+      getSnapshot: () => ({ current: { provider: 'deepseek', model: 'deepseek-v4-pro' } }),
+      subscribe: listener => { secondListeners.add(listener); return () => secondListeners.delete(listener) },
+    }
+    directory = { store: secondStore, load: async () => undefined }
+    c.setList({ ...baseList })
+    await act(async () => {
+      c.stores.toast.set({ message: '', tone: 'info', seq: 1 })
+      root.render(c.element)
+    })
+    await flush(10)
+    assert.equal(firstListeners.size, 0, 'the retired scope store is unsubscribed on re-resolution')
+    assert.equal(secondListeners.size, 1, 'a replacement store for the same session is observed')
+    assert.equal(badge('a').getAttribute('data-dsh-sc-provider'), 'deepseek')
+    assert.equal(badge('a').getAttribute('title'), 'deepseek · deepseek-v4-pro')
+
+    const movedList = {
+      ...baseList,
+      byId: {
+        ...baseList.byId,
+        a: { ...baseList.byId.a, retainedBy: {} },
+        b: { ...baseList.byId.b, retainedBy: { mainView: 1 } },
+      },
+    }
+    c.setList(movedList)
+    await act(async () => {
+      c.stores.toast.set({ message: '', tone: 'info', seq: 2 })
+      root.render(c.element)
+    })
+    await flush(10)
+    assert.equal(secondListeners.size, 0, 'leaving the observed session releases its subscription')
+    assert.equal(badge('a').getAttribute('data-dsh-sc-provider'), 'anthropic', 'the previous session drops its unverifiable live value and uses its own durable projection')
+    assert.equal(badge('b').getAttribute('data-dsh-sc-provider'), 'anthropic')
+    assert.equal(badge('b').getAttribute('data-dsh-sc-model'), 'claude-opus-5')
+    assert.equal(document.querySelectorAll('.dsh-sc-provider-badge').length, 3)
   } finally {
     await unmount(root)
   }

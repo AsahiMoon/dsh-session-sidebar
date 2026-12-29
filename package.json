@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-sidebar",
-  "version": "0.34.0",
-  "description": "A compact daily sidebar for DeepSeek Harness sessions. Global pins are the only separate pinned area and contain sessions only; workspace pins simply prioritize ordinary folder rows, and workspace-scoped session pins sort rows inside their own folder. Includes title-first pinned rows, adaptive status summaries, unified region typography, three density modes, direct pin controls, priority-folder dragging, activity display modes, answer previews, workspace Emoji, and native settings.",
+  "version": "0.36.0",
+  "description": "A compact daily sidebar for DeepSeek Harness sessions. Global pins are the only separate pinned area and contain sessions only; workspace pins prioritize ordinary folder rows, and workspace-scoped pins sort inside their own folder. Includes optional live provider/model brand marks for session titles, translucent session, workspace, and custom-folder color tags with a color filter, title-first pinned rows, adaptive status summaries, unified region typography, three density modes, direct pin controls, priority-folder dragging, activity display modes, answer previews, workspace Emoji, and native settings.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AsahiMoon/dsh-session-sidebar.git"
@@ -32,7 +32,8 @@
     "CHANGELOG.md",
     "icon.svg",
     "README.md",
-    "README.en.md"
+    "README.en.md",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "keywords": [
     "dsh",
@@ -56,8 +57,9 @@
         "@deepseek-ai/dsh-client-ui-context-menu",
         "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-client-ui-session",
-        "@deepseek-ai/dsh-client-ui-session-status",
-        "@deepseek-ai/dsh-client-ui-sidebar",
+      "@deepseek-ai/dsh-client-ui-session-status",
+      "@deepseek-ai/dsh-client-ui-model-selection",
+      "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-primitives"
       ]
     }

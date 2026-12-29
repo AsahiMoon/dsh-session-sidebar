@@ -80,9 +80,9 @@ test('manifest exposes one native settings section and the expected config field
   assert.equal(definition.id, 'dsh-session-sidebar')
   assert.deepEqual(plugin.inject, [
     'slots', 'locale', 'configForms', 'contextMenus', 'remote',
-    'remoteAccess', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
+    'remoteAccess', 'sessions', 'modelDirectories', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'uiWorkspace',
   ])
-  assert.equal(core.CONFIG_FIELDS.length, 60)
+  assert.equal(core.CONFIG_FIELDS.length, 61)
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
   assert.equal(core.DEFAULTS.enabled, true)
   assert.equal(core.DEFAULTS.stopSession, true)
@@ -99,6 +99,7 @@ test('manifest exposes one native settings section and the expected config field
   assert.equal(core.DEFAULTS.defaultViewMode, 'grouped')
   assert.equal(core.DEFAULTS.defaultFilter, 'all')
   assert.equal(core.DEFAULTS.workspaceIcons, true)
+  assert.equal(core.DEFAULTS.providerIcons, true)
   assert.equal(core.DEFAULTS.replyPreviewMode, 'none', 'recent-answer previews stay off unless requested')
   assert.equal(core.DEFAULTS.previewSessionLimit, '5')
   assert.equal(core.DEFAULTS.dockHideWhenEmpty, false)
@@ -1225,7 +1226,8 @@ test('settings categories cover every config field once with the four requested 
     assert.ok(!publicKeys.includes(hidden), `${hidden} is a legacy field hidden from the redesigned page`)
   }
   assert.deepEqual(new Set(core.CONFIG_FIELDS.map(item => item.key)), new Set(Object.keys(core.DEFAULTS)))
-  assert.equal(core.CONFIG_FIELDS.length, 60)
+  assert.equal(core.CONFIG_FIELDS.length, 61)
+  assert.ok(publicKeys.includes('providerIcons'))
   const advanced = core.SETTINGS_CATEGORIES.find(group => group.id === 'advanced')
   assert.ok(advanced.items.some(item => item.key === 'stableOrder' && item.fold === 'performance'))
   assert.ok(advanced.items.some(item => item.key === 'stopSession' && item.fold === 'compatibility'))
