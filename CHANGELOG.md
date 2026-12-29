@@ -6,13 +6,13 @@
 
 ### 评审修复（0.40.1 补充）
 
-- 会话标签栏脱离增强侧栏挂载：`SessionTabsOverlayLayer` 改由 `EnabledRuntime` 顶层独立渲染（独立错误边界、仅单次挂载），只要插件启用且 `sessionTabs` 为真即可显示，不再受侧栏 `wide`、增强/原生模式、原生搜索覆盖或 `mountNode` 缺失影响。侧栏图标态/折叠/窄屏自动折叠/native 时仍可点击、固定、拖动；关闭 `sessionTabs` 或整体禁用立即卸载并清理 MutationObserver / ResizeObserver / resize 监听与滚动区 `padding-top` 预留。全局面板、打开的抽屉、无会话 scroll/header 的隐藏与 padding 逻辑保持不变，旧侧栏与 native 行为不变。
+- 会话标签栏脱离增强侧栏挂载：`SessionTabsOverlayLayer` 改由 `EnabledRuntime` 顶层独立渲染（独立错误边界、仅单次挂载），只要插件启用且 `sessionTabs` 为真即可显示，不再受侧栏 `wide`、增强/原生模式、原生搜索覆盖或 `mountNode` 缺失影响。侧栏图标态/折叠/窄屏自动折叠/native 时仍可点击、固定、拖动；关闭 `sessionTabs` 或整体禁用立即卸载并清理 MutationObserver / ResizeObserver / resize 监听与滚动区 `padding-top` 预留。增强侧栏渲染异常（`crashed`）视为插件级失败：立即卸载标签栏并清理全部观察器与 padding 预留，点重试恢复侧栏后仅重新挂载一份。全局面板、打开的抽屉、无会话 scroll/header 的隐藏与 padding 逻辑保持不变，旧侧栏与 native 行为不变。
 - 子代理识别保持 `origin === 'subagent'` 优先：`origin` 非空时（含 fork/side 等非子代理来源）不回落官方地址；仅 `origin == null` 时查询 `services.sessions.subagentAddress(id)`，并要求 `childSessionId === id` 且存在父 ID，未知或不匹配 ID 不误判。补充回归测试锁定。
 - README 修正存储说明：关闭/过滤/加载不改写标签；开启「显示子代理标签页」且当前会话是尚未收集的子代理时会自动加入并写入本地存储。同步说明标签栏不随侧栏折叠或 native 模式卸载。
 
 ### 验证
 
-- `npm run check` 通过：`node --check index.js/client.js` + **284 项测试全部通过**（原 276；新增 8 项：标签栏独立挂载与交互 ×5、关闭/禁用清理 ×2、子代理 origin/地址判定 ×1；旧断言未删减）。`node scripts/benchmark.mjs` 正常完成；`git diff --check` 干净。版本保持 `0.40.1`。
+- `npm run check` 通过：`node --check index.js/client.js` + **285 项测试全部通过**（原 276；新增 9 项：标签栏独立挂载与交互 ×5、关闭/禁用清理 ×2、子代理 origin/地址判定 ×1、侧栏崩溃清理与重试恢复 ×1；旧断言未删减）。`node scripts/benchmark.mjs` 正常完成；`git diff --check` 干净。版本保持 `0.40.1`。
 
 ## 0.40.0 — 2026-12-29
 

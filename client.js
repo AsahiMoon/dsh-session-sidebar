@@ -9801,9 +9801,12 @@ window.__ModuleLoader__.load({
       // The tabs strip lives in the shell overlay and belongs to the runtime,
       // not to the enhanced sidebar. Keep it mounted when the sidebar is
       // collapsed (wide=false), native, replaced by the native search UI, or
-      // when its mount node is missing. Its own environment scan still hides
-      // it for global panels, open drawers and non-session pages.
-      const sessionTabsOverlay = config.enabled && sessionTabsEnabled && stores.tabs
+      // when its mount node is missing. A sidebar render failure (crashed) is
+      // a plugin-level failure: drop the strip too so its observers and
+      // padding are released until a retry restores the enhanced sidebar. Its
+      // own environment scan still hides it for global panels, open drawers
+      // and non-session pages.
+      const sessionTabsOverlay = config.enabled && sessionTabsEnabled && !crashed && stores.tabs
         ? h(EnhancedErrorBoundary, { key: `session-tabs-${retryKey}` },
           h(SessionTabsOverlayLayer, {
             density: displayDensityFor(config),

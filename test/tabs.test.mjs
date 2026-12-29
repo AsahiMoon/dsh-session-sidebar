@@ -2019,3 +2019,80 @@ test('subagent origin wins over the official address and only a missing origin c
     await unmount(root)
   }
 })
+
+test('a sidebar render failure unmounts the strip, releases its observers and padding, and retry mounts one strip again', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element, calls } = createHarness()
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const scroller = document.querySelector('[data-conversation-scroll]')
+  scroller.style.paddingTop = '6px'
+  const resizeBaseline = clientWindow.listeners.get('resize')?.size || 0
+  const originalError = console.error
+  console.error = () => {}
+  const root = await mount(element, container)
+  const renderWithList = async (list) => {
+    await act(async () => {
+      root.render(React.createElement(core.EnabledRuntime, {
+        ...element.props,
+        useSessions: selector => selector(list),
+      }))
+    })
+  }
+  try {
+    const header = conversationHeader()
+    Object.defineProperty(tabsLayer(), 'offsetHeight', { value: 33, configurable: true })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(scroller.style.paddingTop, '33px', 'the healthy strip reserves its height')
+    const envObserver = resizeSpy.find(item => item.targets.has(header) && item.targets.has(scroller))
+    assert.ok(envObserver, 'the strip observes the header and scroller before the crash')
+    assert.equal(clientWindow.listeners.get('resize')?.size || 0, resizeBaseline + 1)
+    assert.ok(document.querySelector('.dsh-sc-sidebar'))
+    const healthyList = listWithCurrent('a')
+    const brokenList = {
+      ...healthyList,
+      byId: {
+        ...healthyList.byId,
+        a: { ...healthyList.byId.a, displayTitle: { broken: true } },
+      },
+    }
+    await renderWithList(brokenList)
+    await flush(30)
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null, 'the crashing sidebar unmounted')
+    assert.equal(tabBar(), null, 'the strip unmounts when the enhanced sidebar crashed')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-tabs-layer]').length, 0)
+    assert.equal(scroller.style.paddingTop, '6px', 'the crash releases the strip padding reservation')
+    assert.equal(envObserver.targets.size, 0, 'the crash disconnects the strip ResizeObserver')
+    assert.equal(clientWindow.listeners.get('resize')?.size || 0, resizeBaseline, 'the crash removes the strip resize listener')
+    assert.equal(stores.runtime.getSnapshot().fallbackNative, true)
+    assert.ok(document.querySelector('[data-dsh-sc-native-entry="fallback"]'), 'the native fallback entry is offered')
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabBar(), null, 'a resize after the crash never remounts the strip')
+    assert.equal(scroller.style.paddingTop, '6px')
+    await renderWithList(healthyList)
+    const retryButton = document.querySelector('[data-dsh-sc-native-entry="fallback"] .dsh-sc-native-entry-action')
+    assert.ok(retryButton)
+    await act(async () => { click(retryButton) })
+    await flush(30)
+    assert.equal(document.querySelectorAll('[data-dsh-sc-tabs-layer]').length, 1, 'retry mounts exactly one strip')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-tabs]').length, 1)
+    assert.ok(document.querySelector('.dsh-sc-sidebar'), 'retry restores the enhanced sidebar')
+    assert.equal(document.querySelector('[data-dsh-sc-native-entry]'), null)
+    assert.equal(stores.runtime.getSnapshot().fallbackNative, false)
+    assert.equal(clientWindow.listeners.get('resize')?.size || 0, resizeBaseline + 1, 'retry restores one strip resize listener')
+    Object.defineProperty(tabsLayer(), 'offsetHeight', { value: 31, configurable: true })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(scroller.style.paddingTop, '31px', 'the restored strip reserves its height again')
+    assert.ok(resizeSpy.some(item => item.targets.has(header) && item.targets.has(scroller)),
+      'a fresh observer follows the restored strip')
+    await exerciseTabsStrip('after retry', stores, calls)
+  } finally {
+    console.error = originalError
+    await unmount(root)
+  }
+  assert.equal(scroller.style.paddingTop, '6px', 'unmounting the recovered runtime restores the host padding')
+})
