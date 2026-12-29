@@ -806,7 +806,7 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': '记忆视图及滚动位置',
         'setting.rememberScrollDesc': '在当前插件会话内分别记住最近会话、全部工作区和每个工作区的滚动位置；关闭后切换列表回到顶部。',
         'setting.sessionTabs': '启用会话标签栏',
-        'setting.sessionTabsDesc': '在主区域顶部显示会话标签栏（可固定或拖动为浮动条）：打开过的会话（归档除外）会自动加入标签栏，最多 8 个；已满时不再自动加入并提示一次。关闭某个标签页后页面保持不变，需再次打开该会话才会回到标签栏。行菜单「在新标签页打开」与标签栏「＋」仍可手动添加。它只是快捷入口，不会新建、停止或归档会话；关闭开关会隐藏标签栏但保留已保存的标签与布局偏好。',
+        'setting.sessionTabsDesc': '自动收集打开的非归档会话，最多 8 个，满时提示、不替换。主区域顶部的固定栏在空白或仅有当前会话时自动收起，打开第二个会话即显示。用「全部标签页」切换或关闭，也可拖成浮动条。关闭标签不跳转、不停止或归档会话；可用行菜单「在新标签页打开」或栏内「＋」加回。关闭开关只隐藏入口，保留本地标签和布局。',
         'filter.all': '全部',
         'filter.running': '运行中',
         'filter.pending': '待确认',
@@ -1016,10 +1016,11 @@ window.__ModuleLoader__.load({
         'tabs.label': '会话标签栏',
         'tabs.addCurrent': '把当前会话固定到标签栏',
         'tabs.close': '关闭标签页',
-        'tabs.empty': '暂无标签页',
+        'tabs.all': '全部标签页',
+        'tabs.overflow': '全部标签页（另有 {count} 个未显示）',
         'tabs.pin': '固定到主区域顶部',
         'tabs.float': '取消固定，改为浮动',
-        'tabs.move': '拖动移动标签栏',
+        'tabs.move': '拖动标签栏；浮动时可用方向键移动，Shift 加速',
         'action.undo': '撤销',
         'time.justNow': '刚刚',
         'timeGroup.today': '今天',
@@ -1276,7 +1277,7 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': 'Remember views and scroll positions',
         'setting.rememberScrollDesc': 'Remember separate scroll positions for Recent, all workspaces, and each workspace while the plugin session stays mounted; when off, switching lists starts at the top.',
         'setting.sessionTabs': 'Enable session tabs bar',
-        'setting.sessionTabsDesc': 'Show a session tabs bar pinned at the top of the main area (it can also be dragged into a floating strip): sessions you open (except archived ones) join the bar automatically, up to 8 tabs; when full, no more are added and you are notified once. Closing a tab keeps the current page; the session returns to the bar only when you open it again. The row menu "Open in new tab" and the "+" button remain as manual fallbacks. It is a shortcut only and never creates, stops, or archives a session. Turning the switch off hides the bar but keeps saved tabs and the layout preference.',
+        'setting.sessionTabsDesc': 'Collect up to 8 opened, non-archived sessions. When full, notify without replacing tabs. The pinned bar above the conversation hides when empty or only the current session remains. Open a second session to see it. Use All tabs to switch or close, or drag the bar to float. Closing a tab never navigates, stops or archives a session. Add it back with Open in new tab or +. Turning this off hides the controls but keeps local tabs and layout.',
         'filter.all': 'All',
         'filter.running': 'Running',
         'filter.pending': 'Pending',
@@ -1486,10 +1487,11 @@ window.__ModuleLoader__.load({
         'tabs.label': 'Session tabs',
         'tabs.addCurrent': 'Pin the current session to the tabs bar',
         'tabs.close': 'Close tab',
-        'tabs.empty': 'No tabs yet',
+        'tabs.all': 'All tabs',
+        'tabs.overflow': 'All tabs ({count} more hidden)',
         'tabs.pin': 'Pin to the top of the main area',
         'tabs.float': 'Unpin into a floating strip',
-        'tabs.move': 'Drag to move the tabs strip',
+        'tabs.move': 'Drag to move the bar; when floating, use arrow keys or Shift+arrows for larger steps',
         'action.undo': 'Undo',
         'time.justNow': 'just now',
         'timeGroup.today': 'Today',
@@ -1930,13 +1932,19 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function clampFloatingTabsPos(x, y, width = 0, height = 0) {
+    function tabsViewport() {
       const doc = typeof document !== 'undefined' ? document.documentElement : null
-      const viewWidth = (doc && doc.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 0) || 0
-      const viewHeight = (doc && doc.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 0) || 0
-      const clearance = tabsFrameClearance()
-      const maxX = Math.max(0, viewWidth - width)
-      const maxY = Math.max(0, viewHeight - height)
+      return {
+        width: doc?.clientWidth || (typeof window !== 'undefined' && window.innerWidth) || 0,
+        height: doc?.clientHeight || (typeof window !== 'undefined' && window.innerHeight) || 0,
+        clearance: tabsFrameClearance(),
+      }
+    }
+
+    function clampFloatingTabsPos(x, y, width = 0, height = 0, viewport = tabsViewport()) {
+      const { clearance } = viewport
+      const maxX = Math.max(0, viewport.width - width)
+      const maxY = Math.max(0, viewport.height - height)
       const floorY = Math.min(clearance, maxY)
       return {
         x: Math.min(Math.max(0, Number(x) || 0), maxX),
@@ -1972,6 +1980,8 @@ window.__ModuleLoader__.load({
         header,
         headerRect: rectOf(header),
         overlayRect: rectOf(overlayEl),
+        scrollRect: rectOf(scrollEl),
+        viewport: tabsViewport(),
         blocked: occupies(root.querySelector('[data-global-panel]')) || occupies(root.querySelector('[data-sidebar-drawer]')),
         scroll: scrollEl,
       }
@@ -6188,90 +6198,176 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const TAB_TOOL_WIDTH = 26
+    const TAB_MIN_WIDTH = 100
+    const tabPaths = {
+      pin: 'M4.5 2h7l-1 1v4L13 10H3l2.5-3V3zM8 10v4',
+      float: 'M2 2l12 12M6 2h5.5l-1 1v4L13 10M5.5 6v1L3 10h7M8 10v4',
+      all: 'M3.5 6l4.5 4.5L12.5 6',
+      grip: 'M6 3v.3M10 3v.3M6 7.8v.3M10 7.8v.3M6 12.6v.3M10 12.6v.3',
+      close: 'M4 4l8 8M12 4l-8 8',
+      add: 'M3 8h10M8 3v10',
+      check: 'M2.5 8l3.5 3.5 7-7',
+    }
+    function tabGlyph(name) {
+      return h('svg', {
+        width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+        strokeWidth: name === 'grip' ? 2.4 : 1.45, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: 'false',
+      }, h('path', { d: tabPaths[name] }))
+    }
+
+    // The popup is a sibling of the clipped tab track in the shell overlay.
+    // All dimensions here are viewport-relative; the layer is the containing block.
+    function tabPopupStyle(box, viewport = tabsViewport()) {
+      const margin = 8
+      const width = Math.min(360, Math.max(0, viewport.width - 2 * margin))
+      const left = Math.max(margin, Math.min(box.x + box.width - width, viewport.width - width - margin))
+      const below = viewport.height - margin - box.y - box.height - 4
+      const above = box.y - 4 - viewport.clearance - margin
+      const flip = below < 320 && above > below
+      return {
+        left: left - box.x, width, maxHeight: Math.max(0, Math.min(420, flip ? above : below)),
+        ...(flip ? { bottom: 'calc(100% + 4px)' } : { top: 'calc(100% + 4px)' }),
+      }
+    }
+
     function SessionTabsBar(props) {
       const {
-        ids, rowsById, archivedIds, runningIds, currentSessionId, canAddCurrent,
+        ids, rowsById, summaries, archivedIds, runningIds, currentSessionId, canAddCurrent,
         onOpen, onClose, onAddCurrent, t,
         pinned = true, floating = false, onTogglePin, onGripPointerDown,
-        onGripKeyDown,
+        onGripKeyDown, box, viewport, measuredWidth,
       } = props
       const listRef = useRef(null)
+      const toggleRef = useRef(null)
+      const popupRef = useRef(null)
+      const focusAfterClose = useRef(false)
+      const [expanded, setExpanded] = useState(false)
       const tabList = Array.isArray(ids) ? ids : []
       const entries = tabList.map(id => {
-        const row = rowsById instanceof Map ? rowsById.get(id) : null
-        const rawTitle = row && typeof row.title === 'string' ? row.title.trim() : ''
+        const row = rowsById?.get(id)
+        // Archived rows may be absent from the sidebar while their summary is still available.
+        const sourceTitle = row?.title || summaries?.[id]?.displayTitle || summaries?.[id]?.title
+        const rawTitle = typeof sourceTitle === 'string' ? sourceTitle.trim() : ''
         const title = rawTitle || (id.length > 12 ? `${id.slice(0, 12)}…` : id)
-        const archived = archivedIds instanceof Set ? archivedIds.has(id) : false
-        return { id, title, archived, running: runningIds instanceof Set ? runningIds.has(id) : false }
+        const archived = Boolean(archivedIds?.has(id))
+        const state = row?.state ? primaryState(row.state) : runningIds?.has(id) ? 'running' : 'idle'
+        const status = archived ? t('toast.archivedNotOpenable')
+          : state === 'pending' ? t('dock.pending') : state === 'running' ? t('state.running') : ''
+        return { id, title, archived, state, status, active: id === currentSessionId }
       })
-      const focusTabAt = (index) => {
-        const node = listRef.current
-        if (!node) return
-        const buttons = Array.from(node.querySelectorAll('[data-dsh-sc-tab-open]:not([disabled])'))
-        if (buttons.length === 0) return
-        const bounded = Math.max(0, Math.min(index, buttons.length - 1))
-        try { buttons[bounded].focus() } catch {}
+      // Only the measured outer width and fixed tool slots determine capacity.
+      // Hiding tabs cannot change either input or trigger a resize feedback loop.
+      const tools = 2 + Number(entries.length > 1) + Number(Boolean(canAddCurrent))
+      const available = (measuredWidth || box?.width || Infinity) - tools * TAB_TOOL_WIDTH - 8
+      const capacity = Math.max(1, Math.floor(available / TAB_MIN_WIDTH))
+      const overflow = Math.max(0, entries.length - capacity)
+      const reserveActive = tabList.indexOf(currentSessionId) >= capacity
+      const visible = entries.filter((entry, i) => entry.active || i < capacity - Number(reserveActive))
+      const listLabel = overflow ? t('tabs.overflow', { count: overflow }) : t('tabs.all')
+      const dismiss = () => {
+        setExpanded(false)
+        toggleRef.current?.focus({ preventScroll: true })
       }
-      const focusedTabIndex = () => {
-        const node = listRef.current
-        if (!node) return -1
-        const buttons = Array.from(node.querySelectorAll('[data-dsh-sc-tab-open]:not([disabled])'))
-        return buttons.indexOf(document.activeElement)
+      useLayoutEffect(() => {
+        setExpanded(false)
+        if (!focusAfterClose.current) return
+        focusAfterClose.current = false
+        const next = toggleRef.current || listRef.current?.querySelector('button:enabled')
+        next?.focus({ preventScroll: true })
+      }, [currentSessionId, floating, ids])
+      useLayoutEffect(() => {
+        if (!expanded) return
+        const popup = popupRef.current
+        const first = popup?.querySelector('[aria-current]:enabled') || popup?.querySelector('button:enabled')
+        first?.focus()
+        const outside = event => {
+          if (!popup?.contains(event.target) && !toggleRef.current?.contains(event.target)) setExpanded(false)
+        }
+        const blur = () => setExpanded(false)
+        document.addEventListener('pointerdown', outside, true)
+        document.addEventListener('click', outside, true)
+        document.addEventListener('focusin', outside, true)
+        window.addEventListener('blur', blur)
+        return () => {
+          document.removeEventListener('pointerdown', outside, true)
+          document.removeEventListener('click', outside, true)
+          document.removeEventListener('focusin', outside, true)
+          window.removeEventListener('blur', blur)
+        }
+      }, [expanded])
+      const navigate = event => {
+        if (expanded && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          dismiss()
+          return
+        }
+        const inPopup = popupRef.current?.contains(event.target)
+        const track = inPopup ? popupRef.current : listRef.current
+        if (!track?.contains(event.target)) return
+        const buttons = Array.from(track.querySelectorAll('.dsh-sc-tab-btn:enabled'))
+        const index = buttons.indexOf(event.target)
+        const next = inPopup ? 'ArrowDown' : 'ArrowRight'
+        const previous = inPopup ? 'ArrowUp' : 'ArrowLeft'
+        if (index < 0 || ![next, previous, 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        const dest = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+          : index + (event.key === next ? 1 : -1)
+        if (!inPopup && dest === buttons.length && overflow) toggleRef.current?.focus()
+        else buttons[Math.max(0, Math.min(dest, buttons.length - 1))].focus()
+      }
+      const renderEntry = (entry, inPopup) => {
+        const { id, title, active, archived, state, status } = entry
+        const label = status ? `${title} · ${status}` : title
+        const close = event => {
+          event.preventDefault()
+          event.stopPropagation()
+          if (inPopup) {
+            focusAfterClose.current = true
+            setExpanded(false)
+          }
+          onClose?.(id)
+        }
+        return h('div', {
+          key: id,
+          className: (inPopup ? 'dsh-sc-tabs-option' : 'dsh-sc-strip-tab')
+            + (active ? ' is-active' : '') + (archived ? ' is-archived' : ''),
+          [inPopup ? 'data-dsh-sc-option' : 'data-dsh-sc-tab']: id,
+          onMouseDown: event => { if (event.button === 1) event.preventDefault() },
+          onAuxClick: event => { if (event.button === 1) close(event) },
+        },
+          h('button', {
+            type: 'button', className: 'dsh-sc-tab-btn', disabled: archived,
+            'aria-current': active ? 'true' : undefined, 'aria-label': label, title: label,
+            [inPopup ? 'data-dsh-sc-option-open' : 'data-dsh-sc-tab-open']: id,
+            onClick: () => {
+              if (archived) return
+              if (inPopup) dismiss()
+              onOpen?.(id)
+            },
+          },
+            inPopup && active ? tabGlyph('check') : null,
+            !archived && status ? h('span', { className: `dsh-sc-tab-dot is-${state}`, 'aria-hidden': true }) : null,
+            h('span', { className: 'dsh-sc-tab-title' }, title),
+          ),
+          h('button', {
+            type: 'button', className: 'dsh-sc-tab-close', 'aria-label': `${t('tabs.close')}: ${title}`,
+            title: t('tabs.close'), [inPopup ? 'data-dsh-sc-option-close' : 'data-dsh-sc-tab-close']: id,
+            onClick: close,
+          }, tabGlyph('close')),
+        )
       }
       return h('nav', {
-        ref: listRef,
         className: 'dsh-sc-tabsnav' + (floating ? ' is-floating' : ''),
         'aria-label': t('tabs.label'),
         'data-dsh-sc-tabs': '',
-        onKeyDown: (event) => {
-          if (event.key === 'ArrowRight') {
-            event.preventDefault()
-            focusTabAt(focusedTabIndex() + 1)
-          }
-          else if (event.key === 'ArrowLeft') {
-            event.preventDefault()
-            focusTabAt(focusedTabIndex() - 1)
-          }
-          else if (event.key === 'Home') {
-            event.preventDefault()
-            focusTabAt(0)
-          }
-          else if (event.key === 'End') {
-            event.preventDefault()
-            focusTabAt(Number.POSITIVE_INFINITY)
-          }
-        },
+        style: { '--tab-tool-width': `${TAB_TOOL_WIDTH}px`, '--tab-min-width': `${TAB_MIN_WIDTH}px` },
+        onKeyDown: navigate,
       },
-          h('div', { className: 'dsh-sc-strip-tabs' },
-          entries.length === 0 ? h('span', { className: 'dsh-sc-strip-empty' }, t('tabs.empty')) : entries.map(entry => {
-            const active = entry.id === currentSessionId
-            return h('div', {
-              key: entry.id,
-              className: 'dsh-sc-strip-tab' + (active ? ' is-active' : '') + (entry.archived ? ' is-archived' : ''),
-              'data-dsh-sc-tab': entry.id,
-            },
-              h('button', {
-                type: 'button',
-                className: 'dsh-sc-tab-btn',
-                'aria-current': active ? 'true' : undefined,
-                disabled: entry.archived,
-                title: entry.archived ? `${entry.title} · ${t('toast.archivedNotOpenable')}` : entry.title,
-                'data-dsh-sc-tab-open': entry.id,
-                onClick: () => { if (!entry.archived) onOpen?.(entry.id) },
-              },
-                entry.running ? h('span', { className: 'dsh-sc-tab-dot', 'aria-hidden': true }) : null,
-                h('span', { className: 'dsh-sc-tab-title' }, entry.title),
-              ),
-              h('button', {
-                type: 'button',
-                className: 'dsh-sc-tab-close',
-                'aria-label': `${t('tabs.close')}: ${entry.title}`,
-                title: t('tabs.close'),
-                'data-dsh-sc-tab-close': entry.id,
-                onClick: (event) => { event.stopPropagation(); onClose?.(entry.id) },
-              }, '×'),
-            )
-          }),
+        h('div', { ref: listRef, className: 'dsh-sc-strip-tabs' }, visible.map(entry => renderEntry(entry, false))),
+        h('div', { className: 'dsh-sc-tabs-tools' },
           canAddCurrent ? h('button', {
             type: 'button',
             className: 'dsh-sc-tab-add',
@@ -6279,9 +6375,20 @@ window.__ModuleLoader__.load({
             title: t('tabs.addCurrent'),
             'data-dsh-sc-tab-add': '',
             onClick: () => onAddCurrent?.(),
-          }, '+') : null,
-        ),
-        h('div', { className: 'dsh-sc-tabs-tools' },
+          }, tabGlyph('add')) : null,
+          entries.length > 1 ? h('button', {
+            ref: toggleRef, type: 'button', className: 'dsh-sc-tabs-all' + (overflow ? ' has-overflow' : ''),
+            'aria-label': listLabel, title: listLabel, 'aria-expanded': expanded, 'aria-haspopup': 'dialog',
+            'data-dsh-sc-tabs-all': '', onClick: () => setExpanded(!expanded),
+            onKeyDown: event => {
+              if (event.key === 'ArrowDown') { event.preventDefault(); setExpanded(true) }
+            },
+          }, tabGlyph('all')) : null,
+          expanded ? h('div', {
+            ref: popupRef, role: 'dialog', 'aria-label': t('tabs.all'), className: 'dsh-sc-tabs-popup',
+            style: tabPopupStyle(box || listRef.current.parentElement.getBoundingClientRect(), viewport),
+            'data-dsh-sc-tabs-popup': '',
+          }, entries.map(entry => renderEntry(entry, true))) : null,
           h('button', {
             type: 'button',
             className: 'dsh-sc-tab-pin' + (pinned ? ' is-pinned' : ''),
@@ -6290,7 +6397,7 @@ window.__ModuleLoader__.load({
             title: pinned ? t('tabs.float') : t('tabs.pin'),
             'data-dsh-sc-tab-pin': '',
             onClick: () => onTogglePin?.(),
-          }, pinned ? '─' : '╱'),
+          }, tabGlyph(pinned ? 'float' : 'pin')),
           h('button', {
             type: 'button',
             className: 'dsh-sc-tabs-grip',
@@ -6299,15 +6406,15 @@ window.__ModuleLoader__.load({
             'data-dsh-sc-tabs-grip': '',
             onPointerDown: onGripPointerDown,
             onKeyDown: onGripKeyDown,
-          }, '⠿'),
+          }, tabGlyph('grip')),
         ),
       )
     }
 
     function SessionTabsOverlayLayer(props) {
-      const { tabs, onOpen, onClose, onAddCurrent, t, layoutStore } = props
+      const { tabs, onOpen, onClose, onAddCurrent, t, layoutStore, density = 'compact' } = props
       const layout = useStore(layoutStore || FALLBACK_TABS_LAYOUT_STORE)
-      const [env, setEnv] = useState(() => ({ overlay: null, header: null, headerRect: null, overlayRect: null, blocked: false, scroll: null }))
+      const [env, setEnv] = useState(() => ({ overlay: null, header: null, scroll: null, viewport: tabsViewport() }))
       const [barSize, setBarSize] = useState({ width: 0, height: 0 })
       const [dragPreview, setDragPreview] = useState(null)
       const barRef = useRef(null)
@@ -6317,13 +6424,18 @@ window.__ModuleLoader__.load({
       const followFramesRef = useRef(0)
       const effectiveLayout = dragPreview || layout
       const floating = effectiveLayout.pinned === false
-      // A session page only: without a conversation scroller (global panel
-    // pages, full-screen non-session pages) neither mode may render and any
-    // padding reservation must be released.
-      const visible = Boolean(tabs && env.overlay && env.scroll && !env.blocked)
+      const count = tabs?.ids.length || 0
+      // Keep a lone shortcut when it leads back to a different session. A
+      // deliberately floating single tab must also keep its pin control.
+      const needed = count > 0 && (count > 1 || tabs.ids[0] !== tabs.currentId || layout.pinned === false)
+      const visible = Boolean(needed && env.overlay && env.scroll && !env.blocked)
         && (floating || Boolean(env.headerRect))
-      // A session page only (comment cont.): see queryTabsEnvironment for the
-      // conversation-scoped header/scroller lock.
+      const viewport = env.viewport
+      const column = env.headerRect?.width ? env.headerRect : env.scrollRect
+      const columnWidth = column?.width || viewport.width
+      const floatWidth = Math.min(540, count * 144 + 90, Math.max(216, Math.floor(columnWidth * 0.62)),
+        Math.max(0, columnWidth - 16), Math.max(0, viewport.width - 16))
+      const height = barSize.height || (density === 'compact' ? 30 : 32)
 
       const measureBar = () => {
         const node = barRef.current
@@ -6335,10 +6447,15 @@ window.__ModuleLoader__.load({
         const next = queryTabsEnvironment(document)
         setEnv(previous => (
           previous.overlay === next.overlay
+            && previous.header === next.header
             && previous.scroll === next.scroll
             && previous.blocked === next.blocked
+            && previous.viewport.width === next.viewport.width
+            && previous.viewport.height === next.viewport.height
+            && previous.viewport.clearance === next.viewport.clearance
             && tabsRectEquals(previous.headerRect, next.headerRect)
             && tabsRectEquals(previous.overlayRect, next.overlayRect)
+            && tabsRectEquals(previous.scrollRect, next.scrollRect)
             ? previous : next
         ))
         measureBar()
@@ -6355,23 +6472,21 @@ window.__ModuleLoader__.load({
         })
       }
 
-      useEffect(() => {
+      useLayoutEffect(() => {
+        if (!needed) return
         runScan()
         const observer = typeof MutationObserver === 'function'
           ? new MutationObserver(() => scheduleScan())
           : null
         observer?.observe(document.documentElement, { childList: true, subtree: true })
         window.addEventListener?.('resize', scheduleScan)
-        // Track the exact header and scroller we follow; a generic overlay
-    // observer never fires because the overlay box does not change.
+        // Track the exact header and scroller we follow.
         const rectTargets = [env.header, env.scroll].filter(Boolean)
         const rectObserver = typeof ResizeObserver === 'function' && rectTargets.length > 0
           ? new ResizeObserver(() => scheduleScan())
           : null
         rectTargets.forEach(target => rectObserver?.observe(target))
-        // Follow header/scroll CSS transitions without polling: each
-    // transitionend schedules a scan plus a short rAF follow-up burst,
-    // then tracking stops on its own.
+        // Follow CSS transitions with a bounded rAF burst, not polling.
         const onTransitionEnd = () => {
           followFramesRef.current = TABS_TRANSITION_FOLLOW_FRAMES
           scheduleScan()
@@ -6387,14 +6502,24 @@ window.__ModuleLoader__.load({
             scanFrameRef.current = null
           }
         }
-        // Intentionally excludes effectiveLayout/dragPreview: transient drag
-    // frames must never reinstall the observers or rescan the document.
-      }, [env.overlay, env.header, env.scroll, tabs?.ids])
+        // Transient drag frames must never reinstall the observers.
+      }, [needed, env.overlay, env.header, env.scroll])
+
+      useLayoutEffect(() => {
+        if (visible) measureBar()
+      }, [visible, floating, floatWidth, env.headerRect?.width, density])
+      useLayoutEffect(() => {
+        const node = barRef.current
+        if (!node || typeof ResizeObserver !== 'function') return
+        const observer = new ResizeObserver(measureBar)
+        observer.observe(node)
+        return () => observer.disconnect()
+      }, [visible, env.overlay])
 
       // Reserve the exact strip height on the conversation scroll container
       // while the pinned strip is visible; restore whatever was there before
       // when the strip hides, unpins, or unmounts.
-      useEffect(() => {
+      useLayoutEffect(() => {
         const applied = appliedPaddingRef.current
         const want = visible && !floating && barSize.height > 0 ? `${barSize.height}px` : null
         if (applied && (applied.node !== env.scroll || want === null)) {
@@ -6436,49 +6561,41 @@ window.__ModuleLoader__.load({
       const beginDrag = (event) => {
         if (event.button !== undefined && event.button !== 0) return
         const node = barRef.current
-        if (!node || dragPreview) return
+        if (!node || dragTeardownRef.current) return
         const rect = node.getBoundingClientRect()
         const startX = event.clientX
         const startY = event.clientY
-        const origin = {
-          x: effectiveLayout.pinned === false ? (effectiveLayout.x ?? rect.left) : rect.left,
-          y: effectiveLayout.pinned === false ? (effectiveLayout.y ?? rect.top) : rect.top,
-        }
-        let converted = effectiveLayout.pinned === false
-        let cancelled = false
+        // Preserve the grip's offset from the right edge across conversion.
+        // Always start from the live, possibly re-clamped rect, not stale storage.
+        const originX = rect.width && !floating ? rect.right - floatWidth : rect.left
+        let preview = null
         const target = event.currentTarget
         try { target.setPointerCapture?.(event.pointerId) } catch {}
         const onMove = (moveEvent) => {
           const dx = moveEvent.clientX - startX
           const dy = moveEvent.clientY - startY
-          if (!converted && Math.abs(dx) < 2 && Math.abs(dy) < 2) return
-          converted = true
-          const next = clampFloatingTabsPos(origin.x + dx, origin.y + dy, rect.width, rect.height)
-          setDragPreview({ pinned: false, x: next.x, y: next.y })
+          if (!preview && Math.abs(dx) < 2 && Math.abs(dy) < 2) return
+          const next = clampFloatingTabsPos(originX + dx, rect.top + dy, floatWidth, height)
+          preview = { pinned: false, ...next }
+          setDragPreview(preview)
         }
         const onKeyDown = (keyEvent) => {
           if (keyEvent.key !== 'Escape') return
-          cancelled = true
           finish(false)
         }
         const detach = () => {
           target.removeEventListener('pointermove', onMove)
           target.removeEventListener('pointerup', onUp)
           target.removeEventListener('pointercancel', onCancel)
+          target.removeEventListener('lostpointercapture', onCancel)
+          window.removeEventListener?.('blur', onCancel)
           window.removeEventListener?.('keydown', onKeyDown)
           try { target.releasePointerCapture?.(event.pointerId) } catch {}
         }
         const finish = (commit) => {
           detach()
           if (dragTeardownRef.current === teardown) dragTeardownRef.current = null
-          if (cancelled && !commit) {
-            setDragPreview(null)
-            return
-          }
-          if (converted) {
-            const final = dragPreviewRef.current || { pinned: false, x: origin.x, y: origin.y }
-            layoutStore?.set({ pinned: false, x: final.x, y: final.y })
-          }
+          if (commit && preview) layoutStore?.set(preview)
           setDragPreview(null)
         }
         const teardown = () => {
@@ -6486,24 +6603,25 @@ window.__ModuleLoader__.load({
           if (dragTeardownRef.current === teardown) dragTeardownRef.current = null
         }
         const onUp = () => finish(true)
-        const onCancel = () => { cancelled = true; finish(false) }
+        const onCancel = () => finish(false)
         target.addEventListener('pointermove', onMove)
         target.addEventListener('pointerup', onUp)
         target.addEventListener('pointercancel', onCancel)
+        target.addEventListener('lostpointercapture', onCancel)
+        window.addEventListener?.('blur', onCancel)
         window.addEventListener?.('keydown', onKeyDown)
         dragTeardownRef.current = teardown
       }
-      // Unmount/disable path: a drag that outlives the component must drop
-    // every global listener and pointer capture instead of leaking them.
-      useEffect(() => () => { dragTeardownRef.current?.() }, [])
-      const dragPreviewRef = useRef(dragPreview)
-      dragPreviewRef.current = dragPreview
+      useLayoutEffect(() => {
+        setDragPreview(null)
+        return () => { dragTeardownRef.current?.() }
+      }, [visible, env.overlay])
       const nudgeFloating = (dx, dy) => {
         if (!layoutStore || effectiveLayout.pinned !== false) return
         const rect = barRef.current?.getBoundingClientRect()
         const baseX = rect ? rect.left : (effectiveLayout.x ?? 24)
         const baseY = rect ? rect.top : (effectiveLayout.y ?? 24)
-        const next = clampFloatingTabsPos(baseX + dx, baseY + dy, barSize.width, barSize.height)
+        const next = clampFloatingTabsPos(baseX + dx, baseY + dy, floatWidth, height)
         layoutStore.set({ pinned: false, x: next.x, y: next.y })
       }
       const onGripKeyDown = (keyEvent) => {
@@ -6525,39 +6643,28 @@ window.__ModuleLoader__.load({
           layoutStore.set({ pinned: true, x: effectiveLayout.x, y: effectiveLayout.y })
           return
         }
-        const rect = barRef.current?.getBoundingClientRect()
-        const next = clampFloatingTabsPos(
-          rect ? rect.left : 24,
-          rect ? rect.top : 24,
-          barSize.width,
-          barSize.height,
-        )
+        const next = floatingPosition()
         layoutStore.set({ pinned: false, x: next.x, y: next.y })
       }
 
       if (!visible) return null
-      let style
-      if (!floating && env.headerRect && env.overlayRect) {
-        style = {
-          position: 'absolute',
-          left: `${Math.max(0, env.headerRect.left - env.overlayRect.left)}px`,
-          top: `${Math.max(0, env.headerRect.bottom - env.overlayRect.top)}px`,
-          width: `${Math.max(0, env.headerRect.width)}px`,
-        }
-      } else {
-        const pos = clampFloatingTabsPos(
-          effectiveLayout.x ?? 24,
-          effectiveLayout.y ?? 24,
-          barSize.width,
-          barSize.height,
+      function floatingPosition() {
+        const right = column?.right || viewport.width
+        const top = Math.max(env.headerRect?.bottom || 0, env.scrollRect?.top || 0, viewport.clearance)
+        const bottom = env.scrollRect?.bottom || viewport.height
+        return clampFloatingTabsPos(
+          effectiveLayout.x ?? (right - floatWidth - 8),
+          effectiveLayout.y ?? Math.max(top, Math.min(top + 12, bottom - height - 8)),
+          floatWidth, height, viewport,
         )
-        const overlayLeft = env.overlayRect ? env.overlayRect.left : 0
-        const overlayTop = env.overlayRect ? env.overlayRect.top : 0
-        style = {
-          position: 'absolute',
-          left: `${Math.max(0, pos.x - overlayLeft)}px`,
-          top: `${Math.max(0, pos.y - overlayTop)}px`,
-        }
+      }
+      const box = floating ? { ...floatingPosition(), width: floatWidth, height }
+        : { x: env.headerRect.left, y: env.headerRect.bottom, width: env.headerRect.width, height }
+      const style = {
+        position: 'absolute',
+        left: Math.max(0, box.x - (env.overlayRect?.left || 0)),
+        top: Math.max(0, box.y - (env.overlayRect?.top || 0)),
+        width: box.width,
       }
       return createPortal(
         h('div', {
@@ -6565,13 +6672,16 @@ window.__ModuleLoader__.load({
           className: 'dsh-sc-tabs-layer' + (floating ? ' is-floating' : ' is-pinned'),
           style,
           'data-dsh-sc-tabs-layer': '',
+          'data-density': density,
           // Keep the macOS window-drag region from swallowing clicks and
           // turning strip drags into window moves inside the overlay.
           'data-window-drag-exclude': '',
         },
           h(SessionTabsBar, {
+            box, viewport, measuredWidth: barSize.width,
             ids: tabs.ids,
             rowsById: tabs.rowsById,
+            summaries: tabs.summaries,
             archivedIds: tabs.archivedIds,
             runningIds: tabs.runningIds,
             currentSessionId: tabs.currentId,
@@ -9668,9 +9778,11 @@ window.__ModuleLoader__.load({
   config, rows: dockRows, collapsed: dockCollapsed, onToggle: toggleDock, onOpen: openSession, t, now, wide, useContextMenu, compact: config.compact, workspaceIcons,
         }), dockMountNode) : null,
         sessionTabsEnabled && stores.tabs ? h(SessionTabsOverlayLayer, {
+          density: displayDensityFor(config),
           tabs: {
             ids: sessionTabs,
             rowsById: tabRowsById,
+            summaries: list.byId,
             archivedIds: tabArchivedIds,
             runningIds: tabRunningIds,
             currentId: currentSessionId,
@@ -9918,65 +10030,75 @@ button.dsh-sc-region-arrow:hover { color: var(--dsw-alias-label-primary); }
 .dsh-sc-search-clear:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dsh-sc-search-clear:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
 .dsh-sc-tabs-layer {
-  flex: none; box-sizing: border-box; min-width: 0; z-index: 3;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 84%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent);
+  flex: none; box-sizing: border-box; min-width: 0; z-index: 3; pointer-events: auto;
+  --tab-accent: var(--dsw-alias-state-business-primary);
+  --tab-rule: color-mix(in srgb, var(--dsw-alias-border-l1) 60%, transparent);
+  --tab-shadow: 0 3px 12px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
+  color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 0 -1px var(--tab-rule); font-size: 12px;
 }
-.dsh-sc-tabs-layer.is-floating { max-width: min(70vw, 560px); }
-.dsh-sc-tabs-layer.is-floating .dsh-sc-tabsnav { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); border-radius: 8px; }
+.dsh-sc-tabs-layer.is-floating {
+  border-radius: 6px; box-shadow: 0 0 0 1px var(--tab-rule), var(--tab-shadow);
+}
 .dsh-sc-tabsnav {
-  display: flex; align-items: center; gap: 2px; box-sizing: border-box;
-  height: 38px; padding: 0 4px; border-radius: 8px;
-  color: var(--dsh-sc-secondary, var(--dsw-alias-label-secondary));
+  display: flex; align-items: center; box-sizing: border-box; height: 32px; padding-inline: 4px;
+}
+.dsh-sc-tabs-layer[data-density="compact"] .dsh-sc-tabsnav { height: 30px; }
+.dsh-sc-tabs-layer[data-density="relaxed"] { font-size: 13px; }
+.dsh-sc-tabsnav button {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  flex: none; width: var(--tab-tool-width); height: 26px; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: inherit; font: inherit; line-height: 18px; cursor: pointer;
+}
+.dsh-sc-tabsnav button:focus-visible { outline: 2px solid var(--tab-accent); outline-offset: -2px; }
+.dsh-sc-tabsnav button:hover:enabled, .dsh-sc-tabs-all[aria-expanded="true"] {
+  background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary);
+}
+.dsh-sc-tabsnav svg { flex: none; }
+.dsh-sc-tabs-tools { display: flex; flex: none; align-items: center; }
+.dsh-sc-tabsnav .dsh-sc-tabs-grip { touch-action: none; cursor: grab; }
+.dsh-sc-tabsnav .dsh-sc-tabs-grip:active { cursor: grabbing; }
+.dsh-sc-tabsnav .dsh-sc-tabs-all.has-overflow { color: var(--tab-accent); position: relative; }
+.dsh-sc-tabs-all.has-overflow::after {
+  content: ''; position: absolute; width: 4px; height: 4px; right: 3px; top: 4px; border-radius: 50%; background: currentColor;
 }
 .dsh-sc-strip-tabs {
-  display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; height: 100%;
-  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  display: flex; flex: 1 1 0; min-width: 0; height: 100%; overflow: clip;
 }
-.dsh-sc-tabs-tools { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 100%; }
-.dsh-sc-tab-pin, .dsh-sc-tabs-grip {
-  flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none;
-  color: var(--dsh-sc-tertiary, var(--dsw-alias-label-tertiary)); font-size: 12px; line-height: 1; cursor: pointer;
+.dsh-sc-strip-tab, .dsh-sc-tabs-option { display: flex; align-items: center; position: relative; }
+.dsh-sc-strip-tab {
+  flex: 0 1 auto; min-width: min(100%, var(--tab-min-width)); max-width: 190px;
+  box-shadow: inset -1px 0 var(--tab-rule);
 }
-.dsh-sc-tab-pin.is-pinned { color: var(--dsw-alias-state-business-primary); }
-.dsh-sc-tab-pin:hover, .dsh-sc-tabs-grip:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.dsh-sc-tab-pin:focus-visible, .dsh-sc-tabs-grip:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
-/* Strip-local classes: .dsh-sc-tabs / .dsh-sc-tab stay owned by the legacy
-   sidebar tab group so overlay chips never inherit its height/padding. */
-.dsh-sc-tabs-grip { touch-action: none; cursor: grab; }
-.dsh-sc-tabs-grip:active { cursor: grabbing; }
-.dsh-sc-strip-tabs::-webkit-scrollbar { display: none; }
-.dsh-sc-strip-empty { flex: none; padding: 2px 8px; color: var(--dsh-sc-tertiary); font-size: 12px; line-height: 22px; white-space: nowrap; }
-.dsh-sc-strip-tab { display: flex; align-items: center; flex: none; max-width: 148px; border-radius: 6px; }
-.dsh-sc-strip-tab.is-active { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent); }
-.dsh-sc-strip-tab.is-archived .dsh-sc-tab-btn { color: var(--dsh-sc-tertiary); text-decoration: line-through; }
-.dsh-sc-tab-btn {
-  display: flex; align-items: center; gap: 4px; min-width: 0;
-  padding: 2px 2px 2px 8px; border: none; border-radius: 6px; background: none;
-  color: var(--dsh-sc-secondary); font-size: 12px; line-height: 22px; cursor: pointer; text-align: left;
+.dsh-sc-strip-tab.is-active, .dsh-sc-tabs-option.is-active {
+  color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--tab-accent) 7%, transparent);
 }
-.dsh-sc-tab-btn:hover:not([disabled]) { color: var(--dsw-alias-label-primary); }
-.dsh-sc-tab-btn:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
-.dsh-sc-tab.is-active .dsh-sc-tab-btn { color: var(--dsw-alias-label-primary); font-weight: 600; }
-.dsh-sc-tab-btn[disabled] { cursor: not-allowed; opacity: 0.55; }
+.dsh-sc-strip-tab.is-active { box-shadow: inset 0 -2px var(--tab-accent), inset -1px 0 var(--tab-rule); }
+.dsh-sc-tabsnav .dsh-sc-tab-btn {
+  flex: 1 1 auto; width: auto; height: 100%; min-width: 0; justify-content: flex-start; gap: 6px;
+  padding: 0 28px 0 10px; border-radius: 0; text-align: start;
+}
+.dsh-sc-strip-tab.is-active .dsh-sc-tab-btn, .dsh-sc-tabs-option.is-active .dsh-sc-tab-btn { font-weight: 600; }
+.dsh-sc-tabsnav .dsh-sc-tab-btn:disabled { cursor: not-allowed; text-decoration: line-through; color: var(--dsw-alias-label-tertiary); }
 .dsh-sc-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-sc-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary); }
-.dsh-sc-tab-close {
-  flex: none; display: flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; margin-right: 2px; padding: 0; border: none; border-radius: 4px; background: none;
-  color: var(--dsh-sc-tertiary); font-size: 12px; line-height: 1; cursor: pointer;
+.dsh-sc-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-success-primary); }
+.dsh-sc-tab-dot.is-pending { border-radius: 1px; transform: rotate(45deg); background: var(--dsw-alias-state-warn-primary); }
+.dsh-sc-tabsnav .dsh-sc-tab-close { position: absolute; right: 3px; width: 24px; height: 24px; }
+.dsh-sc-strip-tab .dsh-sc-tab-close { opacity: 0; pointer-events: none; }
+.dsh-sc-strip-tab:is(.is-active, :hover, :focus-within) .dsh-sc-tab-close { opacity: 1; pointer-events: auto; }
+@media (hover: none), (pointer: coarse) {
+  .dsh-sc-strip-tab .dsh-sc-tab-close { opacity: 1; pointer-events: auto; }
 }
-.dsh-sc-tab-close:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.dsh-sc-tab-close:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
-.dsh-sc-tab-add {
-  flex: none; display: flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; margin-left: 2px; padding: 0; border: none; border-radius: 6px; background: none;
-  color: var(--dsh-sc-secondary); font-size: 14px; line-height: 1; cursor: pointer;
+.dsh-sc-tabs-popup {
+  position: absolute; z-index: 1; box-sizing: border-box; padding: 4px; overflow: auto; overscroll-behavior: contain;
+  background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px; box-shadow: var(--tab-shadow); font-size: 13px;
 }
-.dsh-sc-tab-add:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.dsh-sc-tab-add:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
+.dsh-sc-tabs-option { border-radius: 4px; }
+.dsh-sc-tabs-option .dsh-sc-tab-btn { height: auto; min-height: 34px; padding: 7px 32px 7px 8px; border-radius: 4px; }
+.dsh-sc-tabs-option .dsh-sc-tab-title { white-space: normal; overflow-wrap: anywhere; }
+.dsh-sc-tabs-option svg { color: var(--tab-accent); }
+.dsh-sc-tabs-option .dsh-sc-tab-close svg { color: inherit; }
 .dsh-sc-icon-btn {
   display: inline-flex; flex: none; align-items: center; justify-content: center;
   width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
