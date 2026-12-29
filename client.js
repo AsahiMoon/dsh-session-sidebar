@@ -805,7 +805,7 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': '记忆视图及滚动位置',
         'setting.rememberScrollDesc': '在当前插件会话内分别记住最近会话、全部工作区和每个工作区的滚动位置；关闭后切换列表回到顶部。',
         'setting.sessionTabs': '启用会话标签栏',
-        'setting.sessionTabsDesc': '在侧栏顶部显示固定的会话标签栏：通过行菜单「在新标签页打开」或标签栏的「＋」把当前会话固定进去。它只是快捷入口，不会新建、停止或归档会话；关闭开关会隐藏标签栏但保留已保存的标签，重新开启后恢复。',
+        'setting.sessionTabsDesc': '在侧栏顶部显示会话标签栏：打开过的会话（归档除外）会自动加入标签栏，最多 8 个；已满时不再自动加入并提示一次。关闭某个标签页后页面保持不变，需再次打开该会话才会回到标签栏。行菜单「在新标签页打开」与标签栏「＋」仍可手动添加。它只是快捷入口，不会新建、停止或归档会话；关闭开关会隐藏标签栏但保留已保存的标签。',
         'filter.all': '全部',
         'filter.running': '运行中',
         'filter.pending': '待确认',
@@ -1011,7 +1011,7 @@ window.__ModuleLoader__.load({
         'toast.pinnedSelectedGlobal': '已将 {n} 个会话置顶到全局置顶区域。',
         'toast.pinnedSelectedWorkspace': '已将 {n} 个会话置顶到工作区置顶区域。',
         'toast.startSessionFailed': '无法在该工作区新建会话，请重试。',
-        'toast.tabsLimit': '标签页已达上限（8 个），无法继续添加。',
+        'toast.tabsLimit': '标签栏已满（最多 8 个），无法继续添加。',
         'tabs.label': '会话标签栏',
         'tabs.addCurrent': '把当前会话固定到标签栏',
         'tabs.close': '关闭标签页',
@@ -1272,7 +1272,7 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': 'Remember views and scroll positions',
         'setting.rememberScrollDesc': 'Remember separate scroll positions for Recent, all workspaces, and each workspace while the plugin session stays mounted; when off, switching lists starts at the top.',
         'setting.sessionTabs': 'Enable session tabs bar',
-        'setting.sessionTabsDesc': 'Show a fixed session tabs bar at the top of the sidebar: pin sessions with "Open in new tab" in the row menu or the "+" button on the bar. It is a shortcut only and never creates, stops, or archives a session. Turning the switch off hides the bar but keeps saved tabs; turning it back on restores them.',
+        'setting.sessionTabsDesc': 'Show a session tabs bar at the top of the sidebar: sessions you open (except archived ones) join the bar automatically, up to 8 tabs; when full, no more are added and you are notified once. Closing a tab keeps the current page; the session returns to the bar only when you open it again. The row menu "Open in new tab" and the "+" button remain as manual fallbacks. It is a shortcut only and never creates, stops, or archives a session. Turning the switch off hides the bar but keeps saved tabs.',
         'filter.all': 'All',
         'filter.running': 'Running',
         'filter.pending': 'Pending',
@@ -1478,7 +1478,7 @@ window.__ModuleLoader__.load({
         'toast.pinnedSelectedGlobal': 'Pinned {n} sessions to the global pins area.',
         'toast.pinnedSelectedWorkspace': 'Pinned {n} sessions to the workspace pins area.',
         'toast.startSessionFailed': 'Could not start a new session in that workspace. Try again.',
-        'toast.tabsLimit': 'Tabs are limited to 8; cannot add more.',
+        'toast.tabsLimit': 'The tabs bar is full (8 tabs max); cannot add more.',
         'tabs.label': 'Session tabs',
         'tabs.addCurrent': 'Pin the current session to the tabs bar',
         'tabs.close': 'Close tab',
@@ -8112,6 +8112,9 @@ window.__ModuleLoader__.load({
       }, [sessionTabs, statuses, list])
       const canAddCurrentTab = sessionTabsEnabled && Boolean(stores.tabs) && Boolean(currentSessionId)
         && !sessionTabs.includes(currentSessionId) && !tabArchivedIds.has(currentSessionId)
+      const autoTabArchivedRef = useRef(tabArchivedIds)
+      autoTabArchivedRef.current = tabArchivedIds
+      const autoTabNotifiedRef = useRef(null)
 
       useEffect(() => {
         if (!selection.active) return
@@ -8140,6 +8143,28 @@ window.__ModuleLoader__.load({
         showToast(t(messageKey))
         health.clearNotice(storageNotice.id)
       }, [storageNotice])
+      // Auto-collect: whenever a session becomes the current view it joins the
+      // tabs bar (unless archived). The effect only runs when the current
+      // session or the feature switch actually changes, so closing a tab keeps
+      // it closed until the session is opened again from another entry.
+      useEffect(() => {
+        if (!sessionTabsEnabled || !stores.tabs || !currentSessionId) return
+        const archived = autoTabArchivedRef.current
+        if (archived instanceof Set && archived.has(currentSessionId)) return
+        const result = addSessionTab(stores.tabs.getSnapshot().ids, currentSessionId)
+        if (result.added) {
+          stores.tabs.set({ ids: result.ids })
+          autoTabNotifiedRef.current = null
+          return
+        }
+        if (!result.ok && result.reason === 'limit') {
+          const key = `full:${currentSessionId}`
+          if (autoTabNotifiedRef.current !== key) {
+            autoTabNotifiedRef.current = key
+            showToast(t('toast.tabsLimit'))
+          }
+        }
+      }, [currentSessionId, sessionTabsEnabled, stores.tabs])
       const isPinAllowed = useCallback((id, pinned) => (
         typeof services.pinAllowed === 'function' ? Boolean(services.pinAllowed(id, Boolean(pinned))) : true
       ), [services])

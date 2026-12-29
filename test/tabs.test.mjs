@@ -247,6 +247,25 @@ const tabClose = id => document.querySelector(`[data-dsh-sc-tab-close="${CSS.esc
 const tabBar = () => document.querySelector('[data-dsh-sc-tabs]')
 const addCurrent = () => document.querySelector('[data-dsh-sc-tab-add]')
 
+function listWithCurrent(id) {
+  const byId = {}
+  for (const [key, summary] of Object.entries(baseList.byId)) {
+    byId[key] = { ...summary, retainedBy: key === id ? { mainView: 1 } : {} }
+  }
+  return { ...baseList, byId }
+}
+
+async function switchCurrent(root, element, id, overrides = null) {
+  await act(async () => {
+    root.render(React.createElement(core.EnabledRuntime, {
+      ...element.props,
+      ...(overrides || {}),
+      useSessions: selector => selector(listWithCurrent(id)),
+    }))
+  })
+  await flush(10)
+}
+
 test('sanitizeTabsState dedupes, trims, caps at 8, and rejects unsafe input', () => {
   assert.deepEqual(core.sanitizeTabsState(null), { ids: [] })
   assert.deepEqual(core.sanitizeTabsState('junk'), { ids: [] })
@@ -288,7 +307,7 @@ test('the tabs store sanitizes corrupt storage and persists through localStorage
   dom.window.localStorage.removeItem(TABS_KEY)
 })
 
-test('the bar renders with an empty state and the add-current button; adding pins the current session', async () => {
+test('the bar renders and auto-collects the initial current session without switching', async () => {
   dom.window.localStorage.clear()
   const container = setupDom()
   const { calls, stores, element } = createHarness()
@@ -297,12 +316,8 @@ test('the bar renders with an empty state and the add-current button; adding pin
     const bar = tabBar()
     assert.ok(bar, 'the tabs bar renders while the feature is enabled')
     assert.equal(bar.getAttribute('role'), 'tablist')
-    assert.ok(bar.textContent.includes(t('tabs.empty')), 'an empty bar shows its empty-state hint')
-    assert.ok(addCurrent(), 'the add-current button shows while the current session is unpinned')
-    await act(async () => { click(addCurrent()) })
-    await flush()
-    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'the current session is pinned without switching')
-    assert.deepEqual(calls.open, [], 'adding a tab never calls openSession')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'the initial current session joins the bar automatically')
+    assert.deepEqual(calls.open, [], 'auto-collect never calls openSession')
     assert.equal(addCurrent(), null, 'the add button hides once the current session is pinned')
     assert.ok(tabOpen('a'))
     assert.equal(tabOpen('a').getAttribute('aria-selected'), 'true', 'the current tab is highlighted')
@@ -328,13 +343,13 @@ test('the row menu "open in new tab" entry uses the production openSessionInTab 
     assert.equal(entry.textContent, t('row.openInTab'))
     await act(async () => { click(entry) })
     await flush()
-    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b'], 'the menu entry pins the row session')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a', 'b'], 'the menu entry pins the row session next to the auto-collected current tab')
     assert.deepEqual(calls.open, ['b'], 'the session opens immediately')
     assert.equal(document.querySelector('[data-menu-item="openTab"]'), null, 'menus close after selection')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
     await act(async () => { click(document.querySelector('[data-menu-item="openTab"]')) })
     await flush()
-    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b'], 're-adding dedupes')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a', 'b'], 're-adding dedupes')
     assert.deepEqual(calls.open, ['b', 'b'], 'an existing tab still opens its session')
   } finally {
     await unmount(root)
@@ -427,7 +442,7 @@ test('archived tabs cannot be opened and archived sessions cannot be added', asy
     assert.ok(document.querySelector('[data-dsh-sc-tab-close="c"]'), 'archived entries keep their close control available')
     await act(async () => { click(document.querySelector('[data-dsh-sc-tab-close="c"]')) })
     await flush()
-    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b'], 'closing the archived tab only removes the entry')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b', 'a'], 'closing the archived tab only removes the entry (the current session auto-collected on mount)')
     assert.deepEqual(calls.archive, [], 'closing an archived tab never archives the session')
     await act(async () => { click(tabOpen('b')) })
     assert.deepEqual(calls.open, ['b'], 'normal tabs stay openable alongside archived ones')
@@ -470,8 +485,8 @@ test('turning the switch off hides the bar and menu entries but keeps data; re-e
     assert.equal(tabBar(), null, 'the bar hides immediately when the switch turns off')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
     assert.equal(document.querySelector('[data-menu-item="openTab"]'), null, 'the open-in-tab menu entry hides too')
-    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b'], 'stored tabs survive the switch')
-    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids: ['b'] }, 'stored tabs survive in localStorage')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b', 'a'], 'stored tabs survive the switch (the current session auto-collected on mount)')
+    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids: ['b', 'a'] }, 'stored tabs survive in localStorage')
     await act(async () => {
       root.render(React.createElement(core.EnabledRuntime, {
         ...element.props,
@@ -522,4 +537,146 @@ test('tab state ignores annotations, filters, and searches; config reset restore
   })
   assert.equal(first, second, 'the row cache stays stable with the tabs feature present')
   dom.window.localStorage.removeItem(TABS_KEY)
+})
+
+test('switching the current session auto-collects it, preserves order, and never duplicates', async () => {
+  dom.window.localStorage.clear()
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'the initial current session is collected')
+    await switchCurrent(root, element, 'b')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a', 'b'], 'an externally switched session appends')
+    await switchCurrent(root, element, 'c')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a', 'b', 'c'], 'each newly opened session appends in order')
+    await switchCurrent(root, element, 'b')
+    await switchCurrent(root, element, 'a')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a', 'b', 'c'], 'switching to sessions already in the bar changes nothing')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-tab-open]').length, 3, 'no duplicates appear in the DOM')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('closing the current tab stays closed across same-current rerenders; reopening elsewhere re-adds it', async () => {
+  dom.window.localStorage.clear()
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'])
+    await act(async () => { click(tabClose('a')) })
+    await flush()
+    assert.deepEqual(stores.tabs.getSnapshot().ids, [], 'closing the current tab removes it')
+    await switchCurrent(root, element, 'a')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, [], 'a same-current rerender does not re-add the closed tab')
+    assert.ok(addCurrent(), 'the manual + fallback stays available while the session is unpinned')
+    await switchCurrent(root, element, 'b')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b'], 'opening another session collects it')
+    await switchCurrent(root, element, 'a')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b', 'a'], 'opening the closed session again re-adds it')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('closing a non-current tab never reopens it until the session is opened again', async () => {
+  dom.window.localStorage.clear()
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    await act(async () => { stores.tabs.set({ ids: ['a', 'b'] }) })
+    await flush()
+    await act(async () => { click(tabClose('b')) })
+    await flush()
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'])
+    await switchCurrent(root, element, 'a')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'rerenders with the unchanged current session do not resurrect closed tabs')
+    await switchCurrent(root, element, 'b')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a', 'b'], 'opening the closed non-current session re-adds it')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('a disabled switch never auto-collects; re-enabling adds the current session back', async () => {
+  dom.window.localStorage.clear()
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'])
+    await act(async () => {
+      root.render(React.createElement(core.EnabledRuntime, {
+        ...element.props,
+        config: core.normalizeConfig({ sessionTabs: false }),
+      }))
+    })
+    await flush(10)
+    assert.equal(tabBar(), null)
+    await switchCurrent(root, element, 'c', { config: core.normalizeConfig({ sessionTabs: false }) })
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'a disabled switch never auto-collects and keeps saved tabs')
+    await act(async () => {
+      root.render(React.createElement(core.EnabledRuntime, {
+        ...element.props,
+        config: core.normalizeConfig({}),
+        useSessions: selector => selector(listWithCurrent('c')),
+      }))
+    })
+    await flush(10)
+    assert.ok(tabBar(), 're-enabling restores the bar')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a', 'c'], 're-enabling auto-adds the current session when it is missing')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('a full bar refuses auto-collect with a single toast and no eviction, then succeeds after a tab closes', async () => {
+  dom.window.localStorage.clear()
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  stores.tabs.set({ ids: ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'] })
+  const root = await mount(element, container)
+  try {
+    await flush()
+    assert.equal(stores.toast.getSnapshot().message, t('toast.tabsLimit'), 'a full bar toasts once on auto-collect')
+    const toastSeq = stores.toast.getSnapshot().seq
+    assert.equal(stores.tabs.getSnapshot().ids.length, 8, 'no existing tab is evicted')
+    await switchCurrent(root, element, 'a')
+    assert.equal(stores.tabs.getSnapshot().ids.length, 8, 'the switched session is refused too')
+    await switchCurrent(root, element, 'a')
+    assert.equal(stores.toast.getSnapshot().seq, toastSeq, 'repeated rerenders of the same full current session do not re-toast')
+    await act(async () => { click(tabClose('s1')) })
+    await flush()
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['s2', 's3', 's4', 's5', 's6', 's7', 's8'], 'closing a tab frees a slot without toasting again')
+    await act(async () => { click(addCurrent()) })
+    await flush()
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['s2', 's3', 's4', 's5', 's6', 's7', 's8', 'a'], 'the + fallback joins the current session once a slot is free')
+    await switchCurrent(root, element, 'b')
+    await switchCurrent(root, element, 'a')
+    assert.equal(stores.toast.getSnapshot().message, t('toast.tabsLimit'), 'switching to a new session while full toasts again for that session')
+    const seqAfterB = stores.toast.getSnapshot().seq
+    await switchCurrent(root, element, 'a')
+    assert.equal(stores.toast.getSnapshot().seq, seqAfterB, 'switching back to a session already in the bar never re-toasts')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('an archived current session is never auto-collected', async () => {
+  dom.window.localStorage.clear()
+  const container = setupDom()
+  const { stores, element } = createHarness({ archivedSessionIds: ['a'] })
+  const root = await mount(element, container)
+  try {
+    await flush()
+    assert.deepEqual(stores.tabs.getSnapshot().ids, [], 'an archived current session stays out of the bar')
+    assert.equal(stores.toast.getSnapshot().message, null, 'no limit toast fires for an archived current session')
+    await switchCurrent(root, element, 'a')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, [], 'archived sessions are never auto-added on rerender either')
+  } finally {
+    await unmount(root)
+  }
 })
