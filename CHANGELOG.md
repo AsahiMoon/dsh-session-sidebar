@@ -1,5 +1,21 @@
 # 版本说明
 
+## 0.38.0 — 2026-12-29
+
+在 0.37.0 基础上新增可选的本地会话标签栏（session tabs）；保留注解、颜色、置顶、密度与缓存管线全部能力不变。
+
+### 会话标签栏
+
+- 新增布尔配置 `sessionTabs`（默认开启，设置页「活动会话 → 启用会话标签栏」，中英文 label/description 齐备），接入 `normalizeConfig`、CONFIG_FIELDS 派生、恢复默认与 schema parity。关闭时立即隐藏标签栏与所有「在新标签页打开」入口，已保存标签数据保留，重新开启即恢复。
+- 新增独立本地存储键 `dsh-session-control:tabs:v1`，只存有顺序的会话 ID 数组（`{ids:[...]}`），读入经 `sanitizeTabsState` 清洗：去重、只接受非空安全字符串（拒 `__proto__`/`constructor`/`prototype`、控制字符与超 200 字符）、硬上限 8，非法/空输入安全回退；会话暂时不在列表不删除已存标签。无旧数据迁移。刷新后持久恢复，关闭标签只从该 store 移除，绝不 archive/stop/delete 会话，也不改 annotations/colors/view 状态。
+- UI：DailySidebar 顶部渲染紧凑单行横向可滚动标签栏（滚动条隐藏、触摸可达），仅 `config.enabled` 且 `sessionTabs` 时显示；当前会话从现有 `currentSessionId` 派生高亮，不另建路由状态；标题实时从行列表派生，缺失回退短 ID；运行中标签显示状态小点（复用已有 statuses，无新增订阅）。`role=tablist/tab`、`aria-selected`、左右方向键/Home/End 键盘导航；归档会话标签渲染为禁用、不可打开也不可新增；标签栏不受搜索/状态/颜色筛选影响，始终展示已保存标签。
+- 添加入口：行「更多」/原生右键菜单（与 annotations 菜单同架构）新增「在新标签页打开」，非归档行可用，去重后立即 `openSession`；标签栏末尾「＋当前会话」按钮仅在当前会话未入栏且非归档时显示，加入不切换；第 9 个标签被拒绝并显示双语 toast（`toast.tabsLimit`），不静默挤掉旧标签；关闭当前标签保持当前页面，加号随即重新允许加回；Dock/原生搜索/快捷键等外部切换只通过 currentSessionId 更新高亮，不自动新增。
+- 样式遵循 0.36.1 密度与 token：标签最大宽度截断、关闭按钮独立命中区、活动态 `color-mix` 强调色、`prefers-reduced-motion` 兼容；不遮挡置顶区、搜索与颜色标记。
+
+### 验证
+
+- 版本 `0.37.0` → `0.38.0`，配置字段 61 → 62（仅新增 `sessionTabs`，engines/依赖/插件 ID 不变）。`node --check index.js/client.js` 通过；`npm run check` 共 **246 项测试通过**（原 234 + tabs 12，ux 菜单断言同步更新）；`npm run benchmark` 正常完成；`git diff --check` 干净。已知限制：标签栏位于侧栏滚动容器内部顶端（整个增强侧栏本身是一个滚动区域），随列表滚动；不支持拖拽排序、标签组、独立窗口或后台服务。
+
 ## 0.37.0 — 2026-12-29
 
 在 0.36.1 基础上移植本地会话标记（annotations）能力，并加固本地存储；保留 providerIcons、颜色标签、置顶模型与列表缓存优化不变。

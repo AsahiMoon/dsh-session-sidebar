@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-sidebar",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "description": "A compact daily sidebar for DeepSeek Harness sessions. Global pins are the only separate pinned area and contain sessions only; workspace pins prioritize ordinary folder rows, and workspace-scoped pins sort inside their own folder. Includes optional live provider/model brand marks for session titles, translucent session, workspace, and custom-folder color tags with a color filter, local per-session annotations with favorite and todo filters, title-first pinned rows, adaptive status summaries, unified region typography, three density modes, direct pin controls, priority-folder dragging, activity display modes, answer previews, workspace Emoji, and native settings.",
   "repository": {
     "type": "git",
