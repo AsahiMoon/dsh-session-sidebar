@@ -194,6 +194,21 @@ test('applyAnnotationChange merges, clears, deletes empty entries, and blocks un
   assert.deepEqual(numeric['42'].tags, ['num'])
 })
 
+test('numeric ids read, merge, and clear the same entry as their string key', () => {
+  let items = core.applyAnnotationChange({}, '42', { tags: '保留', note: '旧备注', favorite: true })
+  items = core.applyAnnotationChange(items, 42, { todo: true })
+  assert.deepEqual(items['42'], { tags: ['保留'], note: '旧备注', favorite: true, todo: true },
+    'a numeric id merges into the existing string-key entry without losing tags or note')
+  assert.deepEqual(Object.keys(items), ['42'], 'the update lands on the single canonical string key')
+  items = core.applyAnnotationChange(items, 42, { tags: '', note: '', favorite: false, todo: false })
+  assert.equal(items['42'], undefined, 'clearing through a numeric id deletes the string-key entry')
+  items = core.applyAnnotationChange(items, 43, { tags: 'both' })
+  items = core.applyAnnotationChange(items, '43', { tags: '', note: '', favorite: false, todo: false })
+  assert.equal(items['43'], undefined, 'clearing through a string id deletes the entry')
+  const rejected = core.applyAnnotationChange({}, '__proto__', { tags: 'evil' })
+  assert.deepEqual(rejected, {}, 'dangerous keys stay rejected')
+})
+
 test('rows carry annotation fields and search matches tags and notes', () => {
   const rows = buildRows({ items: { a: { tags: ['修复'], note: '先跑测试', favorite: true, todo: true } } })
   const alpha = rows.find(row => row.id === 'a')

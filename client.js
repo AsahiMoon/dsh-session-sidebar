@@ -1834,12 +1834,12 @@ window.__ModuleLoader__.load({
     function applyAnnotationChange(items, id, patch) {
       const key = typeof id === 'number' ? String(id) : id
       if (typeof key !== 'string' || key === '' || key === '__proto__' || key === 'constructor' || key === 'prototype') return items || {}
-      const current = annotationsEntryFor({ items }, id)
+      const current = annotationsEntryFor({ items }, key)
       const merged = { ...current, ...(patch && typeof patch === 'object' ? patch : {}) }
       const entry = sanitizeAnnotationEntry(merged)
       const next = { ...(items || {}) }
-      if (entry) next[id] = entry
-      else delete next[id]
+      if (entry) next[key] = entry
+      else delete next[key]
       return next
     }
 
