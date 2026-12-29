@@ -9798,6 +9798,30 @@ window.__ModuleLoader__.load({
         hasMore: Boolean(normalizedSearchQuery) && remoteSearch.query === normalizedSearchQuery && remoteSearch.status === 'ready' && remoteSearch.hasMore,
         error: Boolean(normalizedSearchQuery) && remoteSearch.query === normalizedSearchQuery && remoteSearch.status === 'error',
       }
+      // The tabs strip lives in the shell overlay and belongs to the runtime,
+      // not to the enhanced sidebar. Keep it mounted when the sidebar is
+      // collapsed (wide=false), native, replaced by the native search UI, or
+      // when its mount node is missing. Its own environment scan still hides
+      // it for global panels, open drawers and non-session pages.
+      const sessionTabsOverlay = config.enabled && sessionTabsEnabled && stores.tabs
+        ? h(EnhancedErrorBoundary, { key: `session-tabs-${retryKey}` },
+          h(SessionTabsOverlayLayer, {
+            density: displayDensityFor(config),
+            tabs: {
+              ids: sessionTabs,
+              rowsById: tabRowsById,
+              summaries: tabSummaries,
+              archivedIds: tabArchivedIds,
+              runningIds: tabRunningIds,
+              currentId: tabCurrentId,
+              canAddCurrent: canAddCurrentTab,
+            },
+            onOpen: openSession,
+            onClose: closeSessionTab,
+            onAddCurrent: addCurrentSessionTab,
+            t,
+            layoutStore: stores.tabsLayout || null,
+          })) : null
       const enhancedContent = enhancedActive && mountNode ? createPortal(h(EnhancedErrorBoundary, {
         key: `enhanced-${retryKey}`,
         onError: recoverSidebar,
@@ -9833,23 +9857,6 @@ window.__ModuleLoader__.load({
         dockMountNode ? createPortal(h(Dock, {
   config, rows: dockRows, collapsed: dockCollapsed, onToggle: toggleDock, onOpen: openSession, t, now, wide, useContextMenu, compact: config.compact, workspaceIcons,
         }), dockMountNode) : null,
-        sessionTabsEnabled && stores.tabs ? h(SessionTabsOverlayLayer, {
-          density: displayDensityFor(config),
-          tabs: {
-            ids: sessionTabs,
-            rowsById: tabRowsById,
-            summaries: tabSummaries,
-            archivedIds: tabArchivedIds,
-            runningIds: tabRunningIds,
-            currentId: tabCurrentId,
-            canAddCurrent: canAddCurrentTab,
-          },
-          onOpen: openSession,
-          onClose: closeSessionTab,
-          onAddCurrent: addCurrentSessionTab,
-          t,
-          layoutStore: stores.tabsLayout || null,
-        }) : null,
         h(NativeRegionHeaders, {
           active: enhancedActive,
           density: displayDensityFor(config),
@@ -9874,6 +9881,7 @@ window.__ModuleLoader__.load({
         : null
       return h(Fragment, null,
         enhancedContent,
+        sessionTabsOverlay,
         nativeEntry,
         !wide && mode === 'enhanced' && !crashed
           ? h(NarrowActivityBadge, { config, rows: dockRows, t })

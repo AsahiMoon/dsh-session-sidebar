@@ -318,7 +318,7 @@ function createHarness(options = {}) {
     services,
     stores,
     stopController: { request: noop, confirm: async () => {}, cancel: noop },
-    wide: true,
+    wide: options.wide !== false,
     useSessions: selector => selector(list),
     useSessionStatus: selector => selector(statuses),
     useWorkspaces: selector => selector(workspaces),
@@ -843,7 +843,9 @@ test('Activity switch changes the live runtime, respects the master switch and r
     assert.equal(control.closest('[data-dsh-sc-setting]').previousElementSibling.dataset.dshScSetting, 'sessionTabs')
     assert.deepEqual(visibleIds(), ['b'])
     assert.equal(addCurrent(), null)
+    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids: ['b'] }, 'mounting with a hidden subagent does not rewrite tabs')
     await act(async () => click(control))
+    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids: ['b', 'a'] }, 'enabling collects the current uncollected subagent and persists it')
     assert.equal(tabOpen('a').getAttribute('aria-current'), 'true')
     await act(async () => click(tabClose('a')))
     assert.ok(addCurrent())
@@ -1787,6 +1789,232 @@ test('the grip moves a floating strip with the keyboard and stays inert while pi
     await flush()
     assert.equal(store.getSnapshot().pinned, false, 'non-arrow keys never move or re-pin the strip')
     assert.equal(store.getSnapshot().x, 0, 'non-arrow keys leave the floating position untouched')
+  } finally {
+    await unmount(root)
+  }
+})
+
+async function exerciseTabsStrip(label, stores, calls) {
+  assert.ok(tabBar(), `${label}: the strip renders`)
+  assert.equal(document.querySelectorAll('[data-dsh-sc-tabs-layer]').length, 1, `${label}: exactly one strip layer`)
+  assert.equal(document.querySelectorAll('[data-dsh-sc-tabs]').length, 1, `${label}: exactly one strip`)
+  await act(async () => { click(tabOpen('b')) })
+  assert.deepEqual(calls.open, ['b'], `${label}: clicking a tab opens that session`)
+  await act(async () => { click(pinButton()) })
+  await flush()
+  assert.equal(stores.tabsLayout.getSnapshot().pinned, false, `${label}: the pin control floats the strip`)
+  const grip = gripButton()
+  await act(async () => {
+    grip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+    grip.dispatchEvent(pointerEvent('pointermove', { clientX: 60, clientY: 40 }))
+    grip.dispatchEvent(pointerEvent('pointerup', { clientX: 60, clientY: 40 }))
+  })
+  await flush()
+  const layout = stores.tabsLayout.getSnapshot()
+  assert.equal(layout.pinned, false, `${label}: dragging keeps the strip floating`)
+  assert.equal(layout.x, 50, `${label}: the drag commits its horizontal delta`)
+  assert.equal(layout.y, 30, `${label}: the drag commits its vertical delta`)
+}
+
+test('the strip renders once alongside the enhanced sidebar', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const { stores, element } = createHarness()
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const root = await mount(element, setupDom())
+  try {
+    assert.ok(document.querySelector('.dsh-sc-sidebar'), 'the enhanced sidebar is mounted')
+    assert.ok(tabBar(), 'the strip is mounted with the enhanced sidebar')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-tabs-layer]').length, 1, 'the strip is not mounted twice')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-tabs]').length, 1)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('the strip stays interactive when the sidebar is collapsed (wide:false)', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const { stores, element, calls } = createHarness({ wide: false })
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const root = await mount(element, setupDom())
+  try {
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null, 'the enhanced sidebar is not mounted')
+    assert.equal(stores.runtime.getSnapshot().fallbackNative, true)
+    await exerciseTabsStrip('wide:false', stores, calls)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('the strip stays interactive in native sidebar mode', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const { stores, element, calls } = createHarness({ view: { sidebarMode: 'native' } })
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const root = await mount(element, setupDom())
+  try {
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null, 'the enhanced sidebar is not mounted')
+    assert.ok(document.querySelector('[data-dsh-sc-native-entry="native"]'), 'the native mode entry is present')
+    assert.equal(stores.runtime.getSnapshot().fallbackNative, true)
+    await exerciseTabsStrip('native', stores, calls)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('the strip stays interactive while the native search override is active', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const slot = document.querySelector('[data-slot="sidebar.workspaces"]')
+  const header = document.createElement('div')
+  header.setAttribute('data-sidebar-workspace-header', '')
+  const input = document.createElement('input')
+  input.setAttribute('type', 'text')
+  input.setAttribute('tabindex', '0')
+  header.appendChild(input)
+  slot.appendChild(header)
+  const { stores, element, calls } = createHarness()
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const root = await mount(element, container)
+  try {
+    await flush(10)
+    assert.equal(stores.runtime.getSnapshot().fallbackNative, true, 'the native search override is active')
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null, 'the enhanced sidebar left the tree')
+    await exerciseTabsStrip('searchOverride', stores, calls)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('the strip stays interactive when the sidebar mount node is missing', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  document.querySelector('[data-slot="sidebar.workspaces"]').remove()
+  const { stores, element, calls } = createHarness()
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const root = await mount(element, container)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-sidebar'), null, 'there is no mount node for the enhanced sidebar')
+    assert.equal(document.querySelector('[data-dsh-session-control-root]'), null)
+    await exerciseTabsStrip('missingMountNode', stores, calls)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('turning sessionTabs off or disabling the plugin unmounts the strip, clears observers, and restores padding', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const scroller = document.querySelector('[data-conversation-scroll]')
+  scroller.style.paddingTop = '5px'
+  const resizeBaseline = clientWindow.listeners.get('resize')?.size || 0
+  const root = await mount(element, container)
+  try {
+    const header = conversationHeader()
+    Object.defineProperty(tabsLayer(), 'offsetHeight', { value: 31, configurable: true })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(scroller.style.paddingTop, '31px', 'the mounted strip reserves its measured height')
+    const envObserver = resizeSpy.find(item => item.targets.has(header) && item.targets.has(scroller))
+    assert.ok(envObserver, 'the strip observes the session header and scroller')
+    assert.equal(clientWindow.listeners.get('resize')?.size || 0, resizeBaseline + 1)
+    const list = element.props.services.sessions.list.getSnapshot()
+    await renderTabs(root, element, list, { sessionTabs: false })
+    assert.equal(tabBar(), null, 'turning sessionTabs off hides the strip')
+    assert.equal(scroller.style.paddingTop, '5px', 'turning sessionTabs off restores the host padding')
+    assert.equal(envObserver.targets.size, 0, 'turning sessionTabs off disconnects the strip observers')
+    assert.equal(clientWindow.listeners.get('resize')?.size || 0, resizeBaseline)
+    assert.deepEqual(stores.tabs.getSnapshot(), { ids: ['b', 'c', 'a'] }, 'turning sessionTabs off leaves tab data intact')
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabBar(), null)
+    assert.equal(scroller.style.paddingTop, '5px', 'a resize after disabling never re-applies the reservation')
+    await renderTabs(root, element, list, { sessionTabs: true })
+    assert.ok(tabBar(), 're-enabling sessionTabs brings the strip back')
+    assert.equal(document.querySelectorAll('[data-dsh-sc-tabs-layer]').length, 1, 're-enabling mounts exactly one strip')
+    Object.defineProperty(tabsLayer(), 'offsetHeight', { value: 29, configurable: true })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(scroller.style.paddingTop, '29px')
+    const secondObserver = resizeSpy.find(item => item.targets.has(header) && item.targets.has(scroller))
+    assert.ok(secondObserver)
+    await renderTabs(root, element, list, { enabled: false })
+    assert.equal(tabBar(), null, 'disabling the plugin hides the strip')
+    assert.equal(scroller.style.paddingTop, '5px', 'disabling the plugin restores the host padding')
+    assert.equal(secondObserver.targets.size, 0, 'disabling the plugin disconnects the strip observers')
+    assert.equal(clientWindow.listeners.get('resize')?.size || 0, resizeBaseline)
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabBar(), null)
+    assert.equal(scroller.style.paddingTop, '5px')
+  } finally {
+    await unmount(root)
+  }
+  assert.equal(scroller.style.paddingTop, '5px')
+})
+
+test('an initially disabled plugin never mounts the strip or attaches its observers', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const { stores, element } = createHarness({ config: { enabled: false } })
+  stores.tabs.set({ ids: ['b', 'c'] })
+  const container = setupDom()
+  const scroller = document.querySelector('[data-conversation-scroll]')
+  scroller.style.paddingTop = '5px'
+  const before = { created: moSpy.created, observe: moSpy.observe, resize: resizeSpy.length }
+  const resizeBaseline = clientWindow.listeners.get('resize')?.size || 0
+  const root = await mount(element, container)
+  try {
+    assert.equal(tabBar(), null)
+    assert.equal(scroller.style.paddingTop, '5px')
+    assert.equal(moSpy.created, before.created, 'no MutationObserver is created for a disabled plugin')
+    assert.equal(moSpy.observe, before.observe, 'no observer is attached for a disabled plugin')
+    assert.equal(resizeSpy.length, before.resize, 'no ResizeObserver is created for a disabled plugin')
+    assert.equal(clientWindow.listeners.get('resize')?.size || 0, resizeBaseline)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('subagent origin wins over the official address and only a missing origin can fall back to it', async () => {
+  dom.window.localStorage.clear()
+  dom.window.localStorage.setItem(TABS_KEY, JSON.stringify({
+    ids: ['a', 'forked', 'explicitChild', 'nullOrigin', 'mismatch', 'noAddress', 'emptyParent', 'validAddress'],
+  }))
+  const { element } = createHarness({ byId: {
+    a: { origin: 'fork', parentId: 'p' },
+    forked: { origin: 'fork', parentId: 'p' },
+    explicitChild: { origin: 'subagent', parentId: 'p' },
+    nullOrigin: { origin: null, parentId: 'p' },
+  } })
+  const queried = new Set()
+  element.props.services.sessions.subagentAddress = id => {
+    queried.add(id)
+    if (id === 'a' || id === 'forked') return { parentSessionId: 'p', childSessionId: id, mode: 'unknown' }
+    if (id === 'explicitChild') throw new Error('an explicit subagent origin must not consult the address')
+    if (id === 'nullOrigin' || id === 'validAddress') return { parentSessionId: 'p', childSessionId: id, mode: 'unknown' }
+    if (id === 'mismatch') return { parentSessionId: 'p', childSessionId: 'other', mode: 'unknown' }
+    if (id === 'emptyParent') return { parentSessionId: '', childSessionId: id, mode: 'unknown' }
+    return undefined
+  }
+  const root = await mount(element, setupDom())
+  try {
+    assert.deepEqual(visibleIds(), ['a', 'forked', 'mismatch', 'noAddress', 'emptyParent'],
+      'non-subagent origins and unproven unknown ids stay visible')
+    assert.equal(queried.has('a'), false, 'a concrete non-subagent origin never falls back')
+    assert.equal(queried.has('forked'), false, 'a concrete fork origin never falls back')
+    assert.equal(queried.has('explicitChild'), false, 'an explicit subagent origin never consults the address')
+    assert.ok(queried.has('nullOrigin'), 'an explicit null origin falls back to the official address')
+    assert.ok(queried.has('validAddress'), 'an unknown id resolves through a matching official address')
+    assert.ok(queried.has('mismatch') && queried.has('noAddress') && queried.has('emptyParent'))
+    await renderTabs(root, element, element.props.services.sessions.list.getSnapshot(), showChildren)
+    assert.deepEqual(visibleIds(), ['a', 'forked', 'explicitChild', 'nullOrigin', 'mismatch', 'noAddress', 'emptyParent', 'validAddress'])
   } finally {
     await unmount(root)
   }
