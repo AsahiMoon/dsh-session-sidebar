@@ -14,7 +14,15 @@
 
 ### 验证
 
-- `npm run check` 通过：`node --check index.js/client.js` + **252 项测试全部通过**（原 246，tabs 新增 6 项自动收集用例并同步更新既有手动路径断言，tabs 共 18 项）。`npm run benchmark` 正常完成；`git diff --check` 干净。
+- `npm run check` 通过：`node --check index.js/client.js` + **259 项测试全部通过**（原 246；新增 6 项自动收集 + 7 项布局用例，并同步更新既有断言，tabs 共 25 项）。`npm run benchmark` 正常完成；`git diff --check` 干净。
+
+### 会话标签栏 · 布局（固定/浮动）
+
+- 标签栏完全移出左侧栏：通过现有 `createPortal` 体系挂载到官方框架浮层 `[data-shell-overlay]`，等待容器出现（MutationObserver + rAF 节流重扫），不改宿主 header/main、不注入 body 高 z-index 元素。
+- 固定模式（默认）：左/宽跟随 `header[data-window-drag]` 实测矩形、顶边贴 header 底边（ResizeObserver/resize + MutationObserver 跟随折叠与窗口变化）；为 `[data-conversation-content] [data-conversation-scroll]` 预留与条实际高度一致的 `padding-top`（保留原值，取消固定/隐藏/卸载时恢复）。全局面板 `[data-global-panel]` 或窄屏抽屉 `[data-sidebar-drawer]` 激活时隐藏条并清除预留；右侧全屏自然覆盖；找不到 header/overlay 安全隐藏不崩溃。
+- 浮动/移动模式：条尾握把（pointer capture，pointercancel/Esc 安全释放）整条拖动，pinned 下超过约 2px 转浮动并实时跟随；位置经 `--dsh-frame-top-clearance` 与窗口边界钳制，移动/resize 后重新钳制；固定↔浮动按钮（`aria-pressed`、双语 title）切换，浮动坐标保留以便再次取消固定。
+- 布局偏好独立存储 `dsh-session-control:tabs-layout:v1`（`{pinned,x,y}`，`sanitizeTabsLayoutState` 防异常回默认 pinned），与标签/标注数据隔离；关闭 `sessionTabs` 时隐藏条与预留但保留 layout/tabs。
+- 视觉对齐 0.36+ token：约 38px 条高、主题 surface/border/交互色、关闭按钮命中区提升到 20px、ARIA 改为 `nav` + `aria-current`（tablist 不再混入关闭/＋按钮）、握把 `touch-action:none` 不触发原生拖拽幽灵。
 
 ## 0.38.0 — 2026-12-29
 

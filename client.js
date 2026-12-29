@@ -54,6 +54,7 @@ window.__ModuleLoader__.load({
       colors: 'dsh-session-control:colors:v1',
       annotations: 'dsh-session-control:annotations:v1',
       tabs: 'dsh-session-control:tabs:v1',
+      tabsLayout: 'dsh-session-control:tabs-layout:v1',
     }
 
     const DEFAULTS = Object.freeze({
@@ -805,7 +806,7 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': '记忆视图及滚动位置',
         'setting.rememberScrollDesc': '在当前插件会话内分别记住最近会话、全部工作区和每个工作区的滚动位置；关闭后切换列表回到顶部。',
         'setting.sessionTabs': '启用会话标签栏',
-        'setting.sessionTabsDesc': '在侧栏顶部显示会话标签栏：打开过的会话（归档除外）会自动加入标签栏，最多 8 个；已满时不再自动加入并提示一次。关闭某个标签页后页面保持不变，需再次打开该会话才会回到标签栏。行菜单「在新标签页打开」与标签栏「＋」仍可手动添加。它只是快捷入口，不会新建、停止或归档会话；关闭开关会隐藏标签栏但保留已保存的标签。',
+        'setting.sessionTabsDesc': '在主区域顶部显示会话标签栏（可固定或拖动为浮动条）：打开过的会话（归档除外）会自动加入标签栏，最多 8 个；已满时不再自动加入并提示一次。关闭某个标签页后页面保持不变，需再次打开该会话才会回到标签栏。行菜单「在新标签页打开」与标签栏「＋」仍可手动添加。它只是快捷入口，不会新建、停止或归档会话；关闭开关会隐藏标签栏但保留已保存的标签与布局偏好。',
         'filter.all': '全部',
         'filter.running': '运行中',
         'filter.pending': '待确认',
@@ -1016,6 +1017,9 @@ window.__ModuleLoader__.load({
         'tabs.addCurrent': '把当前会话固定到标签栏',
         'tabs.close': '关闭标签页',
         'tabs.empty': '暂无标签页',
+        'tabs.pin': '固定到主区域顶部',
+        'tabs.float': '取消固定，改为浮动',
+        'tabs.move': '拖动移动标签栏',
         'action.undo': '撤销',
         'time.justNow': '刚刚',
         'timeGroup.today': '今天',
@@ -1272,7 +1276,7 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': 'Remember views and scroll positions',
         'setting.rememberScrollDesc': 'Remember separate scroll positions for Recent, all workspaces, and each workspace while the plugin session stays mounted; when off, switching lists starts at the top.',
         'setting.sessionTabs': 'Enable session tabs bar',
-        'setting.sessionTabsDesc': 'Show a session tabs bar at the top of the sidebar: sessions you open (except archived ones) join the bar automatically, up to 8 tabs; when full, no more are added and you are notified once. Closing a tab keeps the current page; the session returns to the bar only when you open it again. The row menu "Open in new tab" and the "+" button remain as manual fallbacks. It is a shortcut only and never creates, stops, or archives a session. Turning the switch off hides the bar but keeps saved tabs.',
+        'setting.sessionTabsDesc': 'Show a session tabs bar pinned at the top of the main area (it can also be dragged into a floating strip): sessions you open (except archived ones) join the bar automatically, up to 8 tabs; when full, no more are added and you are notified once. Closing a tab keeps the current page; the session returns to the bar only when you open it again. The row menu "Open in new tab" and the "+" button remain as manual fallbacks. It is a shortcut only and never creates, stops, or archives a session. Turning the switch off hides the bar but keeps saved tabs and the layout preference.',
         'filter.all': 'All',
         'filter.running': 'Running',
         'filter.pending': 'Pending',
@@ -1483,6 +1487,9 @@ window.__ModuleLoader__.load({
         'tabs.addCurrent': 'Pin the current session to the tabs bar',
         'tabs.close': 'Close tab',
         'tabs.empty': 'No tabs yet',
+        'tabs.pin': 'Pin to the top of the main area',
+        'tabs.float': 'Unpin into a floating strip',
+        'tabs.move': 'Drag to move the tabs strip',
         'action.undo': 'Undo',
         'time.justNow': 'just now',
         'timeGroup.today': 'Today',
@@ -1898,6 +1905,66 @@ window.__ModuleLoader__.load({
 
     function removeSessionTab(ids, id) {
       return sanitizeTabsState({ ids: Array.isArray(ids) ? ids : [] }).ids.filter(item => item !== id)
+    }
+
+    function sanitizeTabsLayoutState(value) {
+      const out = { pinned: true, x: null, y: null }
+      if (!value || typeof value !== 'object') return out
+      out.pinned = value.pinned !== false
+      const coord = (input) => (typeof input === 'number' && Number.isFinite(input) ? input : null)
+      out.x = coord(value.x)
+      out.y = coord(value.y)
+      return out
+    }
+
+    function tabsFrameClearance() {
+      try {
+        const raw = getComputedStyle(document.documentElement).getPropertyValue('--dsh-frame-top-clearance')
+        const parsed = Number.parseFloat(raw)
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+      } catch {
+        return 0
+      }
+    }
+
+    function clampFloatingTabsPos(x, y, width = 0, height = 0) {
+      const doc = typeof document !== 'undefined' ? document.documentElement : null
+      const viewWidth = (doc && doc.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 0) || 0
+      const viewHeight = (doc && doc.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 0) || 0
+      const clearance = tabsFrameClearance()
+      const maxX = Math.max(0, viewWidth - width)
+      const maxY = Math.max(0, viewHeight - height)
+      const floorY = Math.min(clearance, maxY)
+      return {
+        x: Math.min(Math.max(0, Number(x) || 0), maxX),
+        y: Math.min(Math.max(floorY, Number(y) || 0), maxY),
+      }
+    }
+
+    function queryTabsEnvironment(root = typeof document !== 'undefined' ? document : null) {
+      if (!root) return { overlay: null, headerRect: null, overlayRect: null, blocked: false, scroll: null }
+      const rectOf = (el) => {
+        try { return el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null }
+        catch { return null }
+      }
+      const occupies = (el) => {
+        const rect = rectOf(el)
+        return Boolean(rect && rect.width > 0 && rect.height > 0)
+      }
+      const header = root.querySelector('header[data-window-drag]')
+      return {
+        overlay: root.querySelector('[data-shell-overlay]'),
+        headerRect: rectOf(header),
+        overlayRect: rectOf(root.querySelector('[data-shell-overlay]')),
+        blocked: occupies(root.querySelector('[data-global-panel]')) || occupies(root.querySelector('[data-sidebar-drawer]')),
+        scroll: root.querySelector('[data-conversation-content] [data-conversation-scroll]'),
+      }
+    }
+
+    function tabsRectEquals(left, right) {
+      if (left === right) return true
+      if (!left || !right) return false
+      return ['left', 'top', 'right', 'bottom', 'width', 'height'].every(key => left[key] === right[key])
     }
 
     function formatCompactCount(value) {
@@ -3910,6 +3977,11 @@ window.__ModuleLoader__.load({
     const FALLBACK_TABS_STORE = Object.freeze({
       subscribe: () => () => {},
       getSnapshot: () => FALLBACK_TABS_VIEW,
+    })
+    const DEFAULT_TABS_LAYOUT = Object.freeze({ pinned: true, x: null, y: null })
+    const FALLBACK_TABS_LAYOUT_STORE = Object.freeze({
+      getSnapshot: () => DEFAULT_TABS_LAYOUT,
+      subscribe: () => () => {},
     })
 
     function useLiveModelSelection(services, sessionId, list, enabled = true) {
@@ -6101,7 +6173,11 @@ window.__ModuleLoader__.load({
     }
 
     function SessionTabsBar(props) {
-      const { ids, rowsById, archivedIds, runningIds, currentSessionId, canAddCurrent, onOpen, onClose, onAddCurrent, t } = props
+      const {
+        ids, rowsById, archivedIds, runningIds, currentSessionId, canAddCurrent,
+        onOpen, onClose, onAddCurrent, t,
+        pinned = true, floating = false, onTogglePin, onGripPointerDown,
+      } = props
       const listRef = useRef(null)
       const tabList = Array.isArray(ids) ? ids : []
       const entries = tabList.map(id => {
@@ -6114,7 +6190,7 @@ window.__ModuleLoader__.load({
       const focusTabAt = (index) => {
         const node = listRef.current
         if (!node) return
-        const buttons = Array.from(node.querySelectorAll('[role="tab"]:not([disabled])'))
+        const buttons = Array.from(node.querySelectorAll('[data-dsh-sc-tab-open]:not([disabled])'))
         if (buttons.length === 0) return
         const bounded = Math.max(0, Math.min(index, buttons.length - 1))
         try { buttons[bounded].focus() } catch {}
@@ -6122,13 +6198,12 @@ window.__ModuleLoader__.load({
       const focusedTabIndex = () => {
         const node = listRef.current
         if (!node) return -1
-        const buttons = Array.from(node.querySelectorAll('[role="tab"]:not([disabled])'))
+        const buttons = Array.from(node.querySelectorAll('[data-dsh-sc-tab-open]:not([disabled])'))
         return buttons.indexOf(document.activeElement)
       }
-      return h('div', {
+      return h('nav', {
         ref: listRef,
-        className: 'dsh-sc-tabs',
-        role: 'tablist',
+        className: 'dsh-sc-tabsnav' + (floating ? ' is-floating' : ''),
         'aria-label': t('tabs.label'),
         'data-dsh-sc-tabs': '',
         onKeyDown: (event) => {
@@ -6150,44 +6225,276 @@ window.__ModuleLoader__.load({
           }
         },
       },
-        entries.length === 0 ? h('span', { className: 'dsh-sc-tabs-empty' }, t('tabs.empty')) : entries.map(entry => {
-          const active = entry.id === currentSessionId
-          return h('div', {
-            key: entry.id,
-            className: 'dsh-sc-tab' + (active ? ' is-active' : '') + (entry.archived ? ' is-archived' : ''),
-            'data-dsh-sc-tab': entry.id,
-          },
-            h('button', {
-              type: 'button',
-              role: 'tab',
-              className: 'dsh-sc-tab-btn',
-              'aria-selected': active ? 'true' : 'false',
-              disabled: entry.archived,
-              title: entry.archived ? `${entry.title} · ${t('toast.archivedNotOpenable')}` : entry.title,
-              'data-dsh-sc-tab-open': entry.id,
-              onClick: () => { if (!entry.archived) onOpen?.(entry.id) },
+        h('div', { className: 'dsh-sc-tabs' },
+          entries.length === 0 ? h('span', { className: 'dsh-sc-tabs-empty' }, t('tabs.empty')) : entries.map(entry => {
+            const active = entry.id === currentSessionId
+            return h('div', {
+              key: entry.id,
+              className: 'dsh-sc-tab' + (active ? ' is-active' : '') + (entry.archived ? ' is-archived' : ''),
+              'data-dsh-sc-tab': entry.id,
             },
-              entry.running ? h('span', { className: 'dsh-sc-tab-dot', 'aria-hidden': true }) : null,
-              h('span', { className: 'dsh-sc-tab-title' }, entry.title),
-            ),
-            h('button', {
-              type: 'button',
-              className: 'dsh-sc-tab-close',
-              'aria-label': `${t('tabs.close')}: ${entry.title}`,
-              title: t('tabs.close'),
-              'data-dsh-sc-tab-close': entry.id,
-              onClick: (event) => { event.stopPropagation(); onClose?.(entry.id) },
-            }, '×'),
-          )
-        }),
-        canAddCurrent ? h('button', {
-          type: 'button',
-          className: 'dsh-sc-tab-add',
-          'aria-label': t('tabs.addCurrent'),
-          title: t('tabs.addCurrent'),
-          'data-dsh-sc-tab-add': '',
-          onClick: () => onAddCurrent?.(),
-        }, '+') : null,
+              h('button', {
+                type: 'button',
+                className: 'dsh-sc-tab-btn',
+                'aria-current': active ? 'true' : undefined,
+                disabled: entry.archived,
+                title: entry.archived ? `${entry.title} · ${t('toast.archivedNotOpenable')}` : entry.title,
+                'data-dsh-sc-tab-open': entry.id,
+                onClick: () => { if (!entry.archived) onOpen?.(entry.id) },
+              },
+                entry.running ? h('span', { className: 'dsh-sc-tab-dot', 'aria-hidden': true }) : null,
+                h('span', { className: 'dsh-sc-tab-title' }, entry.title),
+              ),
+              h('button', {
+                type: 'button',
+                className: 'dsh-sc-tab-close',
+                'aria-label': `${t('tabs.close')}: ${entry.title}`,
+                title: t('tabs.close'),
+                'data-dsh-sc-tab-close': entry.id,
+                onClick: (event) => { event.stopPropagation(); onClose?.(entry.id) },
+              }, '×'),
+            )
+          }),
+          canAddCurrent ? h('button', {
+            type: 'button',
+            className: 'dsh-sc-tab-add',
+            'aria-label': t('tabs.addCurrent'),
+            title: t('tabs.addCurrent'),
+            'data-dsh-sc-tab-add': '',
+            onClick: () => onAddCurrent?.(),
+          }, '+') : null,
+        ),
+        h('div', { className: 'dsh-sc-tabs-tools' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-sc-tab-pin' + (pinned ? ' is-pinned' : ''),
+            'aria-pressed': pinned ? 'true' : 'false',
+            'aria-label': pinned ? t('tabs.float') : t('tabs.pin'),
+            title: pinned ? t('tabs.float') : t('tabs.pin'),
+            'data-dsh-sc-tab-pin': '',
+            onClick: () => onTogglePin?.(),
+          }, pinned ? '─' : '╱'),
+          h('button', {
+            type: 'button',
+            className: 'dsh-sc-tabs-grip',
+            'aria-label': t('tabs.move'),
+            title: t('tabs.move'),
+            'data-dsh-sc-tabs-grip': '',
+            onPointerDown: onGripPointerDown,
+          }, '⠿'),
+        ),
+      )
+    }
+
+    function SessionTabsOverlayLayer(props) {
+      const { tabs, onOpen, onClose, onAddCurrent, t, layoutStore } = props
+      const layout = useStore(layoutStore || FALLBACK_TABS_LAYOUT_STORE)
+      const [env, setEnv] = useState(() => ({ overlay: null, headerRect: null, overlayRect: null, blocked: false, scroll: null }))
+      const [barSize, setBarSize] = useState({ width: 0, height: 0 })
+      const [dragPreview, setDragPreview] = useState(null)
+      const barRef = useRef(null)
+      const scanFrameRef = useRef(null)
+      const appliedPaddingRef = useRef(null)
+      const effectiveLayout = dragPreview || layout
+      const floating = effectiveLayout.pinned === false
+      const visible = Boolean(tabs && env.overlay && !env.blocked)
+        && (floating || Boolean(env.headerRect))
+
+      const measureBar = () => {
+        const node = barRef.current
+        const width = node ? node.offsetWidth || 0 : 0
+        const height = node ? node.offsetHeight || 0 : 0
+        setBarSize(previous => (previous.width === width && previous.height === height ? previous : { width, height }))
+      }
+      const runScan = () => {
+        const next = queryTabsEnvironment(document)
+        setEnv(previous => (
+          previous.overlay === next.overlay
+            && previous.scroll === next.scroll
+            && previous.blocked === next.blocked
+            && tabsRectEquals(previous.headerRect, next.headerRect)
+            && tabsRectEquals(previous.overlayRect, next.overlayRect)
+            ? previous : next
+        ))
+        measureBar()
+      }
+      const scheduleScan = () => {
+        if (scanFrameRef.current !== null) return
+        scanFrameRef.current = requestAnimationFrame(() => {
+          scanFrameRef.current = null
+          runScan()
+        })
+      }
+
+      useEffect(() => {
+        runScan()
+        const observer = typeof MutationObserver === 'function'
+          ? new MutationObserver(() => scheduleScan())
+          : null
+        observer?.observe(document.documentElement, { childList: true, subtree: true })
+        window.addEventListener?.('resize', scheduleScan)
+        const overlayObserver = typeof ResizeObserver === 'function' && env.overlay ? new ResizeObserver(() => scheduleScan()) : null
+        overlayObserver?.observe(env.overlay)
+        return () => {
+          observer?.disconnect()
+          overlayObserver?.disconnect()
+          window.removeEventListener?.('resize', scheduleScan)
+          if (scanFrameRef.current !== null) {
+            cancelAnimationFrame(scanFrameRef.current)
+            scanFrameRef.current = null
+          }
+        }
+      }, [env.overlay, tabs?.ids, effectiveLayout])
+
+      // Reserve the exact strip height on the conversation scroll container
+      // while the pinned strip is visible; restore whatever was there before
+      // when the strip hides, unpins, or unmounts.
+      useEffect(() => {
+        const applied = appliedPaddingRef.current
+        const want = visible && !floating && barSize.height > 0 ? `${barSize.height}px` : null
+        if (applied && (applied.node !== env.scroll || want === null)) {
+          try {
+            if (applied.prev === '') applied.node.style.removeProperty('padding-top')
+            else applied.node.style.paddingTop = applied.prev
+          } catch {}
+          appliedPaddingRef.current = null
+        }
+        const node = env.scroll
+        if (node && want !== null) {
+          if (!appliedPaddingRef.current || appliedPaddingRef.current.node !== node) {
+            appliedPaddingRef.current = { node, prev: node.style.paddingTop || '' }
+          }
+          try { if (node.style.paddingTop !== want) node.style.paddingTop = want } catch {}
+        }
+      }, [env.scroll, visible, floating, barSize.height])
+      useEffect(() => () => {
+        const applied = appliedPaddingRef.current
+        if (!applied) return
+        try {
+          if (applied.prev === '') applied.node.style.removeProperty('padding-top')
+          else applied.node.style.paddingTop = applied.prev
+        } catch {}
+        appliedPaddingRef.current = null
+      }, [])
+
+      const beginDrag = (event) => {
+        if (event.button !== undefined && event.button !== 0) return
+        const node = barRef.current
+        if (!node || dragPreview) return
+        const rect = node.getBoundingClientRect()
+        const startX = event.clientX
+        const startY = event.clientY
+        const origin = {
+          x: effectiveLayout.pinned === false ? (effectiveLayout.x ?? rect.left) : rect.left,
+          y: effectiveLayout.pinned === false ? (effectiveLayout.y ?? rect.top) : rect.top,
+        }
+        let converted = effectiveLayout.pinned === false
+        let cancelled = false
+        const target = event.currentTarget
+        try { target.setPointerCapture?.(event.pointerId) } catch {}
+        const onMove = (moveEvent) => {
+          const dx = moveEvent.clientX - startX
+          const dy = moveEvent.clientY - startY
+          if (!converted && Math.abs(dx) < 2 && Math.abs(dy) < 2) return
+          converted = true
+          const next = clampFloatingTabsPos(origin.x + dx, origin.y + dy, rect.width, rect.height)
+          setDragPreview({ pinned: false, x: next.x, y: next.y })
+        }
+        const finish = (commit) => {
+          target.removeEventListener('pointermove', onMove)
+          target.removeEventListener('pointerup', onUp)
+          target.removeEventListener('pointercancel', onCancel)
+          window.removeEventListener?.('keydown', onKeyDown)
+          try { target.releasePointerCapture?.(event.pointerId) } catch {}
+          if (cancelled && !commit) {
+            setDragPreview(null)
+            return
+          }
+          if (converted) {
+            const final = dragPreviewRef.current || { pinned: false, x: origin.x, y: origin.y }
+            layoutStore?.set({ pinned: false, x: final.x, y: final.y })
+          }
+          setDragPreview(null)
+        }
+        const onUp = () => finish(true)
+        const onCancel = () => { cancelled = true; finish(false) }
+        const onKeyDown = (keyEvent) => {
+          if (keyEvent.key !== 'Escape') return
+          cancelled = true
+          finish(false)
+        }
+        target.addEventListener('pointermove', onMove)
+        target.addEventListener('pointerup', onUp)
+        target.addEventListener('pointercancel', onCancel)
+        window.addEventListener?.('keydown', onKeyDown)
+      }
+      const dragPreviewRef = useRef(dragPreview)
+      dragPreviewRef.current = dragPreview
+      const togglePinned = () => {
+        if (!layoutStore) return
+        if (effectiveLayout.pinned === false) {
+          layoutStore.set({ pinned: true, x: effectiveLayout.x, y: effectiveLayout.y })
+          return
+        }
+        const rect = barRef.current?.getBoundingClientRect()
+        const next = clampFloatingTabsPos(
+          rect ? rect.left : 24,
+          rect ? rect.top : 24,
+          barSize.width,
+          barSize.height,
+        )
+        layoutStore.set({ pinned: false, x: next.x, y: next.y })
+      }
+
+      if (!visible) return null
+      let style
+      if (!floating && env.headerRect && env.overlayRect) {
+        style = {
+          position: 'absolute',
+          left: `${Math.max(0, env.headerRect.left - env.overlayRect.left)}px`,
+          top: `${Math.max(0, env.headerRect.bottom - env.overlayRect.top)}px`,
+          width: `${Math.max(0, env.headerRect.width)}px`,
+        }
+      } else {
+        const pos = clampFloatingTabsPos(
+          effectiveLayout.x ?? 24,
+          effectiveLayout.y ?? 24,
+          barSize.width,
+          barSize.height,
+        )
+        const overlayLeft = env.overlayRect ? env.overlayRect.left : 0
+        const overlayTop = env.overlayRect ? env.overlayRect.top : 0
+        style = {
+          position: 'absolute',
+          left: `${Math.max(0, pos.x - overlayLeft)}px`,
+          top: `${Math.max(0, pos.y - overlayTop)}px`,
+        }
+      }
+      return createPortal(
+        h('div', {
+          ref: barRef,
+          className: 'dsh-sc-tabs-layer' + (floating ? ' is-floating' : ' is-pinned'),
+          style,
+          'data-dsh-sc-tabs-layer': '',
+        },
+          h(SessionTabsBar, {
+            ids: tabs.ids,
+            rowsById: tabs.rowsById,
+            archivedIds: tabs.archivedIds,
+            runningIds: tabs.runningIds,
+            currentSessionId: tabs.currentId,
+            canAddCurrent: tabs.canAddCurrent,
+            onOpen,
+            onClose,
+            onAddCurrent,
+            t,
+            pinned: effectiveLayout.pinned !== false,
+            floating,
+            onTogglePin: togglePinned,
+            onGripPointerDown: beginDrag,
+          }),
+        ),
+        env.overlay,
       )
     }
 
@@ -7217,18 +7524,6 @@ window.__ModuleLoader__.load({
           + (selection.active ? ' is-selecting' : '') + (singleWorkspace ? ' is-single-workspace' : ''),
         'data-dsh-sc-density': density,
       },
-        config.sessionTabs !== false && tabs ? h(SessionTabsBar, {
-          ids: tabs.ids,
-          rowsById: tabs.rowsById,
-          archivedIds: tabs.archivedIds,
-          runningIds: tabs.runningIds,
-          currentSessionId: tabs.currentId,
-          canAddCurrent: tabs.canAddCurrent,
-          onOpen: onOpenTab,
-          onClose: onCloseTab,
-          onAddCurrent: onAddCurrentTab,
-          t,
-        }) : null,
         showGlobalDropzone ? h('div', {
           className: 'dsh-sc-pin-dropzone' + (pinnedDrop && pinnedDrop.type === 'global-top' ? ' is-drop-target' : ''),
           ...globalDropProps,
@@ -9279,6 +9574,21 @@ window.__ModuleLoader__.load({
         dockMountNode ? createPortal(h(Dock, {
   config, rows: dockRows, collapsed: dockCollapsed, onToggle: toggleDock, onOpen: openSession, t, now, wide, useContextMenu, compact: config.compact, workspaceIcons,
         }), dockMountNode) : null,
+        sessionTabsEnabled && stores.tabs ? h(SessionTabsOverlayLayer, {
+          tabs: {
+            ids: sessionTabs,
+            rowsById: tabRowsById,
+            archivedIds: tabArchivedIds,
+            runningIds: tabRunningIds,
+            currentId: currentSessionId,
+            canAddCurrent: canAddCurrentTab,
+          },
+          onOpen: openSession,
+          onClose: closeSessionTab,
+          onAddCurrent: addCurrentSessionTab,
+          t,
+          layoutStore: stores.tabsLayout || null,
+        }) : null,
         h(NativeRegionHeaders, {
           active: enhancedActive,
           density: displayDensityFor(config),
@@ -9514,12 +9824,34 @@ button.dsh-sc-region-arrow:hover { color: var(--dsw-alias-label-primary); }
 }
 .dsh-sc-search-clear:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dsh-sc-search-clear:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
+.dsh-sc-tabs-layer {
+  flex: none; box-sizing: border-box; min-width: 0; z-index: 3;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 84%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent);
+}
+.dsh-sc-tabs-layer.is-floating { max-width: min(70vw, 560px); }
+.dsh-sc-tabs-layer.is-floating .dsh-sc-tabsnav { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); border-radius: 8px; }
+.dsh-sc-tabsnav {
+  display: flex; align-items: center; gap: 2px; box-sizing: border-box;
+  height: 38px; padding: 0 4px; border-radius: 8px;
+  color: var(--dsh-sc-secondary, var(--dsw-alias-label-secondary));
+}
 .dsh-sc-tabs {
-  display: flex; align-items: center; gap: 2px; flex: none;
-  margin: 0 4px 4px; padding: 2px; border-radius: 8px;
-  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; height: 100%;
   overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
 }
+.dsh-sc-tabs-tools { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 100%; }
+.dsh-sc-tab-pin, .dsh-sc-tabs-grip {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none;
+  color: var(--dsh-sc-tertiary, var(--dsw-alias-label-tertiary)); font-size: 12px; line-height: 1; cursor: pointer;
+}
+.dsh-sc-tab-pin.is-pinned { color: var(--dsw-alias-state-business-primary); }
+.dsh-sc-tab-pin:hover, .dsh-sc-tabs-grip:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dsh-sc-tab-pin:focus-visible, .dsh-sc-tabs-grip:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
+.dsh-sc-tabs-grip { touch-action: none; cursor: grab; }
+.dsh-sc-tabs-grip:active { cursor: grabbing; }
 .dsh-sc-tabs::-webkit-scrollbar { display: none; }
 .dsh-sc-tabs-empty { flex: none; padding: 2px 8px; color: var(--dsh-sc-tertiary); font-size: 12px; line-height: 22px; white-space: nowrap; }
 .dsh-sc-tab { display: flex; align-items: center; flex: none; max-width: 148px; border-radius: 6px; }
@@ -9538,7 +9870,7 @@ button.dsh-sc-region-arrow:hover { color: var(--dsw-alias-label-primary); }
 .dsh-sc-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary); }
 .dsh-sc-tab-close {
   flex: none; display: flex; align-items: center; justify-content: center;
-  width: 16px; height: 16px; margin-right: 2px; padding: 0; border: none; border-radius: 4px; background: none;
+  width: 20px; height: 20px; margin-right: 2px; padding: 0; border: none; border-radius: 4px; background: none;
   color: var(--dsh-sc-tertiary); font-size: 12px; line-height: 1; cursor: pointer;
 }
 .dsh-sc-tab-close:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
@@ -10473,6 +10805,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         colors: createStore(STORAGE.colors, EMPTY_COLOR_STATE),
         annotations: createStore(STORAGE.annotations, { items: {} }, { deserialize: sanitizeAnnotations }),
         tabs: createStore(STORAGE.tabs, { ids: [] }, { deserialize: sanitizeTabsState }),
+        tabsLayout: createStore(STORAGE.tabsLayout, { pinned: true, x: null, y: null }, { deserialize: sanitizeTabsLayoutState }),
         confirm: createStore(null, { request: null }),
         dialog: createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null, colorTarget: null, annotations: null }),
         toast: createStore(null, { message: null, tone: 'info', seq: 0 }),
@@ -11078,7 +11411,11 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         sanitizeTabsState,
         addSessionTab,
         removeSessionTab,
+        sanitizeTabsLayoutState,
+        queryTabsEnvironment,
+        clampFloatingTabsPos,
         SessionTabsBar,
+        SessionTabsOverlayLayer,
         AnnotationsDialog,
         formatCompactCount,
         effectiveWorkspaceId,

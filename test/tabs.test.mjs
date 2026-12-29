@@ -27,8 +27,19 @@ const { createRoot } = await import('react-dom/client')
 
 const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
 let definition
+const clientWindow = {
+  __ModuleLoader__: { load(value) { definition = value } },
+  listeners: new Map(),
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set())
+    this.listeners.get(type).add(fn)
+  },
+  removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn) },
+  innerWidth: 1200,
+  innerHeight: 800,
+}
 vm.runInNewContext(source, {
-  window: { __ModuleLoader__: { load(value) { definition = value } } },
+  window: clientWindow,
   console,
   Date,
   setInterval,
@@ -113,6 +124,7 @@ const t = (key, vars) => core.translate(key, vars)
 const noop = () => {}
 const NOW = 1_800_000_000_000
 const TABS_KEY = 'dsh-session-control:tabs:v1'
+const TABS_LAYOUT_KEY = 'dsh-session-control:tabs-layout:v1'
 const ANNOTATIONS_KEY = 'dsh-session-control:annotations:v1'
 
 const baseList = {
@@ -148,9 +160,43 @@ function setupDom() {
   actions.innerHTML = '<button type="button">Native plugin action</button>'
   native.appendChild(actions)
   document.body.appendChild(native)
+  const header = document.createElement('header')
+  header.setAttribute('data-window-drag', '')
+  const conversation = document.createElement('div')
+  conversation.setAttribute('data-conversation-content', '')
+  const scroller = document.createElement('div')
+  scroller.setAttribute('data-conversation-scroll', '')
+  conversation.appendChild(scroller)
+  const overlay = document.createElement('div')
+  overlay.setAttribute('data-shell-overlay', '')
+  document.body.appendChild(header)
+  document.body.appendChild(conversation)
+  document.body.appendChild(overlay)
   const container = document.createElement('div')
   document.body.appendChild(container)
   return container
+}
+
+function stubRect(el, rect) {
+  Object.defineProperty(el, 'getBoundingClientRect', {
+    value: () => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height, x: rect.left, y: rect.top }),
+    configurable: true,
+  })
+}
+
+function dispatchResize() {
+  clientWindow.listeners.get('resize')?.forEach(fn => fn())
+}
+
+function pointerEvent(type, { clientX = 0, clientY = 0, button = 0 } = {}) {
+  const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true })
+  Object.defineProperties(event, {
+    button: { value: button },
+    clientX: { value: clientX },
+    clientY: { value: clientY },
+    pointerId: { value: 1 },
+  })
+  return event
 }
 
 function click(element) {
@@ -216,6 +262,7 @@ function createHarness(options = {}) {
     colors: core.createStore(null, core.normalizeColorState(null)),
     annotations: core.createStore(ANNOTATIONS_KEY, { items: {} }, { deserialize: core.sanitizeAnnotations }),
     tabs: core.createStore(TABS_KEY, { ids: [] }, { deserialize: core.sanitizeTabsState }),
+    tabsLayout: core.createStore(TABS_LAYOUT_KEY, { pinned: true, x: null, y: null }, { deserialize: core.sanitizeTabsLayoutState }),
     confirm: core.createStore(null, { request: null }),
     dialog: core.createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null, colorTarget: null, annotations: null }),
     toast: core.createStore(null, { message: null, tone: 'info', seq: 0 }),
@@ -315,15 +362,16 @@ test('the bar renders and auto-collects the initial current session without swit
   try {
     const bar = tabBar()
     assert.ok(bar, 'the tabs bar renders while the feature is enabled')
-    assert.equal(bar.getAttribute('role'), 'tablist')
+    assert.equal(bar.tagName, 'NAV', 'the bar uses nav semantics instead of an over-broad tablist')
+    assert.equal(bar.getAttribute('aria-label'), t('tabs.label'))
     assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'the initial current session joins the bar automatically')
     assert.deepEqual(calls.open, [], 'auto-collect never calls openSession')
     assert.equal(addCurrent(), null, 'the add button hides once the current session is pinned')
     assert.ok(tabOpen('a'))
-    assert.equal(tabOpen('a').getAttribute('aria-selected'), 'true', 'the current tab is highlighted')
+    assert.equal(tabOpen('a').getAttribute('aria-current'), 'true', 'the current tab is highlighted')
     await act(async () => { stores.tabs.set({ ids: ['a', 'b'] }) })
     await flush()
-    assert.equal(tabOpen('b').getAttribute('aria-selected'), 'false', 'non-current tabs are not highlighted')
+    assert.equal(tabOpen('b').getAttribute('aria-current'), null, 'non-current tabs are not highlighted')
     assert.ok(tabOpen('a').querySelector('.dsh-sc-tab-dot'), 'the running tab shows its status dot')
     assert.equal(tabOpen('a').textContent.includes('Alpha'), true, 'titles derive from live rows')
   } finally {
@@ -460,7 +508,7 @@ test('tabs persist across a reload and restore their saved order', async () => {
   try {
     assert.deepEqual(Array.from(document.querySelectorAll('[data-dsh-sc-tab-open]')).map(node => node.getAttribute('data-dsh-sc-tab-open')), ['c', 'a'],
       'reloaded tabs restore in stored order')
-    assert.equal(tabOpen('a').getAttribute('aria-selected'), 'true', 'the restored current session is highlighted')
+    assert.equal(tabOpen('a').getAttribute('aria-current'), 'true', 'the restored current session is highlighted')
     assert.ok(tabOpen('c').textContent.includes('Gamma'), 'reloaded tabs resolve titles from live rows')
   } finally {
     await unmount(root)
@@ -679,4 +727,229 @@ test('an archived current session is never auto-collected', async () => {
   } finally {
     await unmount(root)
   }
+})
+
+const tabsLayer = () => document.querySelector('[data-dsh-sc-tabs-layer]')
+const pinButton = () => document.querySelector('[data-dsh-sc-tab-pin]')
+const gripButton = () => document.querySelector('[data-dsh-sc-tabs-grip]')
+
+function stubViewport(width, height) {
+  Object.defineProperty(document.documentElement, 'clientWidth', { value: width, configurable: true })
+  Object.defineProperty(document.documentElement, 'clientHeight', { value: height, configurable: true })
+}
+
+test('the pinned strip renders into the shell overlay outside the sidebar and follows the header rect', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    const layer = tabsLayer()
+    assert.ok(layer, 'the strip renders while pinned and a header exists')
+    const overlay = document.querySelector('[data-shell-overlay]')
+    assert.ok(overlay.contains(layer), 'the strip lives inside the shell overlay portal')
+    assert.equal(layer.closest('.dsh-sc-sidebar'), null, 'the strip is no longer inside the sidebar')
+    const header = document.querySelector('header[data-window-drag]')
+    stubRect(header, { left: 200, top: 40, right: 800, bottom: 72, width: 600, height: 32 })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(layer.style.left, '200px', 'the strip left edge follows the header left edge')
+    assert.equal(layer.style.top, '72px', 'the strip top edge follows the header bottom edge')
+    assert.equal(layer.style.width, '600px', 'the strip spans the main column width')
+    const scroller = document.querySelector('[data-conversation-scroll]')
+    assert.equal(scroller.style.paddingTop, '', 'no reservation while the measured height is unknown')
+    Object.defineProperty(layer, 'offsetHeight', { value: 38, configurable: true })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(scroller.style.paddingTop, '38px', 'the pinned strip reserves its real height on the conversation scroller')
+    stubRect(header, { left: 320, top: 40, right: 900, bottom: 72, width: 580, height: 32 })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(layer.style.left, '320px', 'header moves are tracked')
+    await unmount(root)
+    assert.equal(scroller.style.paddingTop, '', 'unmounting restores the original scroller padding')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'auto-collected tab data is untouched by the layout layer')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('unpinning floats the strip, persists layout, clamps on reload, and pins back to the top', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    const layer = tabsLayer()
+    assert.ok(layer.classList.contains('is-pinned'), 'the strip starts pinned')
+    assert.equal(pinButton().getAttribute('aria-pressed'), 'true')
+    await act(async () => { click(pinButton()) })
+    await flush()
+    const layout = stores.tabsLayout.getSnapshot()
+    assert.equal(layout.pinned, false, 'the pin button unpins into floating mode')
+    assert.equal(typeof layout.x, 'number', 'a floating position is stored')
+    assert.ok(tabsLayer().classList.contains('is-floating'), 'the strip renders as floating')
+    assert.equal(pinButton().getAttribute('aria-pressed'), 'false')
+    await act(async () => { click(pinButton()) })
+    await flush()
+    assert.equal(stores.tabsLayout.getSnapshot().pinned, true, 'the pin button pins the strip back to the top')
+    assert.equal(stores.tabsLayout.getSnapshot().x, layout.x, 'the last floating position is kept for the next unpin')
+    assert.equal(JSON.parse(dom.window.localStorage.getItem(TABS_LAYOUT_KEY)).pinned, true, 'layout persists in localStorage')
+    await unmount(root)
+
+    dom.window.localStorage.setItem(TABS_LAYOUT_KEY, JSON.stringify({ pinned: false, x: 99999, y: 99999 }))
+    const second = createHarness()
+    const root2 = await mount(second.element, setupDom())
+    try {
+      const floating = tabsLayer()
+      assert.ok(floating.classList.contains('is-floating'), 'a saved floating layout restores as floating')
+      assert.equal(floating.style.left, '1200px', 'an out-of-window x clamps to the viewport width')
+      assert.equal(floating.style.top, '800px', 'an out-of-window y clamps to the viewport height')
+    } finally {
+      await unmount(root2)
+    }
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('dragging the grip converts the pinned strip into a clamped floating strip; tiny moves do not', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    const grip = gripButton()
+    assert.ok(grip, 'the strip exposes a drag grip')
+    await act(async () => {
+      grip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+      grip.dispatchEvent(pointerEvent('pointermove', { clientX: 11, clientY: 11 }))
+      grip.dispatchEvent(pointerEvent('pointerup', { clientX: 11, clientY: 11 }))
+    })
+    await flush()
+    assert.equal(stores.tabsLayout.getSnapshot().pinned, true, 'a sub-threshold drag never converts the strip')
+    await act(async () => {
+      grip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+      grip.dispatchEvent(pointerEvent('pointermove', { clientX: 60, clientY: 40 }))
+    })
+    await flush()
+    assert.ok(tabsLayer().classList.contains('is-floating'), 'a real drag converts the pinned strip to floating live')
+    await act(async () => {
+      grip.dispatchEvent(pointerEvent('pointerup', { clientX: 60, clientY: 40 }))
+    })
+    await flush()
+    const layout = stores.tabsLayout.getSnapshot()
+    assert.equal(layout.pinned, false, 'the converted position persists on pointer up')
+    assert.equal(layout.x, 50, 'the stored x follows the drag delta from the strip origin')
+    assert.equal(layout.y, 30, 'the stored y follows the drag delta from the strip origin')
+    assert.equal(JSON.parse(dom.window.localStorage.getItem(TABS_LAYOUT_KEY)).x, 50, 'the floating position persists')
+    await act(async () => { click(pinButton()) })
+    await flush()
+    assert.equal(stores.tabsLayout.getSnapshot().pinned, true, 'pinning back still works after a drag')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('Escape during a drag cancels the move without corrupting layout', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    const grip = gripButton()
+    await act(async () => {
+      grip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+      grip.dispatchEvent(pointerEvent('pointermove', { clientX: 90, clientY: 60 }))
+    })
+    await flush()
+    const escape = new dom.window.Event('keydown', { bubbles: true })
+    Object.defineProperty(escape, 'key', { value: 'Escape' })
+    await act(async () => {
+      clientWindow.listeners.get('keydown')?.forEach(fn => fn(escape))
+      grip.dispatchEvent(pointerEvent('pointerup', { clientX: 90, clientY: 60 }))
+    })
+    await flush()
+    assert.equal(stores.tabsLayout.getSnapshot().pinned, true, 'an Escape-cancelled drag keeps the strip pinned')
+    assert.ok(tabsLayer().classList.contains('is-pinned'), 'the strip snaps back to its pinned position')
+    await act(async () => {
+      grip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+      grip.dispatchEvent(pointerEvent('pointermove', { clientX: 60, clientY: 40 }))
+      grip.dispatchEvent(pointerEvent('pointerup', { clientX: 60, clientY: 40 }))
+    })
+    await flush()
+    assert.equal(stores.tabsLayout.getSnapshot().pinned, false, 'the grip still works after a cancelled drag')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('an active global panel or narrow drawer hides the strip and clears the scroll reservation', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    const layer = tabsLayer()
+    assert.ok(layer)
+    const panel = document.createElement('div')
+    panel.setAttribute('data-global-panel', '')
+    stubRect(panel, { left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800 })
+    document.body.appendChild(panel)
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabsLayer(), null, 'the strip hides while the global panel is active')
+    assert.equal(document.querySelector('[data-conversation-scroll]').style.paddingTop, '', 'the scroll reservation clears too')
+    panel.remove()
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.ok(tabsLayer(), 'the strip returns when the panel closes')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'tab data survives the hide/restore cycle')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('a missing overlay or header hides the strip safely; floating mode survives without a header', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  const container = setupDom()
+  const { stores, element } = createHarness()
+  const root = await mount(element, container)
+  try {
+    assert.ok(tabsLayer())
+    const overlay = document.querySelector('[data-shell-overlay]')
+    overlay.remove()
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabsLayer(), null, 'no overlay means no strip and no crash')
+    overlay.setAttribute('data-shell-overlay', '')
+    document.body.appendChild(overlay)
+    document.querySelector('header[data-window-drag]').remove()
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabsLayer(), null, 'a pinned strip without a header hides instead of guessing a position')
+    await act(async () => { stores.tabsLayout.set({ pinned: false, x: 100, y: 100 }) })
+    await flush()
+    assert.ok(tabsLayer(), 'a floating strip still renders without a header')
+    assert.equal(tabsLayer().style.left, '100px')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['a'], 'tabs data is untouched')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('the layout store sanitizes corrupt data and defaults to pinned', () => {
+  dom.window.localStorage.clear()
+  assert.deepEqual(core.sanitizeTabsLayoutState(null), { pinned: true, x: null, y: null })
+  assert.deepEqual(core.sanitizeTabsLayoutState('junk'), { pinned: true, x: null, y: null })
+  assert.deepEqual(core.sanitizeTabsLayoutState({ pinned: 'yes', x: '12', y: Number.NaN }), { pinned: true, x: null, y: null })
+  assert.deepEqual(core.sanitizeTabsLayoutState({ pinned: false, x: 12.5, y: -3 }), { pinned: false, x: 12.5, y: -3 })
+  const recovered = core.createStore(TABS_LAYOUT_KEY, { pinned: true, x: null, y: null }, { deserialize: core.sanitizeTabsLayoutState })
+  assert.deepEqual(recovered.getSnapshot(), { pinned: true, x: null, y: null }, 'an unreadable layout falls back to pinned')
 })
