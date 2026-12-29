@@ -13,6 +13,57 @@ vm.runInNewContext(source, {
   console,
 }, { filename: 'client.js' })
 
+/**
+ * Parse each Config field default from index.js (bool/text helper calls, the
+ * only way a field declares its default) so the Host schema reconciles with
+ * client DEFAULTS without needing @deepseek-ai/schemastery in the worktree.
+ */
+function parseHostConfigDefaults() {
+  const source = fs.readFileSync(path.join(here, '..', 'index.js'), 'utf8')
+  const defaults = {}
+  for (const [, field, literal] of source.matchAll(/^  (\w+): (?:bool|text)\((true|false|'[^']*')/gm)) {
+    defaults[field] = literal === 'true' ? true : literal === 'false' ? false : literal.slice(1, -1)
+  }
+  return defaults
+}
+
+const hostDefaults = parseHostConfigDefaults()
+const EXPECTED_DIMENSION_DEFAULTS = {
+  timeGroupToday: true,
+  timeGroupYesterday: false,
+  timeGroupWeek: true,
+  timeGroupMonth: false,
+  timeGroupEarlier: true,
+}
+
+test('Host schema defaults reconcile with client DEFAULTS', () => {
+  assert.ok(Object.keys(hostDefaults).length > 0, 'Host schema must declare fields')
+  for (const [key, value] of Object.entries(hostDefaults)) {
+    assert.ok(key in core.DEFAULTS, `Host field ${key} must exist in client DEFAULTS`)
+    assert.strictEqual(core.DEFAULTS[key], value, `default mismatch for ${key}`)
+  }
+  for (const { key } of Array.from(core.TIME_GROUP_DIMENSIONS)) {
+    assert.ok(key in hostDefaults, `Host schema must declare the ${key} dimension`)
+  }
+  for (const [key, value] of Object.entries(EXPECTED_DIMENSION_DEFAULTS)) {
+    assert.strictEqual(hostDefaults[key], value, `Host default for ${key} must be ${value}`)
+    assert.strictEqual(core.DEFAULTS[key], value, `client DEFAULTS for ${key} must be ${value}`)
+  }
+})
+
+test('explicit time-dimension choices stay effective via normalizeConfig and effective bucket mapping', () => {
+  const now = new Date(2026, 11, 30, 12).getTime() // local Wednesday noon
+  const yesterdayTs = new Date(2026, 11, 29, 12).getTime()
+  const monthTs = new Date(2026, 11, 1, 12).getTime()
+  const folded = core.normalizeConfig({}) // no stored override: three-bucket defaults
+  const explicit = core.normalizeConfig({ timeGroupYesterday: true, timeGroupMonth: true })
+
+  assert.strictEqual(core.effectiveTimeGroupForTimestamp(yesterdayTs, now, null, folded), 'week', 'raw yesterday folds into week by default')
+  assert.strictEqual(core.effectiveTimeGroupForTimestamp(monthTs, now, null, folded), 'earlier', 'raw month folds into earlier by default')
+  assert.strictEqual(core.effectiveTimeGroupForTimestamp(yesterdayTs, now, null, explicit), 'yesterday', 'explicit true restores the Yesterday heading')
+  assert.strictEqual(core.effectiveTimeGroupForTimestamp(monthTs, now, null, explicit), 'month', 'explicit true restores the This month heading')
+})
+
 const noop = () => null
 const react = new Proxy({}, { get: () => noop })
 const primitives = new Proxy({}, { get: () => noop })

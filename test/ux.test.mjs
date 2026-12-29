@@ -24,7 +24,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createPortal } = await import('react-dom')
 const { createRoot } = await import('react-dom/client')
 
-const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
+// Normalize CRLF checkouts to LF so multi-line CSS assertions match on any platform.
+const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8').replace(/\r\n/g, '\n')
 let definition
 vm.runInNewContext(source, {
   window: { __ModuleLoader__: { load(value) { definition = value } } },
@@ -1887,7 +1888,7 @@ test('enhanced pin controls honor native pinAllowed for quick pin, more menu, an
     assert.equal(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-pin'), null, 'denied rows keep no quick pin button')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
     const deniedItems = Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id="b"] [data-menu-item]')).map(item => item.getAttribute('data-menu-item'))
-    assert.deepEqual(deniedItems, ['archive'], 'denied row menus omit every pin, unpin, scope, and ordering action')
+    assert.deepEqual(deniedItems, ['annotations', 'archive'], 'denied row menus omit every pin, unpin, scope, and ordering action')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
 
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-more')) })

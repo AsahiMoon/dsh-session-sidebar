@@ -35,9 +35,9 @@ export const Config = z.object({
   timeGroupsSingle: bool(true, 'Group sessions by Today, Yesterday, This week, This month, and Earlier in the single-workspace list.'),
   timeGroupsCollapsible: bool(true, 'Show a lightweight fold control on time group headings while time grouping is enabled.'),
   timeGroupToday: bool(true, 'Include the Today bucket in time-grouped lists.'),
-  timeGroupYesterday: bool(true, 'Include the Yesterday bucket in time-grouped lists.'),
+  timeGroupYesterday: bool(false, 'Include the Yesterday bucket in time-grouped lists. Off by default: raw Yesterday rows fold into This week until this dimension is explicitly enabled.'),
   timeGroupWeek: bool(true, 'Include the This week bucket in time-grouped lists.'),
-  timeGroupMonth: bool(true, 'Include the This month bucket in time-grouped lists.'),
+  timeGroupMonth: bool(false, 'Include the This month bucket in time-grouped lists. Off by default: raw This month rows fold into Earlier until this dimension is explicitly enabled.'),
   timeGroupEarlier: bool(true, 'Include the Earlier bucket in time-grouped lists.'),
   // Legacy time-display toggle; sessionTimeDisplay supersedes it after explicit selection.
   timeGroupsHideRowTime: bool(true, 'Legacy hide-repeated-row-times preference; superseded by sessionTimeDisplay when explicitly set.'),
