@@ -841,6 +841,48 @@ test('compact tabs reserve the close target, reveal it on hover/focus or touch, 
   }
 })
 
+test('keyboard strip closes move focus to a visible neighbor without switching sessions or stealing pointer focus', async () => {
+  dom.window.localStorage.clear()
+  const container = setupDom()
+  const { stores, element, calls } = createHarness()
+  stores.tabs.set({ ids: ['b', 'a', 'c'] })
+  const root = await mount(element, container)
+  const activate = async (id, key) => {
+    const button = tabClose(id)
+    button.focus()
+    await act(async () => {
+      // jsdom doesn't synthesize a button's detail=0 click on Enter down / Space up.
+      const down = press(button, key)
+      if (key === 'Enter' && down) click(button)
+      const up = button.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }))
+      if (key === ' ' && down && up) click(button)
+    })
+  }
+  try {
+    await activate('a', 'Enter')
+    assert.equal(document.activeElement, tabOpen('c'))
+    assert.ok(addCurrent(), 'closing the current shortcut does not navigate')
+    await activate('c', ' ')
+    assert.equal(document.activeElement, tabOpen('b'), 'the last remaining shortcut is still reachable')
+    await activate('b', 'Enter')
+    assert.equal(tabBar(), null)
+
+    await act(async () => { stores.tabs.set({ ids: ['b', 'a', 'c'] }) })
+    tabClose('b').focus()
+    await act(async () => { tabClose('b').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, detail: 1 })) })
+    assert.ok(!tabBar().contains(document.activeElement), 'a pointer click does not redirect focus to the strip')
+    const editor = document.createElement('textarea')
+    document.querySelector('[data-conversation-content]').appendChild(editor)
+    editor.focus()
+    await act(async () => { click(tabClose('a')) })
+    assert.equal(document.activeElement, editor, 'an unfocused synthetic click leaves the editor alone')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['c'])
+    assert.deepEqual(calls, { open: [], archive: [], cancel: [] })
+  } finally {
+    await unmount(root)
+  }
+})
+
 test('narrow measured track prioritizes the current tab and lists all titles and states in saved order', async () => {
   dom.window.localStorage.clear()
   stubViewport(1000, 680)
@@ -1144,7 +1186,57 @@ test('Escape during a drag cancels the move without corrupting layout', async ()
   }
 })
 
-test('an active global panel or narrow drawer hides the strip and clears the scroll reservation', async () => {
+test('only an open AppFrame drawer blocks the strip; attribute-only toggles release and restore padding', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(640, 800)
+  const container = setupDom()
+  const frame = document.createElement('div')
+  frame.setAttribute('data-sidebar-drawer', 'true')
+  frame.setAttribute('data-sidebar-collapsed', 'true')
+  frame.innerHTML = '<div data-sidebar-mask aria-hidden="true"></div>'
+  frame.append(document.querySelector('#native-parent'), conversationHeader().parentElement, document.querySelector('[data-shell-overlay]'))
+  document.body.appendChild(frame)
+  stubRect(frame, { left: 0, top: 0, right: 640, bottom: 800, width: 640, height: 800 })
+  stubRect(conversationHeader(), { left: 0, top: 0, right: 640, bottom: 40, width: 640, height: 40 })
+  const scroller = document.querySelector('[data-conversation-scroll]')
+  scroller.style.paddingTop = '6px'
+  const { stores, element } = createHarness()
+  stores.tabs.set({ ids: ['b', 'a'] })
+  // SidebarRoot keeps wide=true for drawer content even when the drawer is closed.
+  const root = await mount(element, container)
+  const measure = async () => {
+    assert.ok(tabsLayer(), 'a collapsed drawer leaves the strip visible')
+    Object.defineProperty(tabsLayer(), 'offsetHeight', { value: 30, configurable: true })
+    await act(async () => { resizeSpy.find(item => item.targets.has(tabsLayer())).emit() })
+    assert.equal(scroller.style.paddingTop, '30px')
+    await flush(10)
+  }
+  try {
+    await measure()
+    frame.removeAttribute('data-sidebar-collapsed')
+    await flush(10)
+    assert.equal(tabsLayer(), null)
+    assert.equal(scroller.style.paddingTop, '6px')
+    await flush(10)
+    frame.setAttribute('data-sidebar-collapsed', 'true')
+    await flush(10)
+    await measure()
+    frame.removeAttribute('data-sidebar-collapsed')
+    await flush(10)
+    assert.equal(tabsLayer(), null)
+    await flush(10)
+    frame.removeAttribute('data-sidebar-drawer')
+    await flush(10)
+    assert.ok(tabsLayer(), 'an expanded non-drawer sidebar never blocks the strip')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, ['b', 'a'])
+  } finally {
+    await unmount(root)
+    stubViewport(1200, 800)
+  }
+  assert.equal(scroller.style.paddingTop, '6px')
+})
+
+test('an active global panel hides the strip and clears the scroll reservation', async () => {
   dom.window.localStorage.clear()
   stubViewport(1200, 800)
   const container = setupDom()

@@ -1982,7 +1982,9 @@ window.__ModuleLoader__.load({
         overlayRect: rectOf(overlayEl),
         scrollRect: rectOf(scrollEl),
         viewport: tabsViewport(),
-        blocked: occupies(root.querySelector('[data-global-panel]')) || occupies(root.querySelector('[data-sidebar-drawer]')),
+        // AppFrame keeps the drawer marker (and mask) mounted even when collapsed.
+        blocked: occupies(root.querySelector('[data-global-panel]'))
+          || occupies(root.querySelector('[data-sidebar-drawer]:not([data-sidebar-collapsed])')),
         scroll: scrollEl,
       }
     }
@@ -6242,7 +6244,7 @@ window.__ModuleLoader__.load({
       const listRef = useRef(null)
       const toggleRef = useRef(null)
       const popupRef = useRef(null)
-      const focusAfterClose = useRef(false)
+      const focusAfterClose = useRef(null)
       const [expanded, setExpanded] = useState(false)
       const tabList = Array.isArray(ids) ? ids : []
       const entries = tabList.map(id => {
@@ -6272,9 +6274,21 @@ window.__ModuleLoader__.load({
       }
       useLayoutEffect(() => {
         setExpanded(false)
-        if (!focusAfterClose.current) return
-        focusAfterClose.current = false
-        const next = toggleRef.current || listRef.current?.querySelector('button:enabled')
+        const target = focusAfterClose.current
+        focusAfterClose.current = null
+        if (target === null) return
+        const list = listRef.current
+        if (target === 'popup') {
+          const next = toggleRef.current || list?.querySelector('button:enabled')
+          next?.focus({ preventScroll: true })
+          return
+        }
+        // Only repair focus lost with the removed button, never a new host focus.
+        if (!list || document.activeElement !== document.body) return
+        const buttons = Array.from(list.querySelectorAll('.dsh-sc-tab-btn'))
+        const next = buttons.slice(target).find(button => !button.disabled)
+          || buttons.slice(0, target).reverse().find(button => !button.disabled)
+          || list.querySelector('button:enabled')
         next?.focus({ preventScroll: true })
       }, [currentSessionId, floating, ids])
       useLayoutEffect(() => {
@@ -6325,8 +6339,11 @@ window.__ModuleLoader__.load({
           event.preventDefault()
           event.stopPropagation()
           if (inPopup) {
-            focusAfterClose.current = true
+            focusAfterClose.current = 'popup'
             setExpanded(false)
+          } else if (event.type === 'click' && event.detail === 0 && event.currentTarget === document.activeElement) {
+            // Native Enter/Space clicks have no pointer click count.
+            focusAfterClose.current = visible.indexOf(entry)
           }
           onClose?.(id)
         }
@@ -6478,7 +6495,10 @@ window.__ModuleLoader__.load({
         const observer = typeof MutationObserver === 'function'
           ? new MutationObserver(() => scheduleScan())
           : null
-        observer?.observe(document.documentElement, { childList: true, subtree: true })
+        observer?.observe(document.documentElement, {
+          childList: true, subtree: true,
+          attributeFilter: ['data-sidebar-drawer', 'data-sidebar-collapsed', 'data-global-panel'],
+        })
         window.addEventListener?.('resize', scheduleScan)
         // Track the exact header and scroller we follow.
         const rectTargets = [env.header, env.scroll].filter(Boolean)
