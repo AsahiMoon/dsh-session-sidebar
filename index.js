@@ -36,6 +36,7 @@ export const Config = z.object({
   sessionSearch: bool(true, 'Offer the local session search button and field in the sidebar toolbar.'),
   stableOrder: bool(true, 'Keep established row order stable when timestamps change in the background; sort changes, filters, search, workspace switches, and main-view navigation establish a new order.'),
   rememberScroll: bool(true, 'Remember each list scope scroll position while the plugin stays mounted.'),
+  sessionTabs: bool(true, 'Show a fixed session tabs bar at the top of the sidebar. Tabs are local shortcuts only: they never create, stop, archive, or modify sessions, hold at most 8 entries, and survive reloads. Turning this off hides the bar and all open-in-tab entries while keeping the saved tab list.'),
   // Legacy time-group toggles remain accepted for lossless normalization/migration, but the settings page uses timeGroupsMode.
   timeGroupsRecent: bool(true, 'Group sessions by Today, Yesterday, This week, This month, and Earlier in the all-workspaces Recent view.'),
   timeGroupsSingle: bool(true, 'Group sessions by Today, Yesterday, This week, This month, and Earlier in the single-workspace list.'),

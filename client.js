@@ -53,6 +53,7 @@ window.__ModuleLoader__.load({
       workspaceIcons: 'dsh-session-control:workspace-icons:v1',
       colors: 'dsh-session-control:colors:v1',
       annotations: 'dsh-session-control:annotations:v1',
+      tabs: 'dsh-session-control:tabs:v1',
     }
 
     const DEFAULTS = Object.freeze({
@@ -117,6 +118,7 @@ window.__ModuleLoader__.load({
       hideUnavailableStop: true,
       stableOrder: true,
       rememberScroll: true,
+      sessionTabs: true,
     })
 
     const PIN_MODES = Object.freeze(['global', 'workspace', 'auto'])
@@ -530,6 +532,7 @@ window.__ModuleLoader__.load({
         id: 'activity',
         titleKey: 'settings.category.activity',
         items: Object.freeze([
+          { key: 'sessionTabs', labelKey: 'setting.sessionTabs', descKey: 'setting.sessionTabsDesc' },
           { key: 'dockEnabled', labelKey: 'setting.dockEnabled', descKey: 'setting.dockEnabledDesc' },
           { key: 'showWorkspaceName', labelKey: 'setting.showWorkspaceName', descKey: 'setting.showWorkspaceNameDesc' },
           { key: 'completionUnread', labelKey: 'setting.completionUnread', descKey: 'setting.completionUnreadDesc' },
@@ -801,6 +804,8 @@ window.__ModuleLoader__.load({
         'setting.stableOrderDesc': '后台任务更新时间变化时不跳动已有行；切换排序、视图、筛选、搜索或当前会话时重新排序。',
         'setting.rememberScroll': '记忆视图及滚动位置',
         'setting.rememberScrollDesc': '在当前插件会话内分别记住最近会话、全部工作区和每个工作区的滚动位置；关闭后切换列表回到顶部。',
+        'setting.sessionTabs': '启用会话标签栏',
+        'setting.sessionTabsDesc': '在侧栏顶部显示固定的会话标签栏：通过行菜单「在新标签页打开」或标签栏的「＋」把当前会话固定进去。它只是快捷入口，不会新建、停止或归档会话；关闭开关会隐藏标签栏但保留已保存的标签，重新开启后恢复。',
         'filter.all': '全部',
         'filter.running': '运行中',
         'filter.pending': '待确认',
@@ -904,6 +909,7 @@ window.__ModuleLoader__.load({
         'row.rename': '重命名会话',
         'row.renameInput': '会话名称',
         'row.editAnnotations': '编辑标记…',
+        'row.openInTab': '在新标签页打开',
         'row.favorite': '收藏',
         'row.todo': '待办',
         'row.tagsHint': '标签：{tags}',
@@ -1005,6 +1011,11 @@ window.__ModuleLoader__.load({
         'toast.pinnedSelectedGlobal': '已将 {n} 个会话置顶到全局置顶区域。',
         'toast.pinnedSelectedWorkspace': '已将 {n} 个会话置顶到工作区置顶区域。',
         'toast.startSessionFailed': '无法在该工作区新建会话，请重试。',
+        'toast.tabsLimit': '标签页已达上限（8 个），无法继续添加。',
+        'tabs.label': '会话标签栏',
+        'tabs.addCurrent': '把当前会话固定到标签栏',
+        'tabs.close': '关闭标签页',
+        'tabs.empty': '暂无标签页',
         'action.undo': '撤销',
         'time.justNow': '刚刚',
         'timeGroup.today': '今天',
@@ -1260,6 +1271,8 @@ window.__ModuleLoader__.load({
         'setting.stableOrderDesc': 'Keep established rows in place when background updates change timestamps; sorting, view, filter, search, workspace, or current-session changes establish a new order.',
         'setting.rememberScroll': 'Remember views and scroll positions',
         'setting.rememberScrollDesc': 'Remember separate scroll positions for Recent, all workspaces, and each workspace while the plugin session stays mounted; when off, switching lists starts at the top.',
+        'setting.sessionTabs': 'Enable session tabs bar',
+        'setting.sessionTabsDesc': 'Show a fixed session tabs bar at the top of the sidebar: pin sessions with "Open in new tab" in the row menu or the "+" button on the bar. It is a shortcut only and never creates, stops, or archives a session. Turning the switch off hides the bar but keeps saved tabs; turning it back on restores them.',
         'filter.all': 'All',
         'filter.running': 'Running',
         'filter.pending': 'Pending',
@@ -1363,6 +1376,7 @@ window.__ModuleLoader__.load({
         'row.rename': 'Rename session',
         'row.renameInput': 'Session name',
         'row.editAnnotations': 'Edit annotations…',
+        'row.openInTab': 'Open in new tab',
         'row.favorite': 'Favorite',
         'row.todo': 'To-do',
         'row.tagsHint': 'Tags: {tags}',
@@ -1464,6 +1478,11 @@ window.__ModuleLoader__.load({
         'toast.pinnedSelectedGlobal': 'Pinned {n} sessions to the global pins area.',
         'toast.pinnedSelectedWorkspace': 'Pinned {n} sessions to the workspace pins area.',
         'toast.startSessionFailed': 'Could not start a new session in that workspace. Try again.',
+        'toast.tabsLimit': 'Tabs are limited to 8; cannot add more.',
+        'tabs.label': 'Session tabs',
+        'tabs.addCurrent': 'Pin the current session to the tabs bar',
+        'tabs.close': 'Close tab',
+        'tabs.empty': 'No tabs yet',
         'action.undo': 'Undo',
         'time.justNow': 'just now',
         'timeGroup.today': 'Today',
@@ -1841,6 +1860,44 @@ window.__ModuleLoader__.load({
       if (entry) next[key] = entry
       else delete next[key]
       return next
+    }
+
+    const TAB_LIMITS = Object.freeze({ maxTabs: 8, maxIdLength: 200 })
+
+    function sanitizeSessionTabId(value) {
+      if (typeof value !== 'string') return null
+      const trimmed = value.trim()
+      if (!trimmed || trimmed.length > TAB_LIMITS.maxIdLength) return null
+      if (/[\u0000-\u001f\u007f]/.test(trimmed)) return null
+      if (trimmed === '__proto__' || trimmed === 'constructor' || trimmed === 'prototype') return null
+      return trimmed
+    }
+
+    function sanitizeTabsState(value) {
+      const raw = Array.isArray(value?.ids) ? value.ids : (Array.isArray(value) ? value : [])
+      const seen = new Set()
+      const ids = []
+      for (const item of raw) {
+        const id = sanitizeSessionTabId(item)
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        ids.push(id)
+        if (ids.length >= TAB_LIMITS.maxTabs) break
+      }
+      return { ids }
+    }
+
+    function addSessionTab(ids, id) {
+      const current = sanitizeTabsState(ids && typeof ids === 'object' ? { ids } : ids)
+      const next = sanitizeSessionTabId(id)
+      if (!next) return { ok: false, reason: 'invalid', added: false, ids: current.ids }
+      if (current.ids.includes(next)) return { ok: true, reason: null, added: false, ids: current.ids }
+      if (current.ids.length >= TAB_LIMITS.maxTabs) return { ok: false, reason: 'limit', added: false, ids: current.ids }
+      return { ok: true, reason: null, added: true, ids: [...current.ids, next] }
+    }
+
+    function removeSessionTab(ids, id) {
+      return sanitizeTabsState({ ids: Array.isArray(ids) ? ids : [] }).ids.filter(item => item !== id)
     }
 
     function formatCompactCount(value) {
@@ -3849,6 +3906,11 @@ window.__ModuleLoader__.load({
       subscribe: () => () => {},
       getSnapshot: () => FALLBACK_ANNOTATIONS_VIEW,
     })
+    const FALLBACK_TABS_VIEW = Object.freeze({ ids: Object.freeze([]) })
+    const FALLBACK_TABS_STORE = Object.freeze({
+      subscribe: () => () => {},
+      getSnapshot: () => FALLBACK_TABS_VIEW,
+    })
 
     function useLiveModelSelection(services, sessionId, list, enabled = true) {
       const [observed, setObserved] = useState(null)
@@ -4654,7 +4716,7 @@ window.__ModuleLoader__.load({
         pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, inTimeGroup = false, hidePinAction = false,
         manualDragEnabled = false, manualDragging = false, manualDropBefore = null,
         onManualDragStart, onManualDragOver, onManualDrop, onManualDragEnd,
-        onRename, onEditAnnotations, onTogglePin, pinState: pinStateProp, colorKey = null, providerId = '', modelId = '', previewMode = 'none', replyPreview = '', onRequestPreview, workspaceIcon = '', variant = null,
+        onRename, onEditAnnotations, onOpenInTab, onTogglePin, pinState: pinStateProp, colorKey = null, providerId = '', modelId = '', previewMode = 'none', replyPreview = '', onRequestPreview, workspaceIcon = '', variant = null,
       } = props
       const globalPinLayout = variant === 'global-pin'
       const [menuOpen, setMenuOpen] = useState(false)
@@ -4741,6 +4803,9 @@ window.__ModuleLoader__.load({
         items.push({ id: 'unarchive', label: t('row.unarchive') })
       }
       else {
+      if (config.sessionTabs !== false && typeof onOpenInTab === 'function') {
+        items.push({ id: 'openTab', label: t('row.openInTab') })
+      }
       if (config.pinSessions && allowPin) {
         if (!hasAnyPin) items.push({ id: 'pin', label: quickPinLabel })
         items.push({ id: 'pin:global', label: pinScopeLabel('global', flags.global === true) })
@@ -4785,6 +4850,7 @@ window.__ModuleLoader__.load({
         else if (id === 'archive') onArchive(row.id)
         else if (id.startsWith('folder:')) onMove(row.id, id === 'folder:none' ? null : id.slice(7))
         else if (id === 'annotations') onEditAnnotations?.(row.id)
+        else if (id === 'openTab') onOpenInTab?.(row.id)
       }
       const pinnedContext = row.pinnedSession === true
       const recentRow = Boolean(showWorkspace && !pinnedContext)
@@ -5048,7 +5114,7 @@ window.__ModuleLoader__.load({
       if (prev.row !== next.row || prev.config !== next.config || prev.t !== next.t) return false
       for (const key of ['current', 'allowPin', 'located', 'inTimeGroup', 'hidePinAction', 'manualDragEnabled',
         'manualDragging', 'manualDropBefore', 'showWorkspace', 'pinScope', 'previewMode', 'replyPreview',
-        'workspaceIcon', 'manualDragActive', 'variant', 'colorKey', 'providerId', 'modelId', 'onEditAnnotations']) {
+        'workspaceIcon', 'manualDragActive', 'variant', 'colorKey', 'providerId', 'modelId', 'onEditAnnotations', 'onOpenInTab']) {
         if (prev[key] !== next[key]) return false
       }
       if (prev.selection !== next.selection) return false
@@ -6034,6 +6100,97 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function SessionTabsBar(props) {
+      const { ids, rowsById, archivedIds, runningIds, currentSessionId, canAddCurrent, onOpen, onClose, onAddCurrent, t } = props
+      const listRef = useRef(null)
+      const tabList = Array.isArray(ids) ? ids : []
+      const entries = tabList.map(id => {
+        const row = rowsById instanceof Map ? rowsById.get(id) : null
+        const rawTitle = row && typeof row.title === 'string' ? row.title.trim() : ''
+        const title = rawTitle || (id.length > 12 ? `${id.slice(0, 12)}…` : id)
+        const archived = archivedIds instanceof Set ? archivedIds.has(id) : false
+        return { id, title, archived, running: runningIds instanceof Set ? runningIds.has(id) : false }
+      })
+      const focusTabAt = (index) => {
+        const node = listRef.current
+        if (!node) return
+        const buttons = Array.from(node.querySelectorAll('[role="tab"]:not([disabled])'))
+        if (buttons.length === 0) return
+        const bounded = Math.max(0, Math.min(index, buttons.length - 1))
+        try { buttons[bounded].focus() } catch {}
+      }
+      const focusedTabIndex = () => {
+        const node = listRef.current
+        if (!node) return -1
+        const buttons = Array.from(node.querySelectorAll('[role="tab"]:not([disabled])'))
+        return buttons.indexOf(document.activeElement)
+      }
+      return h('div', {
+        ref: listRef,
+        className: 'dsh-sc-tabs',
+        role: 'tablist',
+        'aria-label': t('tabs.label'),
+        'data-dsh-sc-tabs': '',
+        onKeyDown: (event) => {
+          if (event.key === 'ArrowRight') {
+            event.preventDefault()
+            focusTabAt(focusedTabIndex() + 1)
+          }
+          else if (event.key === 'ArrowLeft') {
+            event.preventDefault()
+            focusTabAt(focusedTabIndex() - 1)
+          }
+          else if (event.key === 'Home') {
+            event.preventDefault()
+            focusTabAt(0)
+          }
+          else if (event.key === 'End') {
+            event.preventDefault()
+            focusTabAt(Number.POSITIVE_INFINITY)
+          }
+        },
+      },
+        entries.length === 0 ? h('span', { className: 'dsh-sc-tabs-empty' }, t('tabs.empty')) : entries.map(entry => {
+          const active = entry.id === currentSessionId
+          return h('div', {
+            key: entry.id,
+            className: 'dsh-sc-tab' + (active ? ' is-active' : '') + (entry.archived ? ' is-archived' : ''),
+            'data-dsh-sc-tab': entry.id,
+          },
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              className: 'dsh-sc-tab-btn',
+              'aria-selected': active ? 'true' : 'false',
+              disabled: entry.archived,
+              title: entry.archived ? `${entry.title} · ${t('toast.archivedNotOpenable')}` : entry.title,
+              'data-dsh-sc-tab-open': entry.id,
+              onClick: () => { if (!entry.archived) onOpen?.(entry.id) },
+            },
+              entry.running ? h('span', { className: 'dsh-sc-tab-dot', 'aria-hidden': true }) : null,
+              h('span', { className: 'dsh-sc-tab-title' }, entry.title),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'dsh-sc-tab-close',
+              'aria-label': `${t('tabs.close')}: ${entry.title}`,
+              title: t('tabs.close'),
+              'data-dsh-sc-tab-close': entry.id,
+              onClick: (event) => { event.stopPropagation(); onClose?.(entry.id) },
+            }, '×'),
+          )
+        }),
+        canAddCurrent ? h('button', {
+          type: 'button',
+          className: 'dsh-sc-tab-add',
+          'aria-label': t('tabs.addCurrent'),
+          title: t('tabs.addCurrent'),
+          'data-dsh-sc-tab-add': '',
+          onClick: () => onAddCurrent?.(),
+        }, '+') : null,
+      )
+    }
+
     function DailySidebar(props) {
       const {
         config, view, folders, selection, derived, groups, currentSessionId, t,
@@ -6041,6 +6198,7 @@ window.__ModuleLoader__.load({
         globalPinnedRows, globalPinnedEntries, ordinaryGroups, workspaceIcons, colors, providerSelections, pinnedCollapsed: pinnedCollapsedProp, visibleRows,
         search, hasAnyRows, pinAllowed, sessionCreateAllowed, scrollRef, onScroll,
         canLocateCurrent, locateHighlightId, scopeCounts,
+        tabs, onOpenTab, onCloseTab, onAddCurrentTab,
         expandedGroupRows: expandedGroupRowsProp, setExpandedGroupRows: setExpandedGroupRowsProp,
         previewMode = 'none', getReplyPreview, onRequestPreview, locateRequest,
       } = props
@@ -6500,6 +6658,7 @@ window.__ModuleLoader__.load({
         onArchivedOpen: actions.notifyArchivedNotOpenable,
         onRename: actions.renameSession,
         onEditAnnotations: actions.editAnnotations,
+        onOpenInTab: actions.openSessionInTab,
         onMove: actions.moveToFolder,
         useContextMenu,
         showWorkspace,
@@ -7058,6 +7217,18 @@ window.__ModuleLoader__.load({
           + (selection.active ? ' is-selecting' : '') + (singleWorkspace ? ' is-single-workspace' : ''),
         'data-dsh-sc-density': density,
       },
+        config.sessionTabs !== false && tabs ? h(SessionTabsBar, {
+          ids: tabs.ids,
+          rowsById: tabs.rowsById,
+          archivedIds: tabs.archivedIds,
+          runningIds: tabs.runningIds,
+          currentSessionId: tabs.currentId,
+          canAddCurrent: tabs.canAddCurrent,
+          onOpen: onOpenTab,
+          onClose: onCloseTab,
+          onAddCurrent: onAddCurrentTab,
+          t,
+        }) : null,
         showGlobalDropzone ? h('div', {
           className: 'dsh-sc-pin-dropzone' + (pinnedDrop && pinnedDrop.type === 'global-top' ? ' is-drop-target' : ''),
           ...globalDropProps,
@@ -7409,6 +7580,7 @@ window.__ModuleLoader__.load({
       const visited = useStore(stores.visited || FALLBACK_VISITED_STORE)
       const unread = useStore(stores.unread)
       const annotations = useStore(stores.annotations || FALLBACK_ANNOTATIONS_STORE)
+      const rawTabs = useStore(stores.tabs || FALLBACK_TABS_STORE)
       const storageHealthState = useStore(stores.storageHealth || FALLBACK_STORAGE_HEALTH)
       const workspaceIcons = stores.workspaceIcons ? useStore(stores.workspaceIcons) : { byWorkspace: {}, recent: [] }
       const rawColors = useStore(stores.colors || FALLBACK_COLORS_STORE)
@@ -7921,6 +8093,25 @@ window.__ModuleLoader__.load({
         [activeRows, currentSessionId],
       )
       const canLocateCurrent = config.locateCurrentSession !== false && Boolean(locateTargetRow)
+
+      const sessionTabsEnabled = config.sessionTabs !== false
+      const sessionTabs = useMemo(() => sanitizeTabsState(rawTabs).ids, [rawTabs])
+      const tabRowsById = useMemo(() => new Map(allRows.map(row => [row.id, row])), [allRows])
+      const tabArchivedIds = useMemo(
+        () => new Set(Array.isArray(workspaces?.archivedSessionIds) ? workspaces.archivedSessionIds : []),
+        [workspaces?.archivedSessionIds],
+      )
+      const tabRunningIds = useMemo(() => {
+        const running = new Set()
+        for (const id of sessionTabs) {
+          const status = statuses && typeof statuses.get === 'function' ? statuses.get(id) : null
+          const summary = list.byId?.[id]
+          if ((status && status.running === true) || summary?.running === true) running.add(id)
+        }
+        return running
+      }, [sessionTabs, statuses, list])
+      const canAddCurrentTab = sessionTabsEnabled && Boolean(stores.tabs) && Boolean(currentSessionId)
+        && !sessionTabs.includes(currentSessionId) && !tabArchivedIds.has(currentSessionId)
 
       useEffect(() => {
         if (!selection.active) return
@@ -8515,6 +8706,40 @@ window.__ModuleLoader__.load({
         const snapshot = stores.annotations.getSnapshot()
         stores.annotations.set({ items: applyAnnotationChange(snapshot.items, id, patch) })
       }
+      const openSessionInTab = (id) => {
+        if (typeof id !== 'string' || id === '') return
+        if (config.sessionTabs === false) {
+          openSession(id)
+          return
+        }
+        if (tabArchivedIds.has(id)) return
+        if (!stores.tabs) {
+          openSession(id)
+          return
+        }
+        const result = addSessionTab(stores.tabs.getSnapshot().ids, id)
+        if (!result.ok) {
+          if (result.reason === 'limit') showToast(t('toast.tabsLimit'))
+          return
+        }
+        if (result.added) stores.tabs.set({ ids: result.ids })
+        openSession(id)
+      }
+      const addCurrentSessionTab = () => {
+        const id = currentSessionId
+        if (!id || config.sessionTabs === false || !stores.tabs) return
+        if (tabArchivedIds.has(id)) return
+        const result = addSessionTab(stores.tabs.getSnapshot().ids, id)
+        if (!result.ok) {
+          if (result.reason === 'limit') showToast(t('toast.tabsLimit'))
+          return
+        }
+        if (result.added) stores.tabs.set({ ids: result.ids })
+      }
+      const closeSessionTab = (id) => {
+        if (!stores.tabs || typeof id !== 'string' || id === '') return
+        stores.tabs.set({ ids: removeSessionTab(stores.tabs.getSnapshot().ids, id) })
+      }
       const openWorkspaceIconPicker = (workspaceId) => {
         if (!workspaceId || config.workspaceIcons === false || !stores.dialog) return
         stores.dialog.set({ ...stores.dialog.getSnapshot(), iconWorkspaceId: workspaceId })
@@ -8917,6 +9142,9 @@ window.__ModuleLoader__.load({
         editAnnotations,
         closeAnnotationsDialog,
         saveAnnotations,
+        openSessionInTab,
+        addCurrentSessionTab,
+        closeSessionTab,
         setSurfaceColor,
         setColorFilter,
         archiveSession,
@@ -9004,6 +9232,17 @@ window.__ModuleLoader__.load({
           expandedGroupRows, setExpandedGroupRows, locateRequest,
           previewMode: activePreviewMode, getReplyPreview: previewTextFor, onRequestPreview: requestRowPreview,
           scopeCounts: workspaceScopeCounts,
+          tabs: sessionTabsEnabled ? {
+            ids: sessionTabs,
+            rowsById: tabRowsById,
+            archivedIds: tabArchivedIds,
+            runningIds: tabRunningIds,
+            currentId: currentSessionId,
+            canAddCurrent: canAddCurrentTab,
+          } : null,
+          onOpenTab: openSession,
+          onCloseTab: closeSessionTab,
+          onAddCurrentTab: addCurrentSessionTab,
           search, hasAnyRows: archivedFilter === 'only' ? allRows.some(row => row.archived === true) : activeRows.length > 0,
           pinAllowed: isPinAllowed,
           sessionCreateAllowed: isSessionCreateAllowed,
@@ -9250,6 +9489,42 @@ button.dsh-sc-region-arrow:hover { color: var(--dsw-alias-label-primary); }
 }
 .dsh-sc-search-clear:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dsh-sc-search-clear:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
+.dsh-sc-tabs {
+  display: flex; align-items: center; gap: 2px; flex: none;
+  margin: 0 4px 4px; padding: 2px; border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.dsh-sc-tabs::-webkit-scrollbar { display: none; }
+.dsh-sc-tabs-empty { flex: none; padding: 2px 8px; color: var(--dsh-sc-tertiary); font-size: 12px; line-height: 22px; white-space: nowrap; }
+.dsh-sc-tab { display: flex; align-items: center; flex: none; max-width: 148px; border-radius: 6px; }
+.dsh-sc-tab.is-active { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent); }
+.dsh-sc-tab.is-archived .dsh-sc-tab-btn { color: var(--dsh-sc-tertiary); text-decoration: line-through; }
+.dsh-sc-tab-btn {
+  display: flex; align-items: center; gap: 4px; min-width: 0;
+  padding: 2px 2px 2px 8px; border: none; border-radius: 6px; background: none;
+  color: var(--dsh-sc-secondary); font-size: 12px; line-height: 22px; cursor: pointer; text-align: left;
+}
+.dsh-sc-tab-btn:hover:not([disabled]) { color: var(--dsw-alias-label-primary); }
+.dsh-sc-tab-btn:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
+.dsh-sc-tab.is-active .dsh-sc-tab-btn { color: var(--dsw-alias-label-primary); font-weight: 600; }
+.dsh-sc-tab-btn[disabled] { cursor: not-allowed; opacity: 0.55; }
+.dsh-sc-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-sc-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary); }
+.dsh-sc-tab-close {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-right: 2px; padding: 0; border: none; border-radius: 4px; background: none;
+  color: var(--dsh-sc-tertiary); font-size: 12px; line-height: 1; cursor: pointer;
+}
+.dsh-sc-tab-close:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dsh-sc-tab-close:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
+.dsh-sc-tab-add {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; margin-left: 2px; padding: 0; border: none; border-radius: 6px; background: none;
+  color: var(--dsh-sc-secondary); font-size: 14px; line-height: 1; cursor: pointer;
+}
+.dsh-sc-tab-add:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dsh-sc-tab-add:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 0; }
 .dsh-sc-icon-btn {
   display: inline-flex; flex: none; align-items: center; justify-content: center;
   width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
@@ -10172,6 +10447,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         workspaceIcons: createStore(STORAGE.workspaceIcons, { byWorkspace: {}, recent: [] }),
         colors: createStore(STORAGE.colors, EMPTY_COLOR_STATE),
         annotations: createStore(STORAGE.annotations, { items: {} }, { deserialize: sanitizeAnnotations }),
+        tabs: createStore(STORAGE.tabs, { ids: [] }, { deserialize: sanitizeTabsState }),
         confirm: createStore(null, { request: null }),
         dialog: createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null, colorTarget: null, annotations: null }),
         toast: createStore(null, { message: null, tone: 'info', seq: 0 }),
@@ -10772,6 +11048,12 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         sanitizeAnnotations,
         annotationsEntryFor,
         applyAnnotationChange,
+        TAB_LIMITS,
+        sanitizeSessionTabId,
+        sanitizeTabsState,
+        addSessionTab,
+        removeSessionTab,
+        SessionTabsBar,
         AnnotationsDialog,
         formatCompactCount,
         effectiveWorkspaceId,

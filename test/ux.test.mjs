@@ -1862,7 +1862,7 @@ test('enhanced pin controls honor native pinAllowed for quick pin, more menu, an
     assert.equal(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-pin'), null, 'denied rows keep no quick pin button')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
     const deniedItems = Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id="b"] [data-menu-item]')).map(item => item.getAttribute('data-menu-item'))
-    assert.deepEqual(deniedItems, ['annotations', 'archive'], 'denied row menus omit every pin, unpin, scope, and ordering action but keep annotations')
+    assert.deepEqual(deniedItems, ['openTab', 'annotations', 'archive'], 'denied row menus omit every pin, unpin, scope, and ordering action but keep open-in-tab and annotations')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
 
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-more')) })
