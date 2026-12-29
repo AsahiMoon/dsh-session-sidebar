@@ -120,6 +120,7 @@ window.__ModuleLoader__.load({
       stableOrder: true,
       rememberScroll: true,
       sessionTabs: true,
+      showSubagentTabs: false,
     })
 
     const PIN_MODES = Object.freeze(['global', 'workspace', 'auto'])
@@ -534,6 +535,10 @@ window.__ModuleLoader__.load({
         titleKey: 'settings.category.activity',
         items: Object.freeze([
           { key: 'sessionTabs', labelKey: 'setting.sessionTabs', descKey: 'setting.sessionTabsDesc' },
+          {
+            key: 'showSubagentTabs', labelKey: 'setting.showSubagentTabs', descKey: 'setting.showSubagentTabsDesc',
+            child: true, visible: config => config.sessionTabs !== false,
+          },
           { key: 'dockEnabled', labelKey: 'setting.dockEnabled', descKey: 'setting.dockEnabledDesc' },
           { key: 'showWorkspaceName', labelKey: 'setting.showWorkspaceName', descKey: 'setting.showWorkspaceNameDesc' },
           { key: 'completionUnread', labelKey: 'setting.completionUnread', descKey: 'setting.completionUnreadDesc' },
@@ -806,6 +811,8 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': '记忆视图及滚动位置',
         'setting.rememberScrollDesc': '在当前插件会话内分别记住最近会话、全部工作区和每个工作区的滚动位置；关闭后切换列表回到顶部。',
         'setting.sessionTabs': '启用会话标签栏',
+        'setting.showSubagentTabs': '显示子代理标签页',
+        'setting.showSubagentTabsDesc': '默认隐藏子代理，不占用 8 个标签名额。开启后可收集子代理，已保存的子代理标签按剩余名额恢复，不替换其他会话。',
         'setting.sessionTabsDesc': '自动收集打开的非归档会话，最多 8 个，满时提示、不替换。主区域顶部的固定栏在空白或仅有当前会话时自动收起，打开第二个会话即显示。用「全部标签页」切换或关闭，也可拖成浮动条。关闭标签不跳转、不停止或归档会话；可用行菜单「在新标签页打开」或栏内「＋」加回。关闭开关只隐藏入口，保留本地标签和布局。',
         'filter.all': '全部',
         'filter.running': '运行中',
@@ -1277,6 +1284,8 @@ window.__ModuleLoader__.load({
         'setting.rememberScroll': 'Remember views and scroll positions',
         'setting.rememberScrollDesc': 'Remember separate scroll positions for Recent, all workspaces, and each workspace while the plugin session stays mounted; when off, switching lists starts at the top.',
         'setting.sessionTabs': 'Enable session tabs bar',
+        'setting.showSubagentTabs': 'Show subagent tabs',
+        'setting.showSubagentTabsDesc': 'Subagents are hidden by default and do not count toward the 8-tab limit. Turn this on to collect subagents and restore saved tabs as space permits, without replacing other sessions.',
         'setting.sessionTabsDesc': 'Collect up to 8 opened, non-archived sessions. When full, notify without replacing tabs. The pinned bar above the conversation hides when empty or only the current session remains. Open a second session to see it. Use All tabs to switch or close, or drag the bar to float. Closing a tab never navigates, stops or archives a session. Add it back with Open in new tab or +. Turning this off hides the controls but keeps local tabs and layout.',
         'filter.all': 'All',
         'filter.running': 'Running',
@@ -1885,18 +1894,46 @@ window.__ModuleLoader__.load({
       return trimmed
     }
 
-    function sanitizeTabsState(value) {
-      const raw = Array.isArray(value?.ids) ? value.ids : (Array.isArray(value) ? value : [])
-      const seen = new Set()
+    function sanitizeTabIds(raw, seen) {
       const ids = []
-      for (const item of raw) {
+      for (const item of Array.isArray(raw) ? raw : []) {
         const id = sanitizeSessionTabId(item)
         if (!id || seen.has(id)) continue
         seen.add(id)
         ids.push(id)
         if (ids.length >= TAB_LIMITS.maxTabs) break
       }
-      return { ids }
+      return ids
+    }
+
+    function sanitizeTabsState(value) {
+      const seen = new Set()
+      const ids = sanitizeTabIds(Array.isArray(value) ? value : value?.ids, seen)
+      const parked = sanitizeTabIds(value?.parked, seen)
+      return parked.length ? { ids, parked } : { ids }
+    }
+
+    function isSubagentTab(id, byId, services) {
+      const origin = byId?.[id]?.origin
+      if (origin != null) return origin === 'subagent'
+      // DSH resolves local retained/catalog addresses without opening history.
+      try {
+        const address = services.sessions?.subagentAddress?.(id)
+        return address?.childSessionId === id && Boolean(address.parentSessionId)
+      } catch { return false }
+    }
+
+    // Project old { ids } records without writing on toggle or catalog refresh.
+    // Only an actual edit needs to park hidden IDs behind the visible shortcuts.
+    function sessionTabView(state, canShow) {
+      const { ids, parked = [] } = sanitizeTabsState(state)
+      const visible = []
+      const hidden = []
+      for (const id of [...ids, ...parked]) {
+        if (visible.length < TAB_LIMITS.maxTabs && canShow(id)) visible.push(id)
+        else hidden.push(id)
+      }
+      return hidden.length ? { ids: visible, parked: hidden.slice(0, TAB_LIMITS.maxTabs) } : { ids: visible }
     }
 
     function addSessionTab(ids, id) {
@@ -4816,7 +4853,7 @@ window.__ModuleLoader__.load({
         pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, inTimeGroup = false, hidePinAction = false,
         manualDragEnabled = false, manualDragging = false, manualDropBefore = null,
         onManualDragStart, onManualDragOver, onManualDrop, onManualDragEnd,
-        onRename, onEditAnnotations, onOpenInTab, onTogglePin, pinState: pinStateProp, colorKey = null, providerId = '', modelId = '', previewMode = 'none', replyPreview = '', onRequestPreview, workspaceIcon = '', variant = null,
+        onRename, onEditAnnotations, onOpenInTab, canShowTab, onTogglePin, pinState: pinStateProp, colorKey = null, providerId = '', modelId = '', previewMode = 'none', replyPreview = '', onRequestPreview, workspaceIcon = '', variant = null,
       } = props
       const globalPinLayout = variant === 'global-pin'
       const [menuOpen, setMenuOpen] = useState(false)
@@ -4903,7 +4940,7 @@ window.__ModuleLoader__.load({
         items.push({ id: 'unarchive', label: t('row.unarchive') })
       }
       else {
-      if (config.sessionTabs !== false && typeof onOpenInTab === 'function') {
+      if (config.sessionTabs !== false && typeof onOpenInTab === 'function' && (!menuOpen || canShowTab?.(row.id) !== false)) {
         items.push({ id: 'openTab', label: t('row.openInTab') })
       }
       if (config.pinSessions && allowPin) {
@@ -6290,7 +6327,7 @@ window.__ModuleLoader__.load({
           || buttons.slice(0, target).reverse().find(button => !button.disabled)
           || list.querySelector('button:enabled')
         next?.focus({ preventScroll: true })
-      }, [currentSessionId, floating, ids])
+      }, [currentSessionId, floating, tabList.join('\0')])
       useLayoutEffect(() => {
         if (!expanded) return
         const popup = popupRef.current
@@ -7189,6 +7226,7 @@ window.__ModuleLoader__.load({
         onRename: actions.renameSession,
         onEditAnnotations: actions.editAnnotations,
         onOpenInTab: actions.openSessionInTab,
+        canShowTab: actions.canShowTab,
         onMove: actions.moveToFolder,
         useContextMenu,
         showWorkspace,
@@ -8613,7 +8651,29 @@ window.__ModuleLoader__.load({
       const canLocateCurrent = config.locateCurrentSession !== false && Boolean(locateTargetRow)
 
       const sessionTabsEnabled = config.sessionTabs !== false
-      const sessionTabs = useMemo(() => sanitizeTabsState(rawTabs).ids, [rawTabs])
+      const showSubagentTabs = config.showSubagentTabs === true
+      const canShowTab = useCallback(id => sessionTabsEnabled && (showSubagentTabs || !isSubagentTab(id, list.byId, services)),
+        [sessionTabsEnabled, showSubagentTabs, list.byId, services])
+      const sessionTabs = useMemo(() => sessionTabView(rawTabs, canShowTab).ids, [rawTabs, canShowTab])
+      const tabSummaries = useMemo(
+        () => Object.fromEntries(sessionTabs.map(id => [id, list.byId?.[id]])),
+        [sessionTabs, list.byId],
+      )
+      // Only the tab bar needs retained children absent from Host list.ids.
+      // Probe the last match first; never enumerate byId on the normal path.
+      const retainedTabRef = useRef(null)
+      const tabCurrentId = useMemo(() => {
+        if (!sessionTabsEnabled) return null
+        if (currentSessionId) return canShowTab(currentSessionId) ? currentSessionId : null
+        if (!showSubagentTabs) return null
+        const previous = retainedTabRef.current
+        if (previous && list.byId?.[previous]?.retainedBy?.mainView > 0) return previous
+        for (const id in list.byId) {
+          if (list.byId[id]?.retainedBy?.mainView > 0) return id
+        }
+        return null
+      }, [currentSessionId, sessionTabsEnabled, showSubagentTabs, canShowTab, list.byId])
+      if (tabCurrentId && !currentSessionId) retainedTabRef.current = tabCurrentId
       const tabRowsById = useMemo(() => new Map(allRows.map(row => [row.id, row])), [allRows])
       const tabArchivedIds = useMemo(
         () => new Set(Array.isArray(workspaces?.archivedSessionIds) ? workspaces.archivedSessionIds : []),
@@ -8628,10 +8688,9 @@ window.__ModuleLoader__.load({
         }
         return running
       }, [sessionTabs, statuses, list])
-      const canAddCurrentTab = sessionTabsEnabled && Boolean(stores.tabs) && Boolean(currentSessionId)
-        && !sessionTabs.includes(currentSessionId) && !tabArchivedIds.has(currentSessionId)
-      const autoTabArchivedRef = useRef(tabArchivedIds)
-      autoTabArchivedRef.current = tabArchivedIds
+      const canAddCurrentTab = Boolean(stores.tabs) && Boolean(tabCurrentId)
+        && !sessionTabs.includes(tabCurrentId) && !tabArchivedIds.has(tabCurrentId)
+      const closedCurrentTab = useRef(null)
       const autoTabNotifiedRef = useRef(null)
 
       useEffect(() => {
@@ -8661,28 +8720,28 @@ window.__ModuleLoader__.load({
         showToast(t(messageKey))
         health.clearNotice(storageNotice.id)
       }, [storageNotice])
-      // Auto-collect: whenever a session becomes the current view it joins the
-      // tabs bar (unless archived). The effect only runs when the current
-      // session or the feature switch actually changes, so closing a tab keeps
-      // it closed until the session is opened again from another entry.
-      useEffect(() => {
-        if (!sessionTabsEnabled || !stores.tabs || !currentSessionId) return
-        const archived = autoTabArchivedRef.current
-        if (archived instanceof Set && archived.has(currentSessionId)) return
-        const result = addSessionTab(stores.tabs.getSnapshot().ids, currentSessionId)
+      const collectTab = (id, automatic = false) => {
+        if (!stores.tabs || !id || !canShowTab(id) || tabArchivedIds.has(id)) return false
+        const state = sessionTabView(stores.tabs.getSnapshot(), canShowTab)
+        const result = addSessionTab(state.ids, id)
         if (result.added) {
-          stores.tabs.set({ ids: result.ids })
+          const { parked, ...rest } = state
+          const remaining = parked?.filter(item => item !== id)
+          stores.tabs.set(remaining?.length ? { ...rest, ids: result.ids, parked: remaining } : { ...rest, ids: result.ids })
           autoTabNotifiedRef.current = null
-          return
+          if (closedCurrentTab.current === id) closedCurrentTab.current = null
+        } else if (result.reason === 'limit' && (!automatic || autoTabNotifiedRef.current !== id)) {
+          if (automatic) autoTabNotifiedRef.current = id
+          showToast(t('toast.tabsLimit'))
         }
-        if (!result.ok && result.reason === 'limit') {
-          const key = `full:${currentSessionId}`
-          if (autoTabNotifiedRef.current !== key) {
-            autoTabNotifiedRef.current = key
-            showToast(t('toast.tabsLimit'))
-          }
-        }
-      }, [currentSessionId, sessionTabsEnabled, stores.tabs])
+        return result.ok
+      }
+      // Changes to unrelated metadata, tabs or preferences are not navigation.
+      useEffect(() => {
+        if (!tabCurrentId || closedCurrentTab.current === tabCurrentId) return
+        closedCurrentTab.current = null
+        collectTab(tabCurrentId, true)
+      }, [tabCurrentId, stores.tabs])
       const isPinAllowed = useCallback((id, pinned) => (
         typeof services.pinAllowed === 'function' ? Boolean(services.pinAllowed(id, Boolean(pinned))) : true
       ), [services])
@@ -9250,38 +9309,14 @@ window.__ModuleLoader__.load({
         stores.annotations.set({ items: applyAnnotationChange(snapshot.items, id, patch) })
       }
       const openSessionInTab = (id) => {
-        if (typeof id !== 'string' || id === '') return
-        if (config.sessionTabs === false) {
-          openSession(id)
-          return
-        }
-        if (tabArchivedIds.has(id)) return
-        if (!stores.tabs) {
-          openSession(id)
-          return
-        }
-        const result = addSessionTab(stores.tabs.getSnapshot().ids, id)
-        if (!result.ok) {
-          if (result.reason === 'limit') showToast(t('toast.tabsLimit'))
-          return
-        }
-        if (result.added) stores.tabs.set({ ids: result.ids })
-        openSession(id)
+        if (collectTab(id)) openSession(id)
       }
-      const addCurrentSessionTab = () => {
-        const id = currentSessionId
-        if (!id || config.sessionTabs === false || !stores.tabs) return
-        if (tabArchivedIds.has(id)) return
-        const result = addSessionTab(stores.tabs.getSnapshot().ids, id)
-        if (!result.ok) {
-          if (result.reason === 'limit') showToast(t('toast.tabsLimit'))
-          return
-        }
-        if (result.added) stores.tabs.set({ ids: result.ids })
-      }
+      const addCurrentSessionTab = () => collectTab(tabCurrentId)
       const closeSessionTab = (id) => {
-        if (!stores.tabs || typeof id !== 'string' || id === '') return
-        stores.tabs.set({ ids: removeSessionTab(stores.tabs.getSnapshot().ids, id) })
+        if (!stores.tabs || !sessionTabs.includes(id)) return
+        const state = sessionTabView(stores.tabs.getSnapshot(), canShowTab)
+        if (id === tabCurrentId) closedCurrentTab.current = id
+        stores.tabs.set({ ...state, ids: removeSessionTab(state.ids, id) })
       }
       const openWorkspaceIconPicker = (workspaceId) => {
         if (!workspaceId || config.workspaceIcons === false || !stores.dialog) return
@@ -9685,6 +9720,7 @@ window.__ModuleLoader__.load({
         editAnnotations,
         closeAnnotationsDialog,
         saveAnnotations,
+        canShowTab,
         openSessionInTab,
         addCurrentSessionTab,
         closeSessionTab,
@@ -9780,7 +9816,7 @@ window.__ModuleLoader__.load({
             rowsById: tabRowsById,
             archivedIds: tabArchivedIds,
             runningIds: tabRunningIds,
-            currentId: currentSessionId,
+            currentId: tabCurrentId,
             canAddCurrent: canAddCurrentTab,
           } : null,
           onOpenTab: openSession,
@@ -9802,10 +9838,10 @@ window.__ModuleLoader__.load({
           tabs: {
             ids: sessionTabs,
             rowsById: tabRowsById,
-            summaries: list.byId,
+            summaries: tabSummaries,
             archivedIds: tabArchivedIds,
             runningIds: tabRunningIds,
-            currentId: currentSessionId,
+            currentId: tabCurrentId,
             canAddCurrent: canAddCurrentTab,
           },
           onOpen: openSession,

@@ -800,6 +800,237 @@ const option = id => popup()?.querySelector(`[data-dsh-sc-option-open="${id}"]`)
 const optionClose = id => popup()?.querySelector(`[data-dsh-sc-option-close="${id}"]`)
 const press = (node, key) => node.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
 
+const visibleIds = () => Array.from(document.querySelectorAll('[data-dsh-sc-tab]'), node => node.dataset.dshScTab)
+const child = { id: 'child', displayTitle: 'Worker', origin: 'subagent', parentId: 'a', cwd: '/isolated' }
+const showChildren = { showSubagentTabs: true }
+
+async function renderTabs(root, element, list, config = {}) {
+  await act(async () => root.render(React.cloneElement(element, {
+    config: core.normalizeConfig(config), useSessions: select => select(list),
+  })))
+  await flush(10)
+}
+
+test('Activity switch changes the live runtime, respects the master switch and resets to hidden', async () => {
+  dom.window.localStorage.clear()
+  assert.equal(core.normalizeConfig({ showSubagentTabs: 'true' }).showSubagentTabs, false)
+  assert.equal(core.DICTS.en['setting.showSubagentTabs'], 'Show subagent tabs')
+  const { element, stores, calls } = createHarness({ byId: { ...baseList.byId, a: { origin: 'subagent' } } })
+  stores.tabs.set({ ids: ['b'] })
+  const snapshot = core.createStore(null, element.props.form.getSnapshot())
+  let resets
+  const form = {
+    ...snapshot,
+    set(key, value) {
+      snapshot.set(prev => ({ ...prev, value: { ...prev.value, [key]: value } }))
+      return true
+    },
+    mutate(ops) {
+      resets = ops
+      snapshot.set(prev => ({ ...prev, value: {} }))
+      return true
+    },
+  }
+  const root = await mount(React.createElement(React.Fragment, null,
+    React.createElement(core.SettingsPage, { form, stores, initialCategory: 'activity' }),
+    React.createElement(core.SessionControlRuntime, { ...element.props, form }),
+  ), setupDom())
+  const toggle = key => document.querySelector(`[data-dsh-sc-setting="${key}"] [role=switch]`)
+  try {
+    const control = toggle('showSubagentTabs')
+    assert.equal(control.getAttribute('aria-checked'), 'false')
+    assert.equal(control.getAttribute('aria-label'), '显示子代理标签页')
+    assert.equal(control.closest('[data-dsh-sc-setting]').previousElementSibling.dataset.dshScSetting, 'sessionTabs')
+    assert.deepEqual(visibleIds(), ['b'])
+    assert.equal(addCurrent(), null)
+    await act(async () => click(control))
+    assert.equal(tabOpen('a').getAttribute('aria-current'), 'true')
+    await act(async () => click(tabClose('a')))
+    assert.ok(addCurrent())
+    await act(async () => click(toggle('showSubagentTabs')))
+    assert.equal(addCurrent(), null)
+    await act(async () => click(toggle('showSubagentTabs')))
+    assert.equal(tabOpen('a'), null, 'a closed shortcut is not restored by a preference change')
+    await act(async () => click(addCurrent()))
+    await act(async () => click(toggle('sessionTabs')))
+    assert.equal(tabBar(), null)
+    assert.equal(toggle('showSubagentTabs'), null)
+    await act(async () => click(toggle('sessionTabs')))
+    assert.ok(tabOpen('a'))
+    await act(async () => click([...document.querySelectorAll('[data-segmented] button')].find(el => el.textContent === '高级设置')))
+    await act(async () => click(document.querySelector('[data-dsh-sc-setting="reset"] button')))
+    assert.ok(resets.some(item => item.op === 'unset' && item.path[0] === 'showSubagentTabs'))
+    assert.deepEqual(visibleIds(), ['b'])
+    assert.deepEqual(stores.tabs.getSnapshot(), { ids: ['b', 'a'] })
+    assert.deepEqual(calls, { open: [], archive: [], cancel: [] })
+  } finally { await unmount(root) }
+})
+
+test('only opted-in tabs discover a retained byId-only child; refresh uses the last match without a catalog scan', async () => {
+  dom.window.localStorage.clear()
+  const { element, stores, calls } = createHarness()
+  const root = await mount(element, setupDom())
+  let scans = 0
+  const retained = () => {
+    const list = listWithCurrent(null)
+    list.byId.child = { ...child, retainedBy: { mainView: 1 }, running: true }
+    list.byId = new Proxy(list.byId, { ownKeys(target) { scans++; return Reflect.ownKeys(target) } })
+    return list
+  }
+  try {
+    await renderTabs(root, element, retained())
+    assert.equal(addCurrent(), null)
+    assert.deepEqual(stores.tabs.getSnapshot(), { ids: ['a'] })
+    await renderTabs(root, element, retained(), { ...showChildren, sessionTabs: false })
+    assert.equal(scans, 0)
+    assert.equal(tabBar(), null)
+    await renderTabs(root, element, retained(), showChildren)
+    assert.equal(tabOpen('child').getAttribute('aria-current'), 'true')
+    assert.ok(tabOpen('child').textContent.includes('Worker'))
+    assert.ok(tabOpen('child').querySelector('.dsh-sc-tab-dot'))
+    assert.equal(stores.visited.getSnapshot().seen.child, undefined)
+    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="child"]'), null)
+    await act(async () => click(allTabs()))
+    await renderTabs(root, element, retained(), showChildren)
+    assert.equal(scans, 1)
+    assert.equal(option('child').getAttribute('aria-current'), 'true', 'a metadata refresh does not dismiss All tabs')
+    await renderTabs(root, element, retained())
+    assert.equal(popup(), null)
+    assert.deepEqual(visibleIds(), ['a'])
+    assert.equal(addCurrent(), null)
+    assert.deepEqual(calls, { open: [], archive: [], cancel: [] })
+  } finally { await unmount(root) }
+})
+
+test('legacy saved tabs use exact origin first, local address only for missing origin and retain unknown IDs', async () => {
+  dom.window.localStorage.clear()
+  const ids = ['a', 'child', 'nested', 'b', 'c', 'side', 'absent', 'fallback']
+  dom.window.localStorage.setItem(TABS_KEY, JSON.stringify({ ids }))
+  const { element, stores } = createHarness({ byId: {
+    a: { origin: 'fork', parentId: 'p' }, b: { origin: 'rewind', parentId: 'a' },
+    c: { parentId: 'b', displayTitle: 'agent-43' }, side: { origin: 'side', parentId: 'a' },
+    child, nested: { ...child, id: 'nested', parentId: 'child' }, unrelated: { id: 'unrelated' },
+  } })
+  const queried = new Set()
+  element.props.services.sessions.subagentAddress = id => {
+    queried.add(id)
+    if (id === 'absent') throw new Error('temporarily unavailable')
+    return { parentSessionId: 'p', childSessionId: id === 'c' ? 'another' : id, mode: 'unknown' }
+  }
+  let writes = 0
+  stores.tabs.subscribe(() => writes++)
+  const root = await mount(element, setupDom())
+  try {
+    assert.deepEqual(visibleIds(), ['a', 'b', 'c', 'side', 'absent'])
+    assert.deepEqual(queried, new Set(['c', 'absent', 'fallback']))
+    await act(async () => click(allTabs()))
+    assert.deepEqual(Array.from(popup().querySelectorAll('[data-dsh-sc-option]'), node => node.dataset.dshScOption), visibleIds())
+    const list = element.props.services.sessions.list.getSnapshot()
+    await renderTabs(root, element, list, showChildren)
+    assert.deepEqual(visibleIds(), ids)
+    await renderTabs(root, element, list)
+    assert.equal(writes, 0)
+    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids })
+  } finally { await unmount(root) }
+})
+
+test('a late subagent origin collapses a lone current tab, without restoring an explicitly closed main tab', async () => {
+  dom.window.localStorage.clear()
+  const { element, stores } = createHarness()
+  stores.tabs.set({ ids: ['a', 'b'] })
+  const root = await mount(element, setupDom())
+  try {
+    assert.ok(tabOpen('b'))
+    const late = listWithCurrent('a')
+    late.byId.b.origin = 'subagent'
+    await renderTabs(root, element, late)
+    assert.equal(tabBar(), null)
+    assert.deepEqual(stores.tabs.getSnapshot(), { ids: ['a', 'b'] })
+    await renderTabs(root, element, late, showChildren)
+    await act(async () => click(tabClose('a')))
+    await renderTabs(root, element, late)
+    await renderTabs(root, element, late, showChildren)
+    assert.deepEqual(visibleIds(), ['b'])
+    assert.ok(addCurrent())
+  } finally { await unmount(root) }
+})
+
+test('hidden tabs free capacity before auto-collect; parked shortcuts survive reload without evicting main tabs', async () => {
+  dom.window.localStorage.clear()
+  const seven = ['b', 'c', 'd', 'e', 'f', 'g', 'h']
+  const eight = [...seven, 'a']
+  dom.window.localStorage.setItem(TABS_KEY, JSON.stringify({ ids: ['child', ...seven] }))
+  const byId = { ...baseList.byId, child }
+  const { element, stores } = createHarness({ byId })
+  let writes = 0
+  stores.tabs.subscribe(() => writes++)
+  const root = await mount(element, setupDom())
+  try {
+    assert.deepEqual(visibleIds(), eight)
+    assert.equal(stores.toast.getSnapshot().message, null)
+    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids: eight, parked: ['child'] })
+    await renderTabs(root, element, element.props.services.sessions.list.getSnapshot(), showChildren)
+    assert.deepEqual(visibleIds(), eight)
+    assert.equal(writes, 1)
+  } finally { await unmount(root) }
+  const reload = createHarness({ byId, config: showChildren })
+  const next = await mount(reload.element, setupDom())
+  try {
+    assert.deepEqual(visibleIds(), eight)
+    await act(async () => click(tabClose('b')))
+    assert.deepEqual(visibleIds(), [...eight.slice(1), 'child'])
+    await act(async () => click(allTabs()))
+    await act(async () => click(optionClose('child')))
+    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids: eight.slice(1) })
+    const list = reload.element.props.services.sessions.list.getSnapshot()
+    await renderTabs(next, reload.element, list)
+    await renderTabs(next, reload.element, list, showChildren)
+    assert.equal(tabOpen('child'), null)
+    assert.deepEqual(reload.calls, { open: [], archive: [], cancel: [] })
+  } finally { await unmount(next) }
+})
+
+test('hidden current and menu targets cannot add, navigate or toast on a full bar; native right-click remains available', async () => {
+  dom.window.localStorage.clear()
+  const { element, stores, calls } = createHarness()
+  const ids = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']
+  stores.tabs.set({ ids })
+  const targets = []
+  let childId = 'a'
+  const queried = new Set()
+  element.props.services.sessions.subagentAddress = id => {
+    queried.add(id)
+    if (id === childId) return { parentSessionId: 'p', childSessionId: id, mode: 'unknown' }
+  }
+  const root = await mount(React.cloneElement(element, {
+    useContextMenu: () => ({ getTriggerProps: (target, handlers) => ({ ...handlers,
+      onContextMenu: event => { event.stopPropagation(); targets.push(target) },
+    }) }),
+  }), setupDom())
+  const more = id => document.querySelector(`.dsh-sc-row[data-session-id="${id}"] .dsh-sc-row-more`)
+  const entry = () => document.querySelector('[data-menu-item="openTab"]')
+  try {
+    assert.equal(queried.has('b'), false, 'no lookup for unrelated rows')
+    assert.equal(addCurrent(), null)
+    await act(async () => click(more('a')))
+    assert.equal(entry(), null)
+    assert.ok(document.querySelector('[data-menu-item="annotations"]'))
+    await act(async () => click(more('a')))
+    await act(async () => more('a').dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true })))
+    assert.deepEqual(targets, [{ kind: 'session', value: { sessionId: 'a', displayTitle: 'Alpha' } }])
+    await act(async () => click(more('b')))
+    assert.ok(entry())
+    childId = 'b'
+    await act(async () => click(entry()))
+    assert.deepEqual(stores.tabs.getSnapshot(), { ids })
+    assert.equal(stores.toast.getSnapshot().message, null)
+    assert.deepEqual(calls, { open: [], archive: [], cancel: [] })
+    await renderTabs(root, element, baseList, showChildren)
+    await act(async () => click(more('b')))
+    assert.ok(entry())
+  } finally { await unmount(root) }
+})
+
 function stubViewport(width, height) {
   Object.defineProperty(document.documentElement, 'clientWidth', { value: width, configurable: true })
   Object.defineProperty(document.documentElement, 'clientHeight', { value: height, configurable: true })

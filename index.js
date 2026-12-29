@@ -37,6 +37,7 @@ export const Config = z.object({
   stableOrder: bool(true, 'Keep established row order stable when timestamps change in the background; sort changes, filters, search, workspace switches, and main-view navigation establish a new order.'),
   rememberScroll: bool(true, 'Remember each list scope scroll position while the plugin stays mounted.'),
   sessionTabs: bool(true, 'Collect up to 8 local session shortcuts above the conversation. The pinned bar hides when empty or only the current session remains. Open a second session to reveal it, use All tabs to switch or close, or drag the bar to float. Disabling hides the controls but keeps the saved tabs and layout.'),
+  showSubagentTabs: bool(false, 'Show subagent tabs. Hidden subagents do not count toward the 8-tab limit. Saved subagent tabs return as space permits without replacing other tabs.'),
   // Legacy time-group toggles remain accepted for lossless normalization/migration, but the settings page uses timeGroupsMode.
   timeGroupsRecent: bool(true, 'Group sessions by Today, Yesterday, This week, This month, and Earlier in the all-workspaces Recent view.'),
   timeGroupsSingle: bool(true, 'Group sessions by Today, Yesterday, This week, This month, and Earlier in the single-workspace list.'),
