@@ -1,5 +1,29 @@
 # 版本说明
 
+## 0.37.0 — 2026-12-29
+
+在 0.36.1 基础上移植本地会话标记（annotations）能力，并加固本地存储；保留 providerIcons、颜色标签、置顶模型与列表缓存优化不变。
+
+### 会话标记（tags / note / favorite / todo）
+
+- 新增独立本地存储键 `dsh-session-control:annotations:v1`，按会话 ID 存 `tags`（中英文逗号分隔、修剪去重、上限 8 个 × 每个最多 24 字）、`note`（上限 200 字）与 `favorite`、`todo` 布尔标记。读入与写入均经 `sanitizeAnnotations` 清洗：丢弃 `__proto__`/`constructor`/`prototype` 与空串键，全空条目删除；会话暂时不在列表不删除已存条目。备注仅保存在本浏览器 localStorage，不发送到宿主、不写入会话数据。
+- 会话行溢出/右键菜单新增 **编辑标记…**（0.36.1 新菜单架构内，归档行除外）；对话框复用原生 Modal/Button/Switch：收藏与待办开关、标签输入、备注文本域、实时 `{n}/8 · {n}/200` 提示，超限时转 `role="alert"` 并禁用保存；**清空标记** + 保存删除条目；取消、Esc 与关闭均不写入。草稿经 targetId 依赖稳定，父组件无关重渲染不丢草稿，切换/重开会话恢复已存值。
+- 带标记的行在右侧辅助簇显示紧凑 ★/☑ 徽标与 `#tag` 列表，备注作悬停提示；标题行不挤占，与 provider 徽标、图钉 32/56px 预留共存。注解字段接入 0.36.1 行构建缓存（按注解条目身份缓存，未变的行保持对象身份，仅重建变更行），不破坏 memo 与分组渲染缓存。
+- 状态筛选栏新增 **收藏 / Favorites** 与 **待办 / To-do** 页签，计数来自筛选前作用域列表（`selectRows().markCounts`，状态计数形状不变）；两项筛选复用现有状态筛选管线，匹配的全局置顶保持可见，活动会话 Dock 完全独立。`FILTER_MODES` 扩展为 6 项，`defaultFilter` 合法值同步。
+- 本地搜索在标题/工作区名之外匹配标签与备注；与远端宿主正文搜索保持并集，本地注解内容不拼入远端查询。
+
+### 本地存储读写保护
+
+- `createStore` 升级：区分 missing / read-error / corrupt / unavailable / 写失败五种状态。读取失败或损坏时保持内存模式并提示一次，绝不覆盖原值，直到恢复后刷新页面；写失败按 key 跟踪并在后续更改自动重试，全部失败 key 重写成功且无 load 阻塞后才提示恢复；load 通知优先于 write 通知；中途失效的后端按写失败处理。行内保存失败提示词条 `toast.storageLoadFailed` / `storageWriteFailed` / `storageWriteRecovered` 中英齐备。
+
+### 对账回归
+
+- 新增 `test/config-parity.test.mjs`：核对 index.js schema 默认值与 client DEFAULTS。发现并修复 `timeGroupYesterday` / `timeGroupMonth` 两处宿主 schema 与客户端精选默认桶集不一致（宿主改为 false，与 0.34 起客户端默认一致）；`defaultFilter` 描述同步 6 个筛选值。
+
+### 验证
+
+- 版本 `0.37.0`，配置字段仍 61 个（未新增 schema 字段）。`npm run check` 共 **233 项测试通过**（原 198 + storage 17 + annotations 15 + config-parity 3），`npm run benchmark` 正常完成。已知的 CRLF 检出环境会让 ux.test 的 CSS 字面量断言误报，测试按 LF 源码执行。
+
 ## 0.36.1 — 2026-12-29
 
 两处针对性修复，保持 `0.36.0` 的配置、交互和数据结构不变。
