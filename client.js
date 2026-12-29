@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
       unread: 'dsh-session-control:unread:v1',
       workspaceIcons: 'dsh-session-control:workspace-icons:v1',
       colors: 'dsh-session-control:colors:v1',
+      annotations: 'dsh-session-control:annotations:v1',
     }
 
     const DEFAULTS = Object.freeze({
@@ -121,7 +122,7 @@ window.__ModuleLoader__.load({
     const PIN_MODES = Object.freeze(['global', 'workspace', 'auto'])
     const DOCK_DISPLAY_MODES = Object.freeze(['auto', 'always', 'hidden'])
     const VIEW_MODES = Object.freeze(['grouped', 'flat'])
-    const FILTER_MODES = Object.freeze(['all', 'running', 'pending', 'unread'])
+    const FILTER_MODES = Object.freeze(['all', 'running', 'pending', 'unread', 'favorite', 'todo'])
     const REPLY_PREVIEW_MODES = Object.freeze(['none', 'hover', 'inline'])
     const PREVIEW_SESSION_LIMITS = Object.freeze(['3', '5', '8', '10'])
     const DENSITY_MODES = Object.freeze(['compact', 'standard', 'relaxed'])
@@ -808,6 +809,10 @@ window.__ModuleLoader__.load({
         'filter.short.running': '运行',
         'filter.short.pending': '确认',
         'filter.short.unread': '未读',
+        'filter.favorite': '收藏',
+        'filter.todo': '待办',
+        'filter.short.favorite': '收藏',
+        'filter.short.todo': '待办',
         'filter.label': '会话状态筛选',
         'view.label': '会话视图切换',
         'view.workspace': '工作区',
@@ -898,6 +903,21 @@ window.__ModuleLoader__.load({
         'row.archived': '已归档',
         'row.rename': '重命名会话',
         'row.renameInput': '会话名称',
+        'row.editAnnotations': '编辑标记…',
+        'row.favorite': '收藏',
+        'row.todo': '待办',
+        'row.tagsHint': '标签：{tags}',
+        'ann.title': '编辑标记',
+        'ann.favorite': '收藏',
+        'ann.todo': '待办',
+        'ann.tagsLabel': '标签（中英文逗号分隔）',
+        'ann.tagsPlaceholder': '例如：修复, 重点',
+        'ann.noteLabel': '备注',
+        'ann.notePlaceholder': '仅保存在本地，不会发送到会话内容。',
+        'ann.hint': '{tags}/{maxTags} 个标签 · {note}/{maxNote} 字',
+        'ann.overLimit': '超出限制：最多 {maxTags} 个标签、每标签 {maxTagLength} 字、备注 {maxNoteLength} 字。',
+        'ann.clear': '清空标记',
+        'ann.save': '保存',
         'row.moveToFolder': '移动到文件夹',
         'row.select': '选择会话',
         'session.new': '新会话',
@@ -976,6 +996,9 @@ window.__ModuleLoader__.load({
         'toast.pinUndone': '已撤销置顶。',
         'toast.undoUnavailable': '该会话已不再置顶，无需撤销。',
         'toast.undoFailed': '撤销置顶失败，请重试。',
+        'toast.storageLoadFailed': '本地存储读取失败：受影响的项目本页更改暂不保存，也不会覆盖原有数据；恢复后请刷新页面。',
+        'toast.storageWriteFailed': '本地保存暂时失败：受影响的项目本页可继续使用，后续更改会自动重试保存。',
+        'toast.storageWriteRecovered': '本地保存已恢复。',
         'toast.scopeChangedGlobal': '已切换为全局置顶。',
         'toast.scopeChangedWorkspace': '已切换为工作区内置顶。',
         'toast.pinnedSelected': '已置顶 {n} 个会话。',
@@ -1245,6 +1268,10 @@ window.__ModuleLoader__.load({
         'filter.short.running': 'Running',
         'filter.short.pending': 'Pending',
         'filter.short.unread': 'Unread',
+        'filter.favorite': 'Favorites',
+        'filter.todo': 'To-do',
+        'filter.short.favorite': 'Fav',
+        'filter.short.todo': 'Todo',
         'filter.label': 'Session status filter',
         'view.label': 'Session view switch',
         'view.workspace': 'Workspaces',
@@ -1335,6 +1362,21 @@ window.__ModuleLoader__.load({
         'row.archived': 'Archived',
         'row.rename': 'Rename session',
         'row.renameInput': 'Session name',
+        'row.editAnnotations': 'Edit annotations…',
+        'row.favorite': 'Favorite',
+        'row.todo': 'To-do',
+        'row.tagsHint': 'Tags: {tags}',
+        'ann.title': 'Edit annotations',
+        'ann.favorite': 'Favorite',
+        'ann.todo': 'To-do',
+        'ann.tagsLabel': 'Tags (comma-separated)',
+        'ann.tagsPlaceholder': 'e.g. fix, focus',
+        'ann.noteLabel': 'Note',
+        'ann.notePlaceholder': 'Stored locally only; never sent as chat content.',
+        'ann.hint': '{tags}/{maxTags} tags · {note}/{maxNote} chars',
+        'ann.overLimit': 'Over the limit: at most {maxTags} tags, {maxTagLength} chars each, note up to {maxNoteLength} chars.',
+        'ann.clear': 'Clear all',
+        'ann.save': 'Save',
         'row.moveToFolder': 'Move to folder',
         'row.select': 'Select session',
         'session.new': 'New session',
@@ -1413,6 +1455,9 @@ window.__ModuleLoader__.load({
         'toast.pinUndone': 'Pin undone.',
         'toast.undoUnavailable': 'The session is no longer pinned; nothing to undo.',
         'toast.undoFailed': 'Could not undo the pin. Try again.',
+        'toast.storageLoadFailed': 'Local storage read failed: affected items are not saved on this page and stored data is left untouched. Refresh after it is restored.',
+        'toast.storageWriteFailed': 'Saving to local storage failed for now; affected items keep working and later changes retry automatically.',
+        'toast.storageWriteRecovered': 'Local saving has recovered.',
         'toast.scopeChangedGlobal': 'Switched to a global pin.',
         'toast.scopeChangedWorkspace': 'Switched to a workspace pin.',
         'toast.pinnedSelected': 'Pinned {n} sessions.',
@@ -1725,12 +1770,77 @@ window.__ModuleLoader__.load({
       if (terms.length === 0) return true
       const title = String(row?.title ?? '').toLocaleLowerCase()
       const workspace = String(row?.workspaceName ?? '').toLocaleLowerCase()
-      return terms.every(term => title.includes(term) || workspace.includes(term))
+      const tags = Array.isArray(row?.tags) ? row.tags.join(' ').toLocaleLowerCase() : ''
+      const note = typeof row?.note === 'string' ? row.note.toLocaleLowerCase() : ''
+      return terms.every(term => title.includes(term) || workspace.includes(term) || tags.includes(term) || note.includes(term))
     }
 
     function filterRowsBySearch(rows, query) {
       if (normalizeSearchQuery(query) === '') return Array.isArray(rows) ? rows : []
       return (rows || []).filter(row => matchesSearch(row, query))
+    }
+
+    const ANNOTATION_LIMITS = Object.freeze({ maxTags: 8, maxTagLength: 24, maxNoteLength: 200 })
+    const EMPTY_ANNOTATION = Object.freeze({ tags: Object.freeze([]), note: '', favorite: false, todo: false })
+
+    function splitTagInput(value) {
+      return String(value ?? '').split(/[,\uFF0C]/).map(part => part.trim()).filter(Boolean)
+    }
+
+    function normalizeTagList(value) {
+      const seen = new Set()
+      const tags = []
+      const raw = Array.isArray(value) ? value.join(',') : value
+      for (const part of splitTagInput(raw)) {
+        const tag = part.slice(0, ANNOTATION_LIMITS.maxTagLength)
+        if (!tag || seen.has(tag)) continue
+        seen.add(tag)
+        tags.push(tag)
+        if (tags.length >= ANNOTATION_LIMITS.maxTags) break
+      }
+      return tags
+    }
+
+    function sanitizeAnnotationEntry(value) {
+      const tags = normalizeTagList(value?.tags)
+      const note = typeof value?.note === 'string' ? value.note.slice(0, ANNOTATION_LIMITS.maxNoteLength) : ''
+      const favorite = value?.favorite === true
+      const todo = value?.todo === true
+      if (tags.length === 0 && note === '' && !favorite && !todo) return null
+      return { tags, note, favorite, todo }
+    }
+
+    function sanitizeAnnotations(value) {
+      const source = value && typeof value === 'object' && !Array.isArray(value) ? value.items : null
+      const items = {}
+      if (source && typeof source === 'object' && !Array.isArray(source)) {
+        for (const key of Object.keys(source)) {
+          if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+          if (key === '') continue
+          const entry = sanitizeAnnotationEntry(source[key])
+          if (entry) items[key] = entry
+        }
+      }
+      return { items }
+    }
+
+    function annotationsEntryFor(state, id) {
+      if (typeof id !== 'string' || id === '') return EMPTY_ANNOTATION
+      const items = state?.items
+      if (!items || typeof items !== 'object') return EMPTY_ANNOTATION
+      return sanitizeAnnotationEntry(items[id]) || EMPTY_ANNOTATION
+    }
+
+    function applyAnnotationChange(items, id, patch) {
+      const key = typeof id === 'number' ? String(id) : id
+      if (typeof key !== 'string' || key === '' || key === '__proto__' || key === 'constructor' || key === 'prototype') return items || {}
+      const current = annotationsEntryFor({ items }, id)
+      const merged = { ...current, ...(patch && typeof patch === 'object' ? patch : {}) }
+      const entry = sanitizeAnnotationEntry(merged)
+      const next = { ...(items || {}) }
+      if (entry) next[id] = entry
+      else delete next[id]
+      return next
     }
 
     function formatCompactCount(value) {
@@ -2698,13 +2808,15 @@ window.__ModuleLoader__.load({
         || normalizeBranchLabel(workspace?.git?.currentBranch)
     }
 
-    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived = false, cache = null }) {
+    function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived = false, annotations = null, cache = null }) {
       const tracked = cache && typeof cache.rows?.get === 'function' && typeof cache.rows?.set === 'function' ? cache : null
+      const annotationItems = annotations?.items && typeof annotations.items === 'object' && !Array.isArray(annotations.items) ? annotations.items : null
       if (tracked?.last) {
         const last = tracked.last
         if (last.list === list && last.statuses === statuses && last.workspaces === workspaces
           && last.rememberedUnread === rememberedUnread && last.config === config && last.folders === folders
-          && last.firstSeen === firstSeen && last.visited === visited && last.t === t && last.includeArchived === includeArchived) {
+          && last.firstSeen === firstSeen && last.visited === visited && last.t === t && last.includeArchived === includeArchived
+          && last.annotations === annotations) {
           return tracked.result
         }
       }
@@ -2778,6 +2890,7 @@ window.__ModuleLoader__.load({
         const visitedAt = Number(visitedValue) || Number(summary.updatedAt) || 0
         const pinnedSession = !isArchived && pinnedSessions.has(id)
         const pinRank = pinRanks.get(id) ?? -1
+        const ann = annotationItems ? annotationItems[id] || null : null
         const prior = tracked ? tracked.rows.get(id) : null
         let row = null
         let state = null
@@ -2785,7 +2898,7 @@ window.__ModuleLoader__.load({
           && prior.config === config && prior.t === t && prior.includeArchived === includeArchived
           && prior.pinnedSession === pinnedSession && prior.pinRank === pinRank
           && prior.updatedAt === updatedAt && prior.createdAt === createdAt && prior.visitedAt === visitedAt
-          && prior.stateSignature === stateSignature) {
+          && prior.stateSignature === stateSignature && prior.ann === ann) {
           row = prior.row
         }
         else {
@@ -2806,6 +2919,10 @@ window.__ModuleLoader__.load({
             archived: isArchived,
             folderId: folder?.id || null,
             folderName: folder?.name || '',
+            favorite: ann?.favorite === true,
+            todo: ann?.todo === true,
+            tags: Array.isArray(ann?.tags) ? ann.tags : [],
+            note: typeof ann?.note === 'string' ? ann.note : '',
           }
         }
         rows.push(row)
@@ -2814,9 +2931,9 @@ window.__ModuleLoader__.load({
           if (!prior || row !== prior.row || prior.summary !== summary || prior.workspace !== workspace || prior.folder !== folder
             || prior.config !== config || prior.t !== t || prior.includeArchived !== includeArchived || prior.pinnedSession !== pinnedSession
             || prior.pinRank !== pinRank || prior.updatedAt !== updatedAt || prior.createdAt !== createdAt || prior.visitedAt !== visitedAt
-            || prior.stateSignature !== stateSignature) {
+            || prior.stateSignature !== stateSignature || prior.ann !== ann) {
             tracked.rows.set(id, {
-              summary, workspace, folder, config, t, includeArchived, pinnedSession, pinRank, updatedAt, createdAt, visitedAt, stateSignature, row,
+              summary, workspace, folder, config, t, includeArchived, pinnedSession, pinRank, updatedAt, createdAt, visitedAt, stateSignature, ann, row,
             })
           }
         }
@@ -2825,11 +2942,11 @@ window.__ModuleLoader__.load({
         for (const id of tracked.rows.keys()) if (!seenIds.has(id)) tracked.rows.delete(id)
         const previous = tracked.result
         if (Array.isArray(previous) && previous.length === rows.length && previous.every((row, index) => row === rows[index])) {
-          tracked.last = { list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived }
+          tracked.last = { list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived, annotations }
           return previous
         }
         tracked.result = rows
-        tracked.last = { list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived }
+        tracked.last = { list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived, annotations }
       }
       return rows
     }
@@ -2867,11 +2984,14 @@ window.__ModuleLoader__.load({
         scoped.push(row)
       }
       const counts = { all: scoped.length, running: 0, pending: 0, unread: 0 }
+      const markCounts = { favorite: 0, todo: 0 }
       for (const row of scoped) {
         const primary = primaryState(row.state)
         if (primary === 'running') counts.running++
         else if (primary === 'pending') counts.pending++
         else if (primary === 'unread') counts.unread++
+        if (row.favorite === true) markCounts.favorite++
+        if (row.todo === true) markCounts.todo++
       }
       let filtered = scoped
       if (config.showFilters !== false && view.filter && view.filter !== 'all') {
@@ -2880,11 +3000,13 @@ window.__ModuleLoader__.load({
       const sorted = sortRows(filtered, sortByForView(view), config, view?.manualSessionOrder)
       const pinnedRows = orderPinnedRows(filtered, pinnedOrder)
       const rest = sorted.filter(row => !row.pinnedSession)
-      return { rows: sorted, pinnedRows, rest, counts }
+      return { rows: sorted, pinnedRows, rest, counts, markCounts }
     }
 
     function rowMatchesStatusFilter(row, filter, config) {
       if (config?.showFilters === false || !filter || filter === 'all') return true
+      if (filter === 'favorite') return row?.favorite === true
+      if (filter === 'todo') return row?.todo === true
       const primary = primaryState(row?.state)
       if (filter === 'running') return primary === 'running'
       if (filter === 'pending') return primary === 'pending'
@@ -3514,19 +3636,177 @@ window.__ModuleLoader__.load({
       return { message: t('confirm.failedReasons', { reasons: clipped }), ok: false }
     }
 
+    // Persistent stores share one storage backend and one health tracker so a
+    // failing backend warns once instead of once per store. Reuse
+    // createStore(key, initial, options) for future local metadata stores.
+    function localStorageState() {
+      try {
+        if (typeof localStorage === 'undefined') return { available: false, storage: null }
+        return { available: true, storage: localStorage }
+      } catch {
+        // A throwing window.localStorage getter behaves like a blocked backend.
+        return { available: true, storage: null }
+      }
+    }
+
+    function readStoredState(key) {
+      const env = localStorageState()
+      if (!env.available) return { status: 'unavailable' }
+      if (!env.storage) return { status: 'read-error' }
+      let raw
+      try {
+        raw = env.storage.getItem(key)
+      } catch {
+        return { status: 'read-error' }
+      }
+      if (raw === null) return { status: 'missing' }
+      try {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return { status: 'ok', value: parsed }
+        return { status: 'corrupt' }
+      } catch {
+        return { status: 'corrupt' }
+      }
+    }
+
+    function createStorageHealth() {
+      let state = Object.freeze({ loadFailed: false, writeFailed: false, notice: null })
+      let noticeSeq = 0
+      const loadBlockedKeys = new Set()
+      const failedWriteKeys = new Set()
+      let pendingWriteNotice = false
+      const listeners = new Set()
+      const emit = () => {
+        for (const listener of [...listeners]) {
+          try { listener() } catch {}
+        }
+      }
+      const update = (patch) => {
+        state = Object.freeze({ ...state, ...patch })
+        emit()
+      }
+      return {
+        getSnapshot: () => state,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        reportLoadFailure(key, kind) {
+          loadBlockedKeys.add(key)
+          if (state.loadFailed) return
+          noticeSeq += 1
+          const notice = { id: noticeSeq, kind }
+          if (state.notice && state.notice.kind === 'write') {
+            // Load problems outrank write problems; the write notice is
+            // re-promoted once the load notice has been shown and cleared.
+            pendingWriteNotice = true
+          }
+          update({ loadFailed: true, notice })
+        },
+        reportWriteFailure(key) {
+          failedWriteKeys.add(key)
+          if (state.writeFailed && state.notice && state.notice.kind === 'write') return
+          noticeSeq += 1
+          if (!state.notice) {
+            update({ writeFailed: true, notice: { id: noticeSeq, kind: 'write' } })
+          } else if (state.notice.kind === 'load' || state.notice.kind === 'read-error' || state.notice.kind === 'corrupt') {
+            // Never displace a pending first-read notice with a write notice.
+            update({ writeFailed: true })
+            pendingWriteNotice = true
+          } else {
+            update({ writeFailed: true, notice: { id: noticeSeq, kind: 'write' } })
+          }
+        },
+        reportWriteRecovered(key) {
+          failedWriteKeys.delete(key)
+          if (failedWriteKeys.size > 0) return
+          if (loadBlockedKeys.size > 0) {
+            // Keys that never loaded stay unprotected; claiming a full
+            // recovery would be wrong while any of them remain.
+            return
+          }
+          if (!state.writeFailed) return
+          noticeSeq += 1
+          if (state.notice && state.notice.kind === 'write') {
+            update({ writeFailed: false, notice: { id: noticeSeq, kind: 'write-recovered' } })
+          } else {
+            // The write failure was never announced (a load notice occupies
+            // the slot), so stay quiet about the recovery too.
+            pendingWriteNotice = false
+            update({ writeFailed: false })
+          }
+        },
+        clearNotice(id) {
+          if (!state.notice || state.notice.id !== id) return
+          if (pendingWriteNotice && failedWriteKeys.size > 0) {
+            noticeSeq += 1
+            pendingWriteNotice = false
+            update({ notice: { id: noticeSeq, kind: 'write' } })
+          } else {
+            update({ notice: null })
+          }
+        },
+      }
+    }
+
+    const storageHealth = createStorageHealth()
+    const STORAGE_NOTICE_KEYS = Object.freeze({
+      'read-error': 'toast.storageLoadFailed',
+      corrupt: 'toast.storageLoadFailed',
+      write: 'toast.storageWriteFailed',
+      'write-recovered': 'toast.storageWriteRecovered',
+    })
+
     function createStore(key, initial, options = {}) {
       let state = initial
-      if (key && typeof localStorage !== 'undefined') {
-        try {
-          const raw = localStorage.getItem(key)
-          if (raw) {
-            const parsed = JSON.parse(raw)
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) state = { ...initial, ...parsed }
+      let loadBlocked = false
+      let writeFailed = false
+      const deserialize = typeof options.deserialize === 'function' ? options.deserialize : value => value
+      if (key) {
+        const stored = readStoredState(key)
+        if (stored.status === 'ok') {
+          try {
+            state = { ...initial, ...deserialize(stored.value) }
+          } catch {
+            state = { ...initial, ...stored.value }
           }
-        } catch {}
+        } else if (stored.status === 'read-error' || stored.status === 'corrupt') {
+          // Never persist over a value we could not read: stay memory-only
+          // until the backend recovers and the page is reloaded.
+          loadBlocked = true
+          storageHealth.reportLoadFailure(key, stored.status)
+        }
       }
       const listeners = new Set()
       const serialize = typeof options.serialize === 'function' ? options.serialize : value => value
+      const persist = () => {
+        if (!key || loadBlocked) return
+        const env = localStorageState()
+        if (!env.available) return
+        if (!env.storage) {
+          // A getter that used to work now throws: treat like a write failure.
+          if (!writeFailed) {
+            writeFailed = true
+            storageHealth.reportWriteFailure(key)
+          }
+          return
+        }
+        const storage = env.storage
+        try {
+          const written = serialize(state)
+          if (written === undefined || written === null) storage.removeItem(key)
+          else storage.setItem(key, JSON.stringify(written))
+          if (writeFailed) {
+            writeFailed = false
+            storageHealth.reportWriteRecovered(key)
+          }
+        } catch {
+          if (!writeFailed) {
+            writeFailed = true
+            storageHealth.reportWriteFailure(key)
+          }
+        }
+      }
       return {
         getSnapshot: () => state,
         subscribe: (listener) => {
@@ -3537,13 +3817,7 @@ window.__ModuleLoader__.load({
           const value = typeof next === 'function' ? next(state) : next
           if (Object.is(value, state)) return
           state = value
-          if (key && typeof localStorage !== 'undefined') {
-            try {
-              const written = serialize(state)
-              if (written === undefined || written === null) localStorage.removeItem(key)
-              else localStorage.setItem(key, JSON.stringify(written))
-            } catch {}
-          }
+          persist()
           for (const listener of [...listeners]) {
             try { listener() } catch {}
           }
@@ -3564,6 +3838,16 @@ window.__ModuleLoader__.load({
     const FALLBACK_VISITED_STORE = Object.freeze({
       subscribe: () => () => {},
       getSnapshot: () => FALLBACK_VISITED_VIEW,
+    })
+    const FALLBACK_STORAGE_HEALTH_SNAPSHOT = Object.freeze({ loadFailed: false, writeFailed: false, notice: null })
+    const FALLBACK_STORAGE_HEALTH = Object.freeze({
+      subscribe: () => () => {},
+      getSnapshot: () => FALLBACK_STORAGE_HEALTH_SNAPSHOT,
+    })
+    const FALLBACK_ANNOTATIONS_VIEW = Object.freeze({ items: Object.freeze({}) })
+    const FALLBACK_ANNOTATIONS_STORE = Object.freeze({
+      subscribe: () => () => {},
+      getSnapshot: () => FALLBACK_ANNOTATIONS_VIEW,
     })
 
     function useLiveModelSelection(services, sessionId, list, enabled = true) {
@@ -4370,7 +4654,7 @@ window.__ModuleLoader__.load({
         pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, inTimeGroup = false, hidePinAction = false,
         manualDragEnabled = false, manualDragging = false, manualDropBefore = null,
         onManualDragStart, onManualDragOver, onManualDrop, onManualDragEnd,
-        onRename, onTogglePin, pinState: pinStateProp, colorKey = null, providerId = '', modelId = '', previewMode = 'none', replyPreview = '', onRequestPreview, workspaceIcon = '', variant = null,
+        onRename, onEditAnnotations, onTogglePin, pinState: pinStateProp, colorKey = null, providerId = '', modelId = '', previewMode = 'none', replyPreview = '', onRequestPreview, workspaceIcon = '', variant = null,
       } = props
       const globalPinLayout = variant === 'global-pin'
       const [menuOpen, setMenuOpen] = useState(false)
@@ -4484,6 +4768,9 @@ window.__ModuleLoader__.load({
           ],
         })
       }
+      if (typeof onEditAnnotations === 'function') {
+        items.push({ id: 'annotations', label: t('row.editAnnotations') })
+      }
       if (items.length > 0) items.push({ type: 'separator', id: 'sep' })
       items.push({ id: 'archive', label: t('row.archive'), danger: true })
       }
@@ -4497,6 +4784,7 @@ window.__ModuleLoader__.load({
         else if (id === 'pin:down' && pinNav?.down && pinNav.nextId) onMovePin?.(row.id, pinNav.nextId, pinNav.scope || resolvedScope, true)
         else if (id === 'archive') onArchive(row.id)
         else if (id.startsWith('folder:')) onMove(row.id, id === 'folder:none' ? null : id.slice(7))
+        else if (id === 'annotations') onEditAnnotations?.(row.id)
       }
       const pinnedContext = row.pinnedSession === true
       const recentRow = Boolean(showWorkspace && !pinnedContext)
@@ -4507,6 +4795,11 @@ window.__ModuleLoader__.load({
       const updatedHint = row.updatedAt && timeTooltipEnabled ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : ''
       const compactRow = Boolean(inTimeGroup && !showWorkspace && timeDisplay !== 'show')
       const showWorkspaceMeta = Boolean(row.workspaceName && (globalPinLayout || (showWorkspace && (pinnedContext || config.showWorkspaceName !== false))))
+      const rowTags = Array.isArray(row.tags) ? row.tags : []
+      const annHintParts = []
+      if (rowTags.length > 0) annHintParts.push(t('row.tagsHint', { tags: rowTags.join(', ') }))
+      if (typeof row.note === 'string' && row.note) annHintParts.push(row.note)
+      const annHint = annHintParts.join('\n')
       const globalPinTooltip = globalPinLayout
         ? [row.title, row.workspaceName ? `${t('row.owningWorkspace')}: ${row.workspaceName}` : ''].filter(Boolean).join('\n')
         : ''
@@ -4530,6 +4823,25 @@ window.__ModuleLoader__.load({
       if (showWorkspaceMeta) auxParts.push(h('span', { key: 'ws', className: 'dsh-sc-row-ws', title: globalPinLayout ? globalPinTooltip : row.workspaceName },
         workspaceIcon ? h('span', { className: 'dsh-sc-row-ws-icon', 'aria-hidden': true }, workspaceIcon) : null,
         h('span', { className: 'dsh-sc-row-ws-name' }, row.workspaceName)))
+      if (!globalPinLayout && row.favorite === true) auxParts.push(h('span', {
+        key: 'ann-favorite',
+        className: 'dsh-sc-row-flag dsh-sc-row-flag--favorite',
+        role: 'img',
+        'aria-label': t('row.favorite'),
+        title: annHint || t('row.favorite'),
+      }, '★'))
+      if (!globalPinLayout && row.todo === true) auxParts.push(h('span', {
+        key: 'ann-todo',
+        className: 'dsh-sc-row-flag dsh-sc-row-flag--todo',
+        role: 'img',
+        'aria-label': t('row.todo'),
+        title: annHint || t('row.todo'),
+      }, '☑'))
+      if (!globalPinLayout && rowTags.length > 0) auxParts.push(h('span', {
+        key: 'ann-tags',
+        className: 'dsh-sc-row-tags',
+        title: annHint || undefined,
+      }, rowTags.map(tag => `#${tag}`).join(' ')))
       if (globalPinLayout) {
         // The dedicated global-pin row keeps only the title, leading pin and
         // weakened owning-workspace label. Time, branch and summaries stay out
@@ -4736,7 +5048,7 @@ window.__ModuleLoader__.load({
       if (prev.row !== next.row || prev.config !== next.config || prev.t !== next.t) return false
       for (const key of ['current', 'allowPin', 'located', 'inTimeGroup', 'hidePinAction', 'manualDragEnabled',
         'manualDragging', 'manualDropBefore', 'showWorkspace', 'pinScope', 'previewMode', 'replyPreview',
-        'workspaceIcon', 'manualDragActive', 'variant', 'colorKey', 'providerId', 'modelId']) {
+        'workspaceIcon', 'manualDragActive', 'variant', 'colorKey', 'providerId', 'modelId', 'onEditAnnotations']) {
         if (prev[key] !== next[key]) return false
       }
       if (prev.selection !== next.selection) return false
@@ -5603,6 +5915,87 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function AnnotationsDialog({ target, t, onClose, onSave }) {
+      const [tags, setTags] = useState('')
+      const [note, setNote] = useState('')
+      const [favorite, setFavorite] = useState(false)
+      const [todo, setTodo] = useState(false)
+      const targetRef = useRef(target)
+      targetRef.current = target
+      const targetId = target ? String(target.id) : null
+      useEffect(() => {
+        // Re-seed the draft only when the edited session changes; unrelated
+        // parent re-renders must never clobber the in-progress draft.
+        const current = targetRef.current
+        if (!current) return
+        setTags(current.entry.tags.join(', '))
+        setNote(current.entry.note)
+        setFavorite(current.entry.favorite)
+        setTodo(current.entry.todo)
+      }, [targetId])
+      const tagsInput = splitTagInput(tags)
+      const overLimit = tagsInput.length > ANNOTATION_LIMITS.maxTags
+        || tagsInput.some(tag => tag.length > ANNOTATION_LIMITS.maxTagLength)
+        || note.length > ANNOTATION_LIMITS.maxNoteLength
+      const submit = () => {
+        if (!target || overLimit) return
+        onSave(target.id, { tags, note, favorite, todo })
+        onClose()
+      }
+      const clearAll = () => {
+        setTags('')
+        setNote('')
+        setFavorite(false)
+        setTodo(false)
+      }
+      const hintVars = {
+        tags: tagsInput.length,
+        maxTags: ANNOTATION_LIMITS.maxTags,
+        maxTagLength: ANNOTATION_LIMITS.maxTagLength,
+        note: note.length,
+        maxNote: ANNOTATION_LIMITS.maxNoteLength,
+        maxNoteLength: ANNOTATION_LIMITS.maxNoteLength,
+      }
+      return h(Modal, {
+        open: Boolean(target),
+        onClose,
+        title: target ? `${t('ann.title')} · ${target.title}` : t('ann.title'),
+        closeLabel: t('common.close'),
+        footer: h(Fragment, null,
+          h(Button, { variant: 'ghost', onClick: clearAll }, t('ann.clear')),
+          h(Button, { variant: 'ghost', onClick: onClose }, t('folder.cancel')),
+          h(Button, { variant: 'primary', disabled: overLimit, onClick: submit }, t('ann.save')),
+        ),
+      },
+        h('div', { className: 'dsh-sc-ann-switches' },
+          h(Switch, { checked: favorite, onChange: setFavorite, label: t('ann.favorite') }),
+          h(Switch, { checked: todo, onChange: setTodo, label: t('ann.todo') }),
+        ),
+        h('label', { className: 'dsh-sc-field-label', htmlFor: 'dsh-sc-ann-tags' }, t('ann.tagsLabel')),
+        h('input', {
+          id: 'dsh-sc-ann-tags',
+          className: 'dsh-sc-input',
+          value: tags,
+          placeholder: t('ann.tagsPlaceholder'),
+          'data-modal-autofocus': true,
+          onChange: event => setTags(event.target.value),
+        }),
+        h('label', { className: 'dsh-sc-field-label', htmlFor: 'dsh-sc-ann-note' }, t('ann.noteLabel')),
+        h('textarea', {
+          id: 'dsh-sc-ann-note',
+          className: 'dsh-sc-input dsh-sc-ann-note',
+          value: note,
+          placeholder: t('ann.notePlaceholder'),
+          rows: 3,
+          onChange: event => setNote(event.target.value),
+        }),
+        h('div', {
+          className: 'dsh-sc-ann-hint' + (overLimit ? ' is-over' : ''),
+          role: overLimit ? 'alert' : 'status',
+        }, t(overLimit ? 'ann.overLimit' : 'ann.hint', hintVars)),
+      )
+    }
+
     function ArchivedDialog({ open, t, rows, onRestore, onClose }) {
       return h(Modal, {
         open,
@@ -5921,9 +6314,12 @@ window.__ModuleLoader__.load({
         else if (id === 'search-toggle') search?.onToggle?.()
         else if (id === 'settings') actions.openSettings?.()
       }
-      const filterOptions = ['all', 'running', 'pending', 'unread'].map(value => {
+      const filterOptions = ['all', 'running', 'pending', 'unread', 'favorite', 'todo'].map(value => {
         const labelText = t(`filter.${value}`)
-        const count = derived.counts[value]
+        const markCounts = derived.markCounts || { favorite: 0, todo: 0 }
+        const count = value === 'favorite' ? markCounts.favorite
+          : value === 'todo' ? markCounts.todo
+            : derived.counts[value] ?? 0
         const exact = String(count)
         const compact = formatCompactCount(count)
         const zero = count === 0
@@ -6103,6 +6499,7 @@ window.__ModuleLoader__.load({
         onUnarchive: actions.unarchiveSession,
         onArchivedOpen: actions.notifyArchivedNotOpenable,
         onRename: actions.renameSession,
+        onEditAnnotations: actions.editAnnotations,
         onMove: actions.moveToFolder,
         useContextMenu,
         showWorkspace,
@@ -7011,6 +7408,8 @@ window.__ModuleLoader__.load({
       const firstSeen = useStore(stores.firstSeen)
       const visited = useStore(stores.visited || FALLBACK_VISITED_STORE)
       const unread = useStore(stores.unread)
+      const annotations = useStore(stores.annotations || FALLBACK_ANNOTATIONS_STORE)
+      const storageHealthState = useStore(stores.storageHealth || FALLBACK_STORAGE_HEALTH)
       const workspaceIcons = stores.workspaceIcons ? useStore(stores.workspaceIcons) : { byWorkspace: {}, recent: [] }
       const rawColors = useStore(stores.colors || FALLBACK_COLORS_STORE)
       const colors = useMemo(() => normalizeColorState(rawColors), [rawColors])
@@ -7343,8 +7742,9 @@ window.__ModuleLoader__.load({
       const includeArchived = archivedFilter !== 'hide'
       const allRows = useMemo(() => buildAllRows({
         list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived,
+        annotations,
         cache: rowBuildCacheRef.current,
-      }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived])
+      }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived, annotations])
       const activeRows = useMemo(() => allRows.filter(row => row.archived !== true), [allRows])
       const remoteContent = useMemo(() => {
         if (!normalizedSearchQuery || remoteSearch.status !== 'ready' || remoteSearch.query !== normalizedSearchQuery) return null
@@ -7540,6 +7940,15 @@ window.__ModuleLoader__.load({
         if (notice.undo) notice.expiresAt = Date.now() + UNDO_TOAST_MS
         stores.toast.set(notice)
       }
+      const storageNotice = storageHealthState.notice
+      useEffect(() => {
+        if (!storageNotice) return
+        const messageKey = STORAGE_NOTICE_KEYS[storageNotice.kind]
+        const health = stores.storageHealth
+        if (!messageKey || !health) return
+        showToast(t(messageKey))
+        health.clearNotice(storageNotice.id)
+      }, [storageNotice])
       const isPinAllowed = useCallback((id, pinned) => (
         typeof services.pinAllowed === 'function' ? Boolean(services.pinAllowed(id, Boolean(pinned))) : true
       ), [services])
@@ -8096,6 +8505,16 @@ window.__ModuleLoader__.load({
       const closeArchivedDialog = () => stores.dialog.set({ ...stores.dialog.getSnapshot(), archived: false })
       const openSettings = () => stores.dialog.set({ ...stores.dialog.getSnapshot(), settings: true })
       const closeSettings = () => stores.dialog.set({ ...stores.dialog.getSnapshot(), settings: false })
+      const editAnnotations = (id) => {
+        if (!stores.annotations || id === undefined || id === null || id === '') return
+        stores.dialog.set({ ...stores.dialog.getSnapshot(), annotations: id })
+      }
+      const closeAnnotationsDialog = () => stores.dialog.set({ ...stores.dialog.getSnapshot(), annotations: null })
+      const saveAnnotations = (id, patch) => {
+        if (!stores.annotations) return
+        const snapshot = stores.annotations.getSnapshot()
+        stores.annotations.set({ items: applyAnnotationChange(snapshot.items, id, patch) })
+      }
       const openWorkspaceIconPicker = (workspaceId) => {
         if (!workspaceId || config.workspaceIcons === false || !stores.dialog) return
         stores.dialog.set({ ...stores.dialog.getSnapshot(), iconWorkspaceId: workspaceId })
@@ -8495,6 +8914,9 @@ window.__ModuleLoader__.load({
         setWorkspaceIcon,
         openColorPicker,
         closeColorPicker,
+        editAnnotations,
+        closeAnnotationsDialog,
+        saveAnnotations,
         setSurfaceColor,
         setColorFilter,
         archiveSession,
@@ -8628,6 +9050,18 @@ window.__ModuleLoader__.load({
           onCancel: () => stopController.cancel(),
         }),
         h(FolderDialog, { open: dialog.folder, t, onClose: closeFolderDialog, onCreate: createFolder }),
+        h(AnnotationsDialog, {
+          target: dialog.annotations != null
+            ? {
+              id: dialog.annotations,
+              title: allRows.find(row => row.id === dialog.annotations)?.title || String(dialog.annotations),
+              entry: annotationsEntryFor(annotations, dialog.annotations),
+            }
+            : null,
+          t,
+          onClose: closeAnnotationsDialog,
+          onSave: saveAnnotations,
+        }),
         h(WorkspaceIconDialog, {
           open: Boolean(dialog.iconWorkspaceId),
           workspace: dialog.iconWorkspaceId
@@ -9380,6 +9814,15 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsw-alias-label-primary)
 .dsh-sc-error { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dsh-sc-input { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; }
 .dsh-sc-input:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+.dsh-sc-row-flag { display: inline-flex; flex: none; align-items: center; font-size: 12px; line-height: 1; color: var(--dsh-sc-secondary); }
+.dsh-sc-row-flag--favorite { color: var(--dsw-alias-state-warning-primary, #d9a013); }
+.dsh-sc-row-flag--todo { color: var(--dsw-alias-state-business-primary); }
+.dsh-sc-row-tags { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; color: var(--dsh-sc-secondary); }
+.dsh-sc-ann-switches { display: flex; gap: 16px; margin-bottom: 4px; }
+.dsh-sc-field-label { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--dsh-sc-secondary); }
+.dsh-sc-ann-note { resize: vertical; min-height: 64px; height: auto; padding: 8px 10px; font-family: inherit; }
+.dsh-sc-ann-hint { margin-top: 6px; font-size: 12px; color: var(--dsh-sc-secondary); }
+.dsh-sc-ann-hint.is-over { color: var(--dsw-alias-state-error-primary); }
 .dsh-sc-archive-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
 .dsh-sc-archive-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 2px; }
 .dsh-sc-archive-row + .dsh-sc-archive-row { border-top: 1px solid var(--dsw-alias-border-l1); }
@@ -9728,10 +10171,12 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         unread: createStore(STORAGE.unread, { ids: [] }),
         workspaceIcons: createStore(STORAGE.workspaceIcons, { byWorkspace: {}, recent: [] }),
         colors: createStore(STORAGE.colors, EMPTY_COLOR_STATE),
+        annotations: createStore(STORAGE.annotations, { items: {} }, { deserialize: sanitizeAnnotations }),
         confirm: createStore(null, { request: null }),
-        dialog: createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null, colorTarget: null }),
+        dialog: createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null, colorTarget: null, annotations: null }),
         toast: createStore(null, { message: null, tone: 'info', seq: 0 }),
         runtime: createStore(null, { fallbackNative: false }),
+        storageHealth,
       }
       stores.view.set(migratePinnedWorkspaceState(hydrateViewContexts(stores.view.getSnapshot(), initialConfig, true)))
       stores.collapsePrefs = collapsePrefs
@@ -10319,6 +10764,15 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         normalizeSearchQuery,
         matchesSearch,
         filterRowsBySearch,
+        ANNOTATION_LIMITS,
+        EMPTY_ANNOTATION,
+        splitTagInput,
+        normalizeTagList,
+        sanitizeAnnotationEntry,
+        sanitizeAnnotations,
+        annotationsEntryFor,
+        applyAnnotationChange,
+        AnnotationsDialog,
         formatCompactCount,
         effectiveWorkspaceId,
         archivedFilterForView,
@@ -10426,6 +10880,8 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         createStopGuard,
         formatStopResult,
         createStore,
+        storageHealth,
+        STORAGE_NOTICE_KEYS,
         countRowStates,
         renderCountNumber,
         renderStatusHints,

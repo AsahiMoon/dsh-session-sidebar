@@ -1862,7 +1862,7 @@ test('enhanced pin controls honor native pinAllowed for quick pin, more menu, an
     assert.equal(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-pin'), null, 'denied rows keep no quick pin button')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
     const deniedItems = Array.from(document.querySelectorAll('.dsh-sc-row[data-session-id="b"] [data-menu-item]')).map(item => item.getAttribute('data-menu-item'))
-    assert.deepEqual(deniedItems, ['archive'], 'denied row menus omit every pin, unpin, scope, and ordering action')
+    assert.deepEqual(deniedItems, ['annotations', 'archive'], 'denied row menus omit every pin, unpin, scope, and ordering action but keep annotations')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
 
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-more')) })
@@ -5288,7 +5288,7 @@ test('always display keeps a one-line idle title and respects manual dock collap
     root = await mount(hidden.element, document.getElementById('native-parent').nextElementSibling)
     assert.equal(document.querySelector('[data-dsh-sc-dock]'), null)
     assert.equal(document.querySelector('[data-dsh-sc-dock-root]'), null)
-    assert.equal(document.querySelectorAll('.dsh-sc-filter-tab').length, 4, 'hiding the dock does not hide status filters')
+    assert.equal(document.querySelectorAll('.dsh-sc-filter-tab').length, 6, 'hiding the dock does not hide status and annotation filters')
     assert.equal(document.querySelector('#dsh-sc-filter-running').getAttribute('aria-label'), '运行中 1')
     assert.ok(document.querySelector('.dsh-sc-dock-root') === null)
     await unmount(root)
