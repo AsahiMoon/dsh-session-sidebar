@@ -134,6 +134,34 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## `workbuddy` brand mark
+
+The embedded WorkBuddy icon is the unmodified `icons/dsh-connect-workbuddy-128.png` from [`dsh-connect-workbuddy@5.43.4`](https://github.com/dingminhua/dsh-connect-workbuddy). It is embedded as a base64 `image/png` inside a small SVG wrapper so it uses the same 14px/10px sizing pipeline as the other marks. This project is not affiliated with or endorsed by WorkBuddy; the mark is used only to identify a session's actual selected provider.
+
+```
+MIT License
+
+Copyright (c) 2026 LaoDing
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Rendering notes
 
 The files on disk are byte-for-byte copies of the upstream SVGs, checksummed in

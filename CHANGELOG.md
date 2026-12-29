@@ -1,5 +1,13 @@
 # 版本说明
 
+## 0.36.1 — 2026-12-29
+
+两处针对性修复，保持 `0.36.0` 的配置、交互和数据结构不变。
+
+- 修复置顶行右侧激活图钉压到弱化工作区名称的问题：右侧操作顺序改为 More → workspace pin → global pin，隐藏的未激活按钮位于激活按钮左侧，激活图钉紧贴最右并落入既有 32/56px 预留；全局行的后置密度样式改用 longhand，不再覆盖右边距。真实 Chromium 对 3 档密度 × 5 个宽度 × 单/双重置顶共 45 个行状态及悬停展开做几何检查，按钮/标签/标题 0 重叠、0 横向溢出。
+- 修复实际 provider id 审计发现的品牌误判：`workbuddy` / `workbuddy-global` / `dsh-connect-workbuddy` 现识别为 WorkBuddy 主品牌，不再因未知 route 将整枚徽标降级成模型厂商。实际 WorkBuddy 会话显示 WorkBuddy 主图并叠加右下模型厂角标（DeepSeek / Hunyuan / MiniMax / GLM 等）。通过实际本地 request/header 只读抽样核对 `dsh-opencode-go`、`zai-coding-cn`、`zhipu`、`openai-codex` 等路由映射。
+- 品牌资产扩至 24 个：新增从 `dsh-connect-workbuddy@5.43.4` 原样内嵌的 MIT WorkBuddy PNG，包装为 SVG `<image>` 复用14/10px尺寸管线；来源及 MIT 许可加入 `THIRD-PARTY-NOTICES.md`。其余23个参考 SVG 与上游逐字一致。真实 Chromium 渲染 31 个代表性 badge：所有普通/复合外框均14×14，WorkBuddy 位图正常加载，模型厂角标与前三层/双层组合正确。
+
 ## 0.36.0 — 2026-12-29
 
 参考 `prgrmrwy/dsh-sidebar-session-provider-icon` 的 route-first 设计，在每条会话标题前增加可选的模型供应商与模型厂商图标；保留 0.35 的颜色标签/筛选以及工作树中原本未提交的列表和分组缓存优化。

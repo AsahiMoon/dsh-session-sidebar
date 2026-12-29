@@ -439,10 +439,15 @@ test('CSS density tokens, compact global pins, adaptive folder states, and calm 
   assert.ok(visualCSS.includes('.dsh-sc-row-action { opacity: 0; pointer-events: none; width: 24px; height: 24px;'), 'inactive row controls are hidden and overlay without reserving layout space')
   assert.ok(visualCSS.includes('.dsh-sc-row-action:hover') && visualCSS.includes('.dsh-sc-row:hover .dsh-sc-row-action, .dsh-sc-row:focus-within .dsh-sc-row-action { opacity: 1; pointer-events: auto; }'))
   assert.ok(visualCSS.includes('.dsh-sc-row-pin.is-active { opacity: 1; pointer-events: auto; color: var(--dsw-alias-state-business-primary); }'), 'active pins stay visible in the theme accent')
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {') && visualCSS.includes('padding: 0 6px 0 4px;') && !visualCSS.includes('.dsh-sc-row-global-pin {'), 'global pinned rows no longer reserve or style a leading unpin button')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {') && visualCSS.includes('padding-top: 0; padding-bottom: 0; padding-left: 4px;') && !visualCSS.includes('padding: 0 6px 0 4px;') && !visualCSS.includes('.dsh-sc-row-global-pin {'), 'global pinned rows no longer reserve or style a leading unpin button, and late rules never reset the right padding reserved by active pin buttons')
   assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-aux {') && visualCSS.includes('flex: 0 1000 auto; max-width: 20%;') && visualCSS.includes('overflow: hidden; font-size: 11px;'), 'global workspace label is tiny, right-aligned, capped at 20%, and shrinks before the title')
   assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-ws { display: inline-flex; max-width: 100%; min-width: 0; color: var(--dsh-sc-tertiary); opacity: .9; }'))
   assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-1-active-pin { padding-right: 32px; }') && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-2-active-pins { padding-right: 56px; }'), 'right-side active pins reserve one or two 24px action slots without a permanent rail for inactive buttons')
+  const globalPinnedTopRule = visualCSS.indexOf('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {')
+  const globalPinnedDensityRule = visualCSS.lastIndexOf('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {')
+  assert.ok(globalPinnedDensityRule > globalPinnedTopRule)
+  const globalPinnedDensityTail = visualCSS.slice(globalPinnedDensityRule).split('\n')[0]
+  assert.ok(globalPinnedDensityTail.includes('padding-top: 0; padding-bottom: 0; padding-left: 4px;') && !/padding(?:-right)?\s*:/.test(globalPinnedDensityTail), 'the 20%-capped workspace label shrinks inside content padding and stays clear of the 24px active pin on the right')
   const rowRule = visualCSS.match(/\n\.dsh-sc-row \{([^}]*)\}/)
   assert.ok(rowRule && rowRule[1].includes('background: transparent;') && rowRule[1].includes('box-shadow: none;'), 'ordinary rows remain flat and transparent')
   assert.ok(visualCSS.includes('font-size: 14px; line-height: 20px; font-weight: 400;'), 'session names use 14px regular weight')
@@ -5628,6 +5633,10 @@ test('global pinned rows stay title-first without a leading pinned button, keep 
       assert.ok(unpin && unpin.classList.contains('dsh-sc-row-action') && unpin.classList.contains('is-active'), 'unpin remains directly available in the regular right action rail')
       assert.equal(unpin.getAttribute('aria-label'), '取消全局置顶')
       assert.equal(unpin.getAttribute('aria-pressed'), 'true')
+      assert.deepEqual(Array.from(row.querySelectorAll('.dsh-sc-row-actions .dsh-sc-row-action')).map(button => (
+        button.classList.contains('dsh-sc-row-more') ? 'more'
+          : button.classList.contains('dsh-sc-row-pin--global') ? 'global' : 'workspace'
+      )), ['more', 'workspace', 'global'], 'inactive controls precede today\'s active pins so reserved right padding always ends before the visible rightmost pin')
       for (const absent of ['.dsh-sc-row-time', '.dsh-sc-row-branch', '.dsh-sc-row-snippet', '.dsh-sc-row-state', '.dsh-sc-row-status', '.dsh-sc-row-sub']) {
         assert.equal(row.querySelector(absent), null, `global pinned row stays single-line without ${absent}`)
       }
