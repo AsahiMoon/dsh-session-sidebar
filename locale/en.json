@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Control",
-    "description": "A refined DSH session sidebar organized by workspace, time, and status. An optional session tabs bar (up to 8 local shortcut tabs, freely disableable) sits at the top. Optionally show provider and model-vendor brand marks before session titles, including three-layer gateway marks, and turn them off in settings. Assign translucent theme-aware background colors to sessions, workspaces, and custom folders, then filter by color. Mark sessions locally as favorite or to-do with tags and a note, and filter by those marks (browser-local only, never sent to the host). Global pins remain session-only with title-first rows; status summaries and compact, standard, or relaxed density adapt live.",
+    "description": "A refined DSH session sidebar organized by workspace, time, and status. A session tabs bar (up to 8 local shortcut tabs, freely disableable) is auto-collected at the top of the main area: pinned it follows the session header and reserves its height on the conversation scroller, it can be dragged into a floating strip, and it hides on non-session pages. Optionally show provider and model-vendor brand marks before session titles, including three-layer gateway marks, and turn them off in settings. Assign translucent theme-aware background colors to sessions, workspaces, and custom folders, then filter by color. Mark sessions locally as favorite or to-do with tags and a note, and filter by those marks (browser-local only, never sent to the host). Global pins remain session-only with title-first rows; status summaries and compact, standard, or relaxed density adapt live.",
     "detail": "docs/DETAIL.md"
   }
 }

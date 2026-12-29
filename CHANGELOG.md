@@ -24,6 +24,16 @@
 - 布局偏好独立存储 `dsh-session-control:tabs-layout:v1`（`{pinned,x,y}`，`sanitizeTabsLayoutState` 防异常回默认 pinned），与标签/标注数据隔离；关闭 `sessionTabs` 时隐藏条与预留但保留 layout/tabs。
 - 视觉对齐 0.36+ token：约 38px 条高、主题 surface/border/交互色、关闭按钮命中区提升到 20px、ARIA 改为 `nav` + `aria-current`（tablist 不再混入关闭/＋按钮）、握把 `touch-action:none` 不触发原生拖拽幽灵。
 
+### 会话标签栏 · 评审修复（0.39.0 补充）
+
+- macOS 交互：浮层条整体标记 `data-window-drag-exclude`，官方 `data-window-drag` 区域不再吞点击或把拖动变成移窗；官方拖拽行本身未改动。
+- 拖拽性能：布局 effect 不再依赖瞬时 `dragPreview`/`effectiveLayout`——pointermove 每帧都不会重装 MutationObserver/ResizeObserver 或全文档重扫；环境扫描只在 overlay、会话头、滚动容器或标签集合真正变化时重跑。
+- 会话锁定：环境查询改用会话专属标记 `[data-conversation-header-leading]` 最近的 `header[data-window-drag]` 定位当前会话头（测试 DOM 在其前方放置无关页面头验证），滚动容器优先取同一会话根内匹配；无会话滚动容器的页面（全局面板、整页非会话视图）固定与浮动都隐藏并清除预留。
+- 过渡跟随：为会话头与滚动容器加 ResizeObserver，`transitionend`（capture）触发一次扫描加短 rAF 跟随帧后自动停止，不轮询。
+- padding 安全：释放预留只在当前 inline `padding-top` 仍等于我们最后写入值时恢复原值；宿主期间的新写入不会被旧值覆盖；预留只落在当前会话对应的滚动容器。
+- 拖拽清理：组件卸载时清理 pointermove/up/cancel、全局 keydown 与 pointer capture，卸载后再触发事件不抛错、不提交布局；Esc 取消保留。重命名浮层条/标签片类名为 `dsh-sc-strip-*`，不再与旧侧栏 `.dsh-sc-tabs`/`.dsh-sc-tab` 的 height/padding 规则冲突。
+- 握把键盘化：浮动模式下握把支持方向键移动（Shift ×4，边界钳制），固定模式不动；按钮语义保持。
+
 ## 0.38.0 — 2026-12-29
 
 在 0.37.0 基础上新增可选的本地会话标签栏（session tabs）；保留注解、颜色、置顶、密度与缓存管线全部能力不变。

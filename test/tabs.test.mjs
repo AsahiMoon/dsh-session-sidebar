@@ -14,7 +14,35 @@ globalThis.document = dom.window.document
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true })
 globalThis.HTMLElement = dom.window.HTMLElement
 globalThis.Node = dom.window.Node
-globalThis.MutationObserver = dom.window.MutationObserver
+const moSpy = { created: 0, observe: 0, disconnect: 0 }
+class CountingMutationObserver extends dom.window.MutationObserver {
+  constructor(callback) {
+    super(callback)
+    moSpy.created += 1
+  }
+  observe(...args) {
+    moSpy.observe += 1
+    return super.observe(...args)
+  }
+  disconnect(...args) {
+    moSpy.disconnect += 1
+    return super.disconnect(...args)
+  }
+}
+globalThis.MutationObserver = CountingMutationObserver
+const resizeSpy = []
+class FakeResizeObserver {
+  constructor(callback) {
+    this.callback = callback
+    this.targets = new Set()
+    resizeSpy.push(this)
+  }
+  observe(target) { this.targets.add(target) }
+  unobserve(target) { this.targets.delete(target) }
+  disconnect() { this.targets.clear() }
+  emit() { this.callback([], this) }
+}
+globalThis.ResizeObserver = FakeResizeObserver
 globalThis.requestAnimationFrame = callback => setTimeout(() => callback(Date.now()), 0)
 globalThis.cancelAnimationFrame = id => clearTimeout(id)
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -49,6 +77,7 @@ vm.runInNewContext(source, {
   requestAnimationFrame: globalThis.requestAnimationFrame,
   cancelAnimationFrame: globalThis.cancelAnimationFrame,
   MutationObserver: globalThis.MutationObserver,
+  ResizeObserver: globalThis.ResizeObserver,
   document: globalThis.document,
   localStorage: dom.window.localStorage,
 }, { filename: 'client.js' })
@@ -160,22 +189,31 @@ function setupDom() {
   actions.innerHTML = '<button type="button">Native plugin action</button>'
   native.appendChild(actions)
   document.body.appendChild(native)
+  // A decoy page-level header first: the environment query must never pick it.
+  const decoy = document.createElement('header')
+  decoy.setAttribute('data-window-drag', '')
+  const conversationRoot = document.createElement('div')
   const header = document.createElement('header')
   header.setAttribute('data-window-drag', '')
+  header.innerHTML = '<div data-conversation-header-leading=""></div>'
   const conversation = document.createElement('div')
   conversation.setAttribute('data-conversation-content', '')
   const scroller = document.createElement('div')
   scroller.setAttribute('data-conversation-scroll', '')
   conversation.appendChild(scroller)
+  conversationRoot.appendChild(header)
+  conversationRoot.appendChild(conversation)
   const overlay = document.createElement('div')
   overlay.setAttribute('data-shell-overlay', '')
-  document.body.appendChild(header)
-  document.body.appendChild(conversation)
+  document.body.appendChild(decoy)
+  document.body.appendChild(conversationRoot)
   document.body.appendChild(overlay)
   const container = document.createElement('div')
   document.body.appendChild(container)
   return container
 }
+
+const conversationHeader = () => document.querySelector('[data-conversation-header-leading]')?.closest('header[data-window-drag]')
 
 function stubRect(el, rect) {
   Object.defineProperty(el, 'getBoundingClientRect', {
@@ -750,11 +788,15 @@ test('the pinned strip renders into the shell overlay outside the sidebar and fo
     const overlay = document.querySelector('[data-shell-overlay]')
     assert.ok(overlay.contains(layer), 'the strip lives inside the shell overlay portal')
     assert.equal(layer.closest('.dsh-sc-sidebar'), null, 'the strip is no longer inside the sidebar')
-    const header = document.querySelector('header[data-window-drag]')
+    const header = conversationHeader()
+    const decoy = document.querySelectorAll('body > header[data-window-drag]')[0]
+    assert.notEqual(decoy, header, 'the fake DOM places an unrelated page header before the conversation one')
+    stubRect(decoy, { left: 0, top: 0, right: 1200, bottom: 40, width: 1200, height: 40 })
     stubRect(header, { left: 200, top: 40, right: 800, bottom: 72, width: 600, height: 32 })
     await act(async () => { dispatchResize() })
     await flush()
     assert.equal(layer.style.left, '200px', 'the strip left edge follows the header left edge')
+    assert.notEqual(layer.style.left, '0px', 'the strip tracks the conversation header, not the decoy page header')
     assert.equal(layer.style.top, '72px', 'the strip top edge follows the header bottom edge')
     assert.equal(layer.style.width, '600px', 'the strip spans the main column width')
     const scroller = document.querySelector('[data-conversation-scroll]')
@@ -930,7 +972,7 @@ test('a missing overlay or header hides the strip safely; floating mode survives
     assert.equal(tabsLayer(), null, 'no overlay means no strip and no crash')
     overlay.setAttribute('data-shell-overlay', '')
     document.body.appendChild(overlay)
-    document.querySelector('header[data-window-drag]').remove()
+    conversationHeader().remove()
     await act(async () => { dispatchResize() })
     await flush()
     assert.equal(tabsLayer(), null, 'a pinned strip without a header hides instead of guessing a position')
@@ -952,4 +994,261 @@ test('the layout store sanitizes corrupt data and defaults to pinned', () => {
   assert.deepEqual(core.sanitizeTabsLayoutState({ pinned: false, x: 12.5, y: -3 }), { pinned: false, x: 12.5, y: -3 })
   const recovered = core.createStore(TABS_LAYOUT_KEY, { pinned: true, x: null, y: null }, { deserialize: core.sanitizeTabsLayoutState })
   assert.deepEqual(recovered.getSnapshot(), { pinned: true, x: null, y: null }, 'an unreadable layout falls back to pinned')
+})
+
+function isolatedLayer(store) {
+  return React.createElement(core.SessionTabsOverlayLayer, {
+    tabs: {
+      ids: ['a'],
+      rowsById: new Map([['a', { id: 'a', title: 'Alpha', running: true }]]),
+      archivedIds: new Set(),
+      runningIds: new Set(['a']),
+      currentId: 'a',
+      canAddCurrent: false,
+    },
+    t,
+    layoutStore: store,
+  })
+}
+
+const isolatedStore = () => core.createStore(
+  TABS_LAYOUT_KEY,
+  { pinned: true, x: null, y: null },
+  { deserialize: core.sanitizeTabsLayoutState },
+)
+
+test('the strip never follows an unrelated page header in floating or pinned mode', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  setupDom()
+  const store = isolatedStore()
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = await mount(isolatedLayer(store), container)
+  try {
+    stubRect(conversationHeader(), { left: 240, top: 30, right: 840, bottom: 62, width: 600, height: 32 })
+    await act(async () => { dispatchResize() })
+    await flush()
+    const layer = tabsLayer()
+    assert.ok(layer, 'the pinned strip renders against the conversation header')
+    assert.equal(layer.style.left, '240px', 'the pinned strip uses the conversation header rect')
+    assert.equal(layer.getAttribute('data-window-drag-exclude'), '', 'the strip opts out of the macOS window-drag region')
+    await act(async () => { store.set({ pinned: false, x: 100, y: 100 }) })
+    await flush()
+    assert.ok(tabsLayer(), 'floating still renders on a session page')
+    // A page without conversation content (global settings etc.) must hide
+    // the strip in both modes.
+    document.querySelector('[data-conversation-content]').remove()
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabsLayer(), null, 'floating hides on a non-session page')
+    await act(async () => { store.set({ pinned: true, x: null, y: null }) })
+    await flush()
+    assert.equal(tabsLayer(), null, 'pinned hides on a non-session page too')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('dragging never reinstalls observers or rescans the document', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  setupDom()
+  const store = isolatedStore()
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = await mount(isolatedLayer(store), container)
+  try {
+    await flush(10)
+    const before = { ...moSpy }
+    assert.ok(before.observe > 0, 'the strip installs its observers on mount')
+    const grip = gripButton()
+    await act(async () => {
+      grip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+      for (let step = 0; step < 6; step += 1) {
+        grip.dispatchEvent(pointerEvent('pointermove', { clientX: 20 + step * 10, clientY: 15 + step * 5 }))
+      }
+    })
+    await flush()
+    assert.equal(moSpy.created, before.created, 'no new MutationObserver is created during pointermove frames')
+    assert.equal(moSpy.observe, before.observe, 'pointermove frames never re-observe the document')
+    assert.equal(moSpy.disconnect, before.disconnect, 'pointermove frames never disconnect the observers')
+    await act(async () => { grip.dispatchEvent(pointerEvent('pointerup', { clientX: 80, clientY: 45 })) })
+    await flush()
+    assert.equal(store.getSnapshot().pinned, false, 'the drag itself still commits its layout')
+  } finally {
+    await unmount(root)
+    container.remove()
+  }
+})
+
+test('the strip follows header size changes via ResizeObserver and transitions via transitionend', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  setupDom()
+  const store = isolatedStore()
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = await mount(isolatedLayer(store), container)
+  try {
+    const header = conversationHeader()
+    const scroller = document.querySelector('[data-conversation-scroll]')
+    const observer = resizeSpy.filter(item => item.targets.has(header) && item.targets.has(scroller)).at(-1)
+    assert.ok(observer, 'the strip observes both the conversation header and its scroller')
+    stubRect(header, { left: 300, top: 30, right: 900, bottom: 70, width: 600, height: 40 })
+    await act(async () => { observer.emit() })
+    await flush()
+    const layer = tabsLayer()
+    assert.ok(layer)
+    assert.equal(layer.style.left, '300px', 'a ResizeObserver callback re-anchors the strip')
+    stubRect(header, { left: 420, top: 30, right: 1000, bottom: 64, width: 580, height: 34 })
+    await act(async () => {
+      header.dispatchEvent(new dom.window.Event('transitionend', { bubbles: true }))
+    })
+    await flush()
+    assert.equal(tabsLayer().style.left, '420px', 'a transitionend re-anchors the strip without polling')
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabsLayer().style.width, '580px', 'the strip keeps tracking after the transition burst ends')
+  } finally {
+    await unmount(root)
+    container.remove()
+  }
+})
+
+test('a host padding write during the reservation is never overwritten by the stale previous value', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  setupDom()
+  const store = isolatedStore()
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = await mount(isolatedLayer(store), container)
+  let mounted = true
+  try {
+    const scroller = document.querySelector('[data-conversation-scroll]')
+    Object.defineProperty(tabsLayer(), 'offsetHeight', { value: 38, configurable: true })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(scroller.style.paddingTop, '38px', 'the strip reserves its height on its own scroller')
+    scroller.style.paddingTop = '12px'
+    const panel = document.createElement('div')
+    panel.setAttribute('data-global-panel', '')
+    stubRect(panel, { left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800 })
+    document.body.appendChild(panel)
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(tabsLayer(), null, 'the strip hides while the panel is open')
+    assert.equal(scroller.style.paddingTop, '12px', 'the host override survives the release')
+    panel.remove()
+    await act(async () => { dispatchResize() })
+    await flush()
+    Object.defineProperty(tabsLayer(), 'offsetHeight', { value: 38, configurable: true })
+    await act(async () => { dispatchResize() })
+    await flush()
+    assert.equal(scroller.style.paddingTop, '38px', 'the reservation re-applies to the same scroller')
+    await unmount(root)
+    mounted = false
+    assert.equal(scroller.style.paddingTop, '12px', 'unmount restores the value present before our last write')
+  } finally {
+    if (mounted) await unmount(root)
+  }
+})
+
+test('unmounting mid-drag drops every listener and never corrupts state or remounts', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  setupDom()
+  const store = isolatedStore()
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = await mount(isolatedLayer(store), container)
+  const grip = gripButton()
+  await act(async () => {
+    grip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+    grip.dispatchEvent(pointerEvent('pointermove', { clientX: 70, clientY: 40 }))
+  })
+  await flush()
+  await unmount(root)
+  container.remove()
+  const keydownBefore = clientWindow.listeners.get('keydown')?.size ?? 0
+  let threw = null
+  try {
+    grip.dispatchEvent(pointerEvent('pointerup', { clientX: 70, clientY: 40 }))
+    const escape = new dom.window.Event('keydown', { bubbles: true })
+    Object.defineProperty(escape, 'key', { value: 'Escape' })
+    clientWindow.listeners.get('keydown')?.forEach(fn => fn(escape))
+  } catch (error) {
+    threw = error
+  }
+  assert.equal(threw, null, 'events after an unmount mid-drag never throw')
+  assert.deepEqual(store.getSnapshot(), { pinned: true, x: null, y: null }, 'an unmounted drag never commits a layout')
+  const keydownAfter = clientWindow.listeners.get('keydown')?.size ?? 0
+  assert.equal(keydownAfter, keydownBefore, 'the Escape listener did not leak past the unmount')
+  const second = await mount(isolatedLayer(store), setupDomContainer())
+  try {
+    const freshGrip = gripButton()
+    await act(async () => {
+      freshGrip.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }))
+      freshGrip.dispatchEvent(pointerEvent('pointermove', { clientX: 60, clientY: 40 }))
+      freshGrip.dispatchEvent(pointerEvent('pointerup', { clientX: 60, clientY: 40 }))
+    })
+    await flush()
+    assert.equal(store.getSnapshot().pinned, false, 'a remounted strip drags normally without stale listeners')
+  } finally {
+    await unmount(second)
+  }
+})
+
+function setupDomContainer() {
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  return container
+}
+
+test('the grip moves a floating strip with the keyboard and stays inert while pinned', async () => {
+  dom.window.localStorage.clear()
+  stubViewport(1200, 800)
+  setupDom()
+  const store = isolatedStore()
+  const container = setupDomContainer()
+  const root = await mount(isolatedLayer(store), container)
+  const key = (keyName, shift = false) => {
+    const event = new dom.window.KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true, shiftKey: shift })
+    gripButton().dispatchEvent(event)
+    return event
+  }
+  try {
+    await act(async () => { key('ArrowRight') })
+    await flush()
+    assert.equal(store.getSnapshot().pinned, true, 'arrow keys do nothing while the strip is pinned')
+    await act(async () => { click(pinButton()) })
+    await flush()
+    await act(async () => { key('ArrowRight') })
+    await flush()
+    assert.equal(store.getSnapshot().x, 8, 'ArrowRight nudges the floating strip by 8px from the strip rect')
+    await act(async () => { key('ArrowRight') })
+    await flush()
+    assert.equal(store.getSnapshot().x, 8, 'nudges stay anchored to the live strip rect, not stored coordinates')
+    await act(async () => { store.set({ pinned: false, x: 50, y: 50 }) })
+    await flush()
+    await act(async () => { key('ArrowRight') })
+    await flush()
+    assert.equal(store.getSnapshot().x, 8, 'a stored floating position does not bias keyboard nudges')
+    await act(async () => { key('ArrowLeft', true) })
+    await flush()
+    assert.equal(store.getSnapshot().x, 0, 'Shift+ArrowLeft nudges by 32px and clamps at the window edge')
+    await act(async () => { key('ArrowDown') })
+    await flush()
+    assert.equal(store.getSnapshot().y, 8, 'ArrowDown nudges the floating strip down by 8px')
+    await act(async () => { key('ArrowUp') })
+    await flush()
+    assert.equal(store.getSnapshot().y, 0, 'ArrowUp nudges back and clamps at the top clearance')
+    await act(async () => { key('Home') })
+    await flush()
+    assert.equal(store.getSnapshot().pinned, false, 'non-arrow keys never move or re-pin the strip')
+    assert.equal(store.getSnapshot().x, 0, 'non-arrow keys leave the floating position untouched')
+  } finally {
+    await unmount(root)
+  }
 })
