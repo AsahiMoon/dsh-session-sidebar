@@ -425,7 +425,7 @@ test('collapsed sidebar regions hide rows but keep their headers and status hint
   assert.ok(html.includes('aria-hidden="true"'))
   assert.ok(html.includes('inert'), 'collapsed rows should not remain interactive')
   assert.ok(html.includes('dsh-sc-chevron is-collapsed'))
-  assert.ok(html.includes('dsh-sc-row-title'), 'rows stay mounted so collapse and expand can animate')
+  assert.ok(!html.includes('dsh-sc-row-title'), 'initially collapsed regions leave hidden rows unmounted')
 })
 
 test('global pinned area sits above the workspace switcher with a workspace subtitle, no repeated pin action, and hidden default time', () => {
@@ -532,7 +532,8 @@ test('collapse settings remove fold controls and force collapsed regions open', 
   const foldedDock = renderToStaticMarkup(React.createElement(core.Dock, {
     config, rows: [row], collapsed: true, onToggle: () => {}, onOpen: () => {}, t, now, wide: true,
   }))
-  assert.ok(foldedDock.includes('Alpha'), 'collapsed dock rows stay mounted for animation')
+  assert.ok(!foldedDock.includes('Alpha'), 'an initially collapsed dock does not mount hidden rows')
+  assert.ok(!foldedDock.includes('dsh-sc-dock-row'))
   assert.ok(foldedDock.includes('dsh-sc-collapse is-collapsed'))
   assert.ok(foldedDock.includes('dsh-sc-chevron is-collapsed'))
   assert.ok(foldedDock.includes('aria-hidden="true"'))

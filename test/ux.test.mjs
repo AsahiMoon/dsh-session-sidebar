@@ -339,7 +339,7 @@ function createHarness(options = {}) {
   const form = options.form || fakeForm(config)
   const stopController = { request: noop, confirm: async () => {}, cancel: noop }
   const runtimeProps = {
-    form, locale: null, services, stores, stopController, wide: options.wide !== false,
+    form, locale: options.locale || null, services, stores, stopController, wide: options.wide !== false,
     useSessions: selector => selector(list),
     useSessionStatus: selector => selector(statuses),
     useWorkspaces: selector => selector(workspaces),
@@ -433,53 +433,54 @@ function withCurrentSession(fixture, currentId) {
 
 const visualCSS = source.slice(source.indexOf('const CSS_TEXT ='), source.indexOf('\n`', source.indexOf('const CSS_TEXT =')))
 
-test('CSS density tokens, compact global pins, adaptive folder states, and calm time typography share one visual scale', () => {
-  assert.ok(visualCSS.includes('@media (hover: none) and (pointer: coarse)'), 'touch fallback applies only when hover is unavailable')
+test('CSS tokens, stable action rails, readable metadata, and calm typography share one visual system', () => {
+  assert.ok(visualCSS.includes('@media (hover: none), (pointer: coarse)'), 'touch fallback applies when hover is unavailable or the primary pointer is coarse')
   assert.ok(!visualCSS.includes('(any-pointer: coarse)'), 'hybrid mouse and touch desktops keep hover-only inactive controls')
-  assert.ok(visualCSS.includes('.dsh-sc-row-action { opacity: 0; pointer-events: none; width: 24px; height: 24px;'), 'inactive row controls are hidden and overlay without reserving layout space')
-  assert.ok(visualCSS.includes('.dsh-sc-row-action:hover') && visualCSS.includes('.dsh-sc-row:hover .dsh-sc-row-action, .dsh-sc-row:focus-within .dsh-sc-row-action { opacity: 1; pointer-events: auto; }'))
-  assert.ok(visualCSS.includes('.dsh-sc-row-pin.is-active { opacity: 1; pointer-events: auto; color: var(--dsw-alias-state-business-primary); }'), 'active pins stay visible in the theme accent')
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {') && visualCSS.includes('padding-top: 0; padding-bottom: 0; padding-left: 4px;') && !visualCSS.includes('padding: 0 6px 0 4px;') && !visualCSS.includes('.dsh-sc-row-global-pin {'), 'global pinned rows no longer reserve or style a leading unpin button, and late rules never reset the right padding reserved by active pin buttons')
-  assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-aux {') && visualCSS.includes('flex: 0 1000 auto; max-width: 20%;') && visualCSS.includes('overflow: hidden; font-size: 11px;'), 'global workspace label is tiny, right-aligned, capped at 20%, and shrinks before the title')
-  assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-ws { display: inline-flex; max-width: 100%; min-width: 0; color: var(--dsh-sc-tertiary); opacity: .9; }'))
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-1-active-pin { padding-right: 32px; }') && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.has-2-active-pins { padding-right: 56px; }'), 'right-side active pins reserve one or two 24px action slots without a permanent rail for inactive buttons')
-  const globalPinnedTopRule = visualCSS.indexOf('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {')
-  const globalPinnedDensityRule = visualCSS.lastIndexOf('.dsh-sc-sidebar .dsh-sc-pinned-section .dsh-sc-global-pin-row {')
-  assert.ok(globalPinnedDensityRule > globalPinnedTopRule)
-  const globalPinnedDensityTail = visualCSS.slice(globalPinnedDensityRule).split('\n')[0]
-  assert.ok(globalPinnedDensityTail.includes('padding-top: 0; padding-bottom: 0; padding-left: 4px;') && !/padding(?:-right)?\s*:/.test(globalPinnedDensityTail), 'the 20%-capped workspace label shrinks inside content padding and stays clear of the 24px active pin on the right')
-  const rowRule = visualCSS.match(/\n\.dsh-sc-row \{([^}]*)\}/)
-  assert.ok(rowRule && rowRule[1].includes('background: transparent;') && rowRule[1].includes('box-shadow: none;'), 'ordinary rows remain flat and transparent')
-  assert.ok(visualCSS.includes('font-size: 14px; line-height: 20px; font-weight: 400;'), 'session names use 14px regular weight')
-  assert.ok(visualCSS.includes('.dsh-sc-row-meta {') && visualCSS.includes('max-width: 48%;') && visualCSS.includes('font-size: 11px; line-height: 16px;'), 'auxiliary metadata is smaller, weaker, and capped')
-  assert.ok(visualCSS.includes('@media (hover: hover) and (pointer: fine) {\n  .dsh-sc-row:hover .dsh-sc-row-aux, .dsh-sc-row:focus-within .dsh-sc-row-aux { opacity: 0; }'))
-  assert.ok(visualCSS.includes('.dsh-sc-row.is-current, .dsh-sc-row.is-selected { background: var(--dsw-alias-interactive-bg-active); box-shadow: none; }'))
-  for (const value of ['--dsh-sc-row-height: 28px; --dsh-sc-workspace-height: 32px; --dsh-sc-region-height: 30px;', '--dsh-sc-row-height: 34px; --dsh-sc-workspace-height: 36px; --dsh-sc-region-height: 34px;', '--dsh-sc-row-height: 42px; --dsh-sc-workspace-height: 42px; --dsh-sc-region-height: 38px;']) {
-    assert.ok(visualCSS.includes(value), `missing unified density token set: ${value}`)
+  assert.ok(visualCSS.includes('--dsh-sc-accent: var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary, #4176e6));'), 'local accent resolves through compatible host aliases')
+  assert.ok(visualCSS.includes('--dsh-sc-hover: var(--dsw-alias-interactive-bg-hover, color-mix(') && visualCSS.includes('--dsh-sc-overlay: var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #ffffff));'), 'unpublished host aliases have reliable theme fallbacks')
+  assert.ok(visualCSS.includes('--dsh-sc-warn-ink: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #f59e0b) 60%, var(--dsw-alias-label-primary, #0f1115));') && !visualCSS.includes('state-warning-primary'), 'warning icons mix with primary text instead of relying on low-contrast amber')
+  assert.ok(visualCSS.includes('--dsh-sc-success-ink: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 55%, var(--dsw-alias-label-primary, #0f1115));'), 'success ink stays readable on light selected rows and dark themes')
+  assert.ok(visualCSS.includes('.dsh-sc-row-action { flex: none; opacity: 0; pointer-events: none; width: 0; min-width: 0; height: 24px; padding: 0; overflow: hidden;'), 'inactive row controls collapse to zero width without reserving a hidden rail')
+  assert.ok(visualCSS.includes('.dsh-sc-row:hover .dsh-sc-row-action, .dsh-sc-row:has(:focus-visible) .dsh-sc-row-action, .dsh-sc-row:has(.dsh-sc-row-more[aria-expanded="true"]) .dsh-sc-row-action { width: 24px; opacity: 1; pointer-events: auto; }') && visualCSS.includes('.dsh-sc-row-action svg { visibility: hidden; }') && visualCSS.includes('.dsh-sc-row:hover .dsh-sc-row-action svg, .dsh-sc-row:has(:focus-visible) .dsh-sc-row-action svg, .dsh-sc-row:has(.dsh-sc-row-more[aria-expanded="true"]) .dsh-sc-row-action svg, .dsh-sc-row-action.is-active svg { visibility: visible; }'), 'hover, keyboard-visible focus, an open menu, and active pins restore the real control width and glyphs')
+  assert.ok(visualCSS.includes('.dsh-sc-row-pin.is-active { width: 24px; opacity: 1; pointer-events: auto; color: var(--dsh-sc-secondary); }'), 'active pins stay visible in quiet neutral ink')
+  assert.ok(/\.dsh-sc-row-actions \{\n  position: static; flex: none; display: flex;/.test(visualCSS) && !visualCSS.includes('position: absolute; right: 4px; top: 50%; transform: translateY(-50%);'), 'row action rail is in normal flow and no longer overlays titles')
+  assert.ok(/\.dsh-sc-group-actions \{ display: flex; flex: none;/.test(visualCSS) && !/\.dsh-sc-group-actions \{[^}]*position: absolute/.test(visualCSS), 'folder actions reserve their own slots in the header flex row')
+  assert.ok(visualCSS.includes('.dsh-sc-row-meta {\n  display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; max-width: none; overflow: hidden;'), 'metadata cannot shrink or lose time and status to the title flex track')
+  assert.ok(visualCSS.includes('.dsh-sc-row-meta > span { flex: 0 0 auto; }') && visualCSS.includes('.dsh-sc-row-meta > .dsh-sc-row-ws, .dsh-sc-row-meta > .dsh-sc-row-folder, .dsh-sc-row-meta > .dsh-sc-row-snippet, .dsh-sc-row-meta > .dsh-sc-row-branch, .dsh-sc-row-meta > .dsh-sc-row-tags { flex: 0 1 auto; min-width: 0; overflow: hidden; }'), 'time and status stay intact while optional metadata shrinks first')
+  assert.ok(visualCSS.includes('@container (max-width: 400px) {') && visualCSS.includes('@container (max-width: 340px) {') && visualCSS.includes('@container (max-width: 250px) {\n  .dsh-sc-sidebar .dsh-sc-global-pin-row .dsh-sc-row-aux { display: none; }\n}') && !visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row-time { display: none; }'), 'normal-row time and status stay intact at every width; only the pinned workspace subtitle folds away whole at the narrowest size')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row:not(:has(.dsh-sc-row-action[data-dsh-sc-row-pin]:focus-visible)) .dsh-sc-row-action[data-dsh-sc-row-pin]:not(.is-active) {\n    width: 0; opacity: 0; pointer-events: none;\n  }') && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row .dsh-sc-row-action { width: 28px; height: 28px; opacity: 1; pointer-events: auto; }') && !visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row .dsh-sc-row-action[data-dsh-sc-row-pin]:not(.is-active) { width: 24px; opacity: 1; pointer-events: auto; }'), 'narrow pointer and touch rows keep inactive pins folded into the More menu, while those zero-width controls remain in keyboard order and expand on focus; touch actions use 28px targets')
+  assert.ok(!visualCSS.includes('.dsh-sc-row.has-1-active-pin { padding-right') && !visualCSS.includes('min-height: var(--dsh-sc-row-height, 28px) !important') && !visualCSS.includes('min-height: var(--dsh-sc-row-height, 32px) !important'), 'no late padding hacks or !important height overrides remain')
+  assert.ok(!visualCSS.includes('.dsh-sc-row.is-current::before') && !visualCSS.includes('.dsh-sc-row.is-current .dsh-sc-row-title') && visualCSS.includes('.dsh-sc-row.is-current, .dsh-sc-row.is-selected { background: var(--dsh-sc-hover); }'), 'current and selected rows share the native neutral hover fill, without an accent bar or bold title')
+  assert.ok(visualCSS.includes('.dsh-sc-row.is-located {\n  background: var(--dsh-sc-hover);\n  box-shadow: inset 0 0 0 2px var(--dsh-sc-accent);'), 'located highlight ring takes precedence in the base state')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint.is-located {\n  background-color: color-mix(in srgb, var(--dsh-sc-tint) 8%, var(--dsh-sc-hover));\n  box-shadow: inset 0 0 0 2px var(--dsh-sc-accent);\n}'), 'a tinted row keeps its tint and located ring instead of overpainting either')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint {\n  background-color: color-mix(in srgb, var(--dsh-sc-tint) 8%, transparent);\n}') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 4%, transparent);') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 7%, transparent);'), 'user colour tags stay visible through weaker row and group tint layers')
+  assert.ok(visualCSS.includes('.dsh-sc-row-status--running { color: var(--dsh-sc-running-ink); }') && visualCSS.includes('.dsh-sc-row-status--pending { color: var(--dsh-sc-warn-ink); }') && visualCSS.includes('.dsh-sc-row-status--unread { color: var(--dsh-sc-success-ink); }'), 'row statuses share the readable ink scale: neutral running, amber pending, success unread')
+  assert.ok(visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] {') && visualCSS.includes('animation: dsh-sc-spin 900ms linear infinite;') && visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"]::before,\n.dsh-sc-status-glyph[data-dsh-sc-status-icon="unread"]::before { content: \'\'; display: block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }') && visualCSS.includes('--dsh-sc-running-ink: var(--dsw-alias-label-secondary, #61666b);'), 'running uses a neutral CSS ring, pending an amber dot and completed unread a success dot, with no extra timers or DOM')
+  assert.ok(visualCSS.includes('.dsh-sc-status-hint--running .dsh-sc-status-glyph { color: var(--dsh-sc-running-ink); }') && visualCSS.includes('.dsh-sc-status-hint--pending .dsh-sc-status-glyph { color: var(--dsh-sc-warn-ink); }') && visualCSS.includes('.dsh-sc-status-hint--unread .dsh-sc-status-glyph { color: var(--dsh-sc-success-ink); }'))
+  assert.ok(visualCSS.includes('.dsh-sc-workspace-name { font-size: 14px; font-weight: 400; line-height: 20px;') && visualCSS.includes('color: var(--dsh-sc-text); font-size: 14px; line-height: 20px; font-weight: 400;'), 'workspace switcher and group headers use the native 14/20 regular hierarchy')
+  assert.ok(visualCSS.includes('color: var(--dsh-sc-text); font-size: 14px; line-height: 20px; font-weight: 400;') && visualCSS.includes('--dsh-sc-region-title-size: 12px;') && visualCSS.includes('font-size: 11px; line-height: 16px;'), 'row bodies, region titles, and auxiliary copy follow the 14 / 12 / 11 scale')
+  for (const value of ['--dsh-sc-row-height: 32px; --dsh-sc-workspace-height: 32px; --dsh-sc-region-height: 32px;', '--dsh-sc-row-height: 34px; --dsh-sc-workspace-height: 36px; --dsh-sc-region-height: 34px;', '--dsh-sc-row-height: 42px; --dsh-sc-workspace-height: 42px; --dsh-sc-region-height: 38px;']) {
+    assert.ok(visualCSS.includes(value), 'missing unified density token set: ' + value)
   }
   assert.ok(visualCSS.includes('.dsh-sc-density-compact {') && visualCSS.includes('.dsh-sc-density-standard {') && visualCSS.includes('.dsh-sc-density-relaxed {'))
-  assert.ok(visualCSS.includes('min-height: var(--dsh-sc-row-height, 28px) !important;') && visualCSS.includes('height: var(--dsh-sc-workspace-height, 32px);') && visualCSS.includes('min-height: var(--dsh-sc-region-height, 30px);'))
-  assert.ok(visualCSS.includes('overflow-x: hidden; overflow-y: auto; scrollbar-width: thin;'), 'sidebar never exposes horizontal scrolling')
-  assert.ok(visualCSS.includes('.dsh-sc-rows { gap: var(--dsh-sc-list-gap, 1px); }') && visualCSS.includes('margin-top: var(--dsh-sc-section-gap, 2px);') && visualCSS.includes('margin-top: var(--dsh-sc-time-gap, 8px);'))
-  assert.ok(visualCSS.includes('.dsh-sc-status-glyph {') && visualCSS.includes('.dsh-sc-status-hint--running .dsh-sc-status-glyph { color: var(--dsw-alias-state-success-primary); }') && visualCSS.includes('.dsh-sc-status-hint--pending .dsh-sc-status-glyph { color: var(--dsw-alias-state-warn-primary); }') && visualCSS.includes('.dsh-sc-status-hint--unread .dsh-sc-status-glyph { color: var(--dsw-alias-state-business-primary); }'))
-  assert.ok(visualCSS.includes('.dsh-sc-row-status--running { color: var(--dsw-alias-state-success-primary); }') && visualCSS.includes('.dsh-sc-row-status--pending { color: var(--dsw-alias-state-warn-primary); }') && visualCSS.includes('.dsh-sc-row-status--unread { color: var(--dsw-alias-state-business-primary); }'))
+  assert.equal(visualCSS.split('--dsh-sc-row-indent: 26px; --dsh-sc-row-child-indent: 26px;').length - 1, 3, 'all densities share the same 26px leading grid from the row edge')
+  assert.ok(visualCSS.includes('.dsh-sc-row {\n  position: relative; display: flex; align-items: center; gap: 0; min-height: var(--dsh-sc-row-height, 32px); box-sizing: border-box;\n  padding: 0 8px 0 calc(var(--dsh-sc-row-indent, 26px) - 3px);\n  border-inline: 3px solid transparent; border-radius: var(--dsw-radius-md, 12px); background: transparent; background-clip: padding-box; box-shadow: none;'), 'rows use native 32px geometry, an inset neutral fill with 12px host radius, and no fixed height')
+  assert.ok(visualCSS.includes('.dsh-sc-rows { display: flex; flex-direction: column; gap: var(--dsh-sc-list-gap, 2px); }') && visualCSS.includes('.dsh-sc-group-section + .dsh-sc-group-section { margin-top: var(--dsh-sc-section-gap, 4px); }') && visualCSS.includes('margin-top: var(--dsh-sc-time-gap, 8px);'))
+  assert.ok(visualCSS.includes('.dsh-sc-show-more {\n  display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; min-height: var(--dsh-sc-row-height, 32px);\n  margin: 2px 0 2px var(--dsh-sc-row-child-indent, 26px);'), 'show-more aligns with child rows')
+  assert.ok(!visualCSS.includes('.dsh-sc-workspace-group-body::before') && !visualCSS.includes('--dsh-sc-tree-x') && visualCSS.includes('.dsh-sc-workspace-children { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-left: 12px; }') && !visualCSS.includes('.dsh-sc-workspace-group-body .dsh-sc-rows .dsh-sc-row {'), 'no trunk guide or extra child indent; nesting is carried only by the 12px workspace-children indent')
+  assert.ok(visualCSS.includes('.dsh-sc-group-leading { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 20px;') && visualCSS.includes('.dsh-sc-group-head:has(.dsh-sc-group-leading .dsh-sc-chevron):hover .dsh-sc-group-leading .dsh-sc-chevron,') && visualCSS.includes('.dsh-sc-group-head:has(.dsh-sc-group-leading .dsh-sc-chevron):focus-within .dsh-sc-group-folder,') && visualCSS.includes('.dsh-sc-group-arrow-placeholder { display: none; }'), 'one compact 16x20 workspace slot shows the folder or emoji at rest and only collapsible workspaces reveal the arrow on hover or focus')
+  assert.ok(visualCSS.includes('.dsh-sc-dock {\n  display: flex; flex: 0 0 100%; flex-direction: column; gap: 4px; box-sizing: border-box; container-type: inline-size;\n  width: 100%; max-height: min(28vh, 200px);') && visualCSS.includes('background: transparent; box-shadow: none;'), 'activity region keeps its bounded height, transparent base, and no shadow')
+  assert.ok(visualCSS.includes('.dsh-sc-tabs-popup, .dsh-sc-tab-menu, .dsh-sc-switcher { background: var(--dsh-sc-overlay);'), 'menus and popovers use opaque overlay surfaces')
+  assert.ok(!visualCSS.includes('background: color-mix(in srgb, var(--dsh-sc-surface, var(--dsw-alias-bg-layer-1)) 95%, transparent)'), 'overlays are not affected by user tab opacity')
+  assert.ok(visualCSS.includes('.dsh-sc-pin-menu-action:focus-visible { background: var(--dsh-sc-accent-soft); outline: var(--dsh-sc-focus-ring); outline-offset: -2px; }'), 'pin menu keeps a clear focus ring')
+  assert.ok(!visualCSS.includes('.dsh-sc-pin-menu-action:hover, .dsh-sc-pin-menu-action:focus-visible { background: var(--dsh-sc-hover); outline: none; }'), 'focus is never cleared on pin menu actions')
+  assert.ok(visualCSS.includes('.dsh-sc-tab-menu-item:focus-visible, .dsh-sc-tab-menu-button:focus-visible { background: var(--dsh-sc-hover); outline: var(--dsh-sc-focus-ring); outline-offset: -2px; }'))
   assert.ok(visualCSS.includes('@container (max-width: 360px)') && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-status-name { display: none; }'), 'medium-width folders switch status labels to semantic icon plus count')
   assert.ok(visualCSS.includes('.dsh-sc-status-hints[data-dsh-sc-primary="pending"] .dsh-sc-status-hint--pending') && visualCSS.includes('.dsh-sc-status-count { display: none; }'), 'very narrow folders keep only the highest-priority status glyph')
-  assert.ok(visualCSS.includes('.dsh-sc-group-actions { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); z-index: 2;') && !/^\.dsh-sc-group-actions \{ display: flex;[^}]*width: 46px;/m.test(visualCSS), 'folder actions overlay the right edge instead of reserving a permanent 46px rail')
-  assert.ok(visualCSS.includes('.dsh-sc-group-pin.is-pinned { opacity: 1; pointer-events: auto; width: 24px; color: var(--dsw-alias-state-business-primary); }') && visualCSS.includes('.dsh-sc-group-head.has-pinned-workspace .dsh-sc-group-toggle { padding-right: 29px; }'))
-  assert.ok(!visualCSS.includes('.dsh-sc-row-color') && !visualCSS.includes('.dsh-sc-group-color') && visualCSS.includes('.dsh-sc-group-head .dsh-sc-group-toggle { padding-right: 53px; }'), 'low-frequency color actions stay out of row and folder action rails; coarse pointers reserve only the remaining controls')
-  assert.ok(visualCSS.includes('.dsh-sc-group-head.has-pinned-workspace .dsh-sc-group-folder:not(.has-emoji) { color: var(--dsw-alias-state-business-primary); }') && visualCSS.includes('.dsh-sc-group-toggle.is-expanded .dsh-sc-group-folder { color: var(--dsh-sc-secondary); }'), 'only pinned folders use the accent folder glyph; ordinary open and closed folders stay neutral')
-  assert.ok(visualCSS.includes('.dsh-sc-group-head:hover .dsh-sc-status-hints, .dsh-sc-group-head:focus-within .dsh-sc-status-hints,') && visualCSS.includes('.dsh-sc-group-head:focus-within > .dsh-sc-group-toggle .dsh-sc-count { opacity: 0; }'), 'hovering reveals controls over faded stats without changing their space or causing title jump')
-  const timeHeadMatch = visualCSS.match(/\n\.dsh-sc-time-head \{([^}]*)\}/)
-  assert.ok(timeHeadMatch && /font-size:\s*13px;/.test(timeHeadMatch[1]) && /line-height:\s*18px;/.test(timeHeadMatch[1]) && /font-weight:\s*500;/.test(timeHeadMatch[1]), 'time headings use the quiet 13px medium scale below 14px workspace names')
-  assert.ok(visualCSS.includes('.dsh-sc-time-calendar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 15px; height: 15px; color: var(--dsh-sc-secondary); }'))
-  assert.ok(visualCSS.includes('.dsh-sc-time-count { flex: none; color: var(--dsh-sc-secondary); font-size: 12px; line-height: 17px; font-weight: 400; font-variant-numeric: tabular-nums; }'), 'time counts are weak tabular auxiliary text')
-  assert.ok(visualCSS.includes('.dsh-sc-pinned-section { min-width: 0; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid') && visualCSS.includes('.dsh-sc-filters { display: flex; align-items: center; gap: 4px; padding: 0 0 2px; margin-bottom: 2px; border-bottom: 1px solid'), 'only one light divider separates filters, global pins, time groups, and dock')
-  assert.ok(/\.dsh-sc-dock \{[^}]*max-height: min\(28vh, 200px\);[^}]*background: transparent; box-shadow: none;/.test(visualCSS), 'activity region keeps its bounded height, transparent base, and no shadow')
-  assert.ok(visualCSS.includes('.dsh-sc-dock-head [data-dsh-sc-status-icon="pending"] { color: var(--dsw-alias-state-warn-primary); }') && visualCSS.includes('.dsh-sc-dock-count .dsh-sc-status-glyph { color: inherit; }'))
-  assert.ok(visualCSS.includes('@container (max-width: 320px) {\n  .dsh-sc-dock .dsh-sc-dock-counts { gap: 4px; }\n  .dsh-sc-dock .dsh-sc-dock-count-name { display: none; }'))
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row-ws,') && visualCSS.includes('@container (max-width: 260px)') && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row-branch-name,'), 'narrow rows progressively drop workspace names, branch names, and snippets before squeezing the title')
-  assert.ok(visualCSS.includes('.dsh-sc-portal-root, .dsh-sc-dock-root { background: transparent; }') && visualCSS.includes('.dsh-sc-workspace-group-body::before {') && !visualCSS.includes('--dsh-sc-row-surface'), 'transparent theme surfaces, hierarchy guide line, and no card background remain intact')
+  assert.ok(visualCSS.includes('@container (max-width: 320px) {\n  .dsh-sc-dock .dsh-sc-dock-counts { gap: 4px; }\n  .dsh-sc-dock .dsh-sc-dock-count-name { display: none; }\n}'))
+  assert.ok(visualCSS.includes('@media (prefers-reduced-motion: reduce)') && visualCSS.includes('.dsh-sc-no-anim *, .dsh-sc-no-anim *::before, .dsh-sc-no-anim *::after { animation: none !important; transition: none !important; }') && visualCSS.includes('html[data-dsh-sc-animations="off"] .dsh-sc-status-glyph[data-dsh-sc-status-icon="running"],\nhtml[data-dsh-sc-animations="off"] .dsh-sc-vtab-leading.is-state.is-running .dsh-sc-vtab-state-dot { animation: none !important; }'), 'reduced motion and animation toggles stop transitions and the CSS status rings without timers')
+  assert.ok(visualCSS.includes('.dsh-sc-portal-root, .dsh-sc-dock-root { background: transparent; }') && !visualCSS.includes('--dsh-sc-row-surface'), 'transparent theme surfaces remain intact')
+  assert.ok(!visualCSS.includes('.dsh-sc-compact .dsh-sc-row {') && !visualCSS.includes('.dsh-sc-compact .dsh-sc-group-head'), 'legacy compact specificity overrides are gone instead of being stacked under the density tokens')
 })
 
 test('session row markup places title alone, state on the right of the meta line, and actions outside the open control', () => {
@@ -1651,10 +1652,25 @@ test('dock and collapsed group hints show status names, and narrow counts keep e
   const rendered = document.createElement('div')
   rendered.innerHTML = html
   const tab = name => rendered.querySelector(`.dsh-sc-filter-tab--${name}`)
-  assert.ok(tab('all').querySelector('.dsh-sc-tab-label') && !tab('all').querySelector('.dsh-sc-filter-icon'), 'All keeps its text label')
-  assert.ok(tab('running').querySelector('[data-icon="play"]') && !tab('running').querySelector('.dsh-sc-tab-label'))
-  assert.ok(tab('pending').querySelector('[data-icon="check-circle"]') && !tab('pending').querySelector('.dsh-sc-tab-label'))
-  assert.ok(tab('unread').querySelector('[data-icon="mail-unread"]') && !tab('unread').querySelector('.dsh-sc-tab-label'))
+  assert.ok(tab('all').querySelector('.dsh-sc-tab-label') && !tab('all').querySelector('.dsh-sc-filter-icon'), 'All keeps its text-only label')
+  for (const [name, icon] of [['running', 'play'], ['pending', 'check-circle'], ['unread', 'mail-unread']]) {
+    const node = tab(name)
+    assert.ok(node.querySelector(`[data-icon="${icon}"]`), `${name} keeps its semantic status glyph`)
+    const label = node.querySelector('.dsh-sc-tab-label')
+    assert.ok(label, `${name} also carries a readable text label instead of being icon-only`)
+    assert.ok(label.querySelector('.dsh-sc-tab-label-full') && label.querySelector('.dsh-sc-tab-label-short'), `${name} offers full and short labels`)
+    assert.equal(label.querySelector('.dsh-sc-tab-label-short').getAttribute('aria-hidden'), 'true')
+  }
+  assert.equal(tab('running').querySelector('.dsh-sc-tab-label-full').textContent, '运行中')
+  assert.equal(tab('running').querySelector('.dsh-sc-tab-label-short').textContent, '运行')
+  assert.equal(tab('pending').querySelector('.dsh-sc-tab-label-full').textContent, '待确认')
+  assert.equal(tab('pending').querySelector('.dsh-sc-tab-label-short').textContent, '确认')
+  assert.equal(tab('unread').querySelector('.dsh-sc-tab-label-full').textContent, '未读')
+  assert.equal(tab('all').querySelector('.dsh-sc-tab-label-full').textContent, '全部')
+  assert.equal(tab('all').querySelector('.dsh-sc-tab-label-short').textContent, '全部')
+  assert.ok(visualCSS.includes('@container (max-width: 340px) {\n  .dsh-sc-sidebar .dsh-sc-filter-icon { display: none; }\n}'), 'medium widths drop filter glyphs before the readable text')
+  assert.ok(visualCSS.includes('  .dsh-sc-filter-tabs .dsh-sc-tab-label-full { display: none; }\n  .dsh-sc-filter-tabs .dsh-sc-tab-label-short { display: inline; }'), 'the narrowest filter bar switches to short labels, never to icon-only tabs')
+  assert.ok(!/\.dsh-sc-filter-tabs \.dsh-sc-tab-label \{[^}]*display:\s*none/.test(visualCSS), 'filter text labels are never hidden wholesale')
   for (const name of ['running', 'pending', 'unread']) {
     assert.equal(tab(name).querySelector('.dsh-sc-filter-icon').getAttribute('aria-hidden'), 'true')
     assert.ok(tab(name).getAttribute('title').includes(tab(name).getAttribute('aria-label')))
@@ -2874,7 +2890,8 @@ test('Locate reports a blocked collapsed time group when auto-expand is disabled
     await flush(30)
     assert.equal(c.stores.view.getSnapshot().collapsed['time-group:month'], true)
     const target = document.querySelector('.dsh-sc-time-group[data-dsh-sc-time-group="month"] .dsh-sc-row[data-session-id="wm"]')
-    assert.equal(target.classList.contains('is-located'), false)
+    assert.equal(target, null, 'an initially collapsed time group does not mount its hidden rows')
+    assert.equal(document.querySelector('.dsh-sc-row.is-located'), null)
     const toast = document.querySelector('[data-toast]')
     assert.ok(toast && toast.textContent.includes('目标会话位于折叠区域；已关闭定位时自动展开。'))
   } finally {
@@ -3695,7 +3712,9 @@ test('whole-workspace collapse hides list chrome and shows live unique scope sta
     assert.equal(document.querySelector('[data-dsh-sc-scope-hints]'), null)
     assert.ok(document.querySelector('.dsh-sc-topbar-view-toggle'))
     assert.ok(document.querySelector('.dsh-sc-filters'))
-    assert.ok(document.querySelector('.dsh-sc-workspace-group-body'))
+    assert.equal(document.querySelector('.dsh-sc-workspace-group-body'), null, 'groups inside an initially collapsed time bucket stay unmounted')
+    assert.equal(document.querySelector('.dsh-sc-group-section'), null)
+    assert.ok(document.querySelector('.dsh-sc-folder-time-group[data-dsh-sc-time-group="yesterday"]'))
     const arrow = document.querySelector('.dsh-sc-workspace-collapse-toggle')
     await act(async () => { click(arrow) })
     await flush(5)
@@ -3706,6 +3725,7 @@ test('whole-workspace collapse hides list chrome and shows live unique scope sta
     assert.equal(document.querySelector('.dsh-sc-filters'), null, 'status filters fold with the workspace list')
     assert.equal(document.querySelector('.dsh-sc-search-row'), null)
     assert.equal(document.querySelector('.dsh-sc-workspace-group-body'), null)
+    assert.equal(document.querySelector('.dsh-sc-folder-time-groups'), null)
     assert.equal(document.querySelector('.dsh-sc-time-group'), null)
     assert.equal(document.querySelector('.dsh-sc-sidebar .dsh-sc-row[data-session-id="wt"]'), null)
     assert.equal(document.querySelector('.dsh-sc-workspace-new'), null)
@@ -3748,10 +3768,16 @@ test('whole-workspace collapse hides list chrome and shows live unique scope sta
     assert.equal(document.querySelector('[data-dsh-sc-scope-hints]'), null)
     assert.ok(document.querySelector('.dsh-sc-topbar-view-toggle'))
     assert.equal(document.querySelector('.dsh-sc-filter-tab--unread').getAttribute('aria-pressed'), 'true')
+    const yesterday = Array.from(document.querySelectorAll('.dsh-sc-time-group')).find(node => node.getAttribute('data-dsh-sc-time-group') === 'yesterday')
+    assert.ok(yesterday)
+    assert.equal(yesterday.getAttribute('data-dsh-sc-time-group-collapsed'), 'true')
+    assert.equal(yesterday.querySelector('.dsh-sc-group-section'), null, 'a folded time bucket does not mount its workspace folders')
+    await act(async () => { click(yesterday.querySelector('.dsh-sc-time-head.has-toggle')) })
+    await flush(5)
+    assert.equal(yesterday.getAttribute('data-dsh-sc-time-group-collapsed'), 'false')
     const w2Head = Array.from(document.querySelectorAll('.dsh-sc-group-head')).find(node => node.textContent.includes('Two'))
     assert.ok(w2Head)
     assert.equal(w2Head.querySelector('.dsh-sc-group-toggle').getAttribute('aria-expanded'), 'false')
-    assert.ok(Array.from(document.querySelectorAll('.dsh-sc-time-group')).some(node => node.getAttribute('data-dsh-sc-time-group') === 'yesterday' && node.getAttribute('data-dsh-sc-time-group-collapsed') === 'true'))
     assert.ok(document.querySelector('.dsh-sc-pinned-section .dsh-sc-row[data-session-id="gt"]'))
     assert.ok(document.querySelector('[data-dsh-sc-dock]'))
   } finally {
@@ -4908,7 +4934,7 @@ test('activity empty state, compact counts, and narrow icon badge share the same
     const dock = document.querySelector('[data-dsh-sc-dock]')
     assert.ok(!dock.hasAttribute('data-dsh-sc-dock-empty'))
     assert.ok(dock.textContent.includes('待确认') && dock.textContent.includes('未读') && dock.textContent.includes('运行中'))
-    assert.ok(visualCSS.includes('.dsh-sc-dock-count--pending { color: var(--dsw-alias-state-warn-primary); }'))
+    assert.ok(visualCSS.includes('.dsh-sc-dock-count--pending { color: var(--dsh-sc-warn-ink); }'))
     assert.equal(dock.querySelectorAll('.dsh-sc-dock-row').length, 4)
     await act(async () => { click(dock.querySelector('.dsh-sc-dock-toggle')) })
     assert.ok(dock.querySelector('.dsh-sc-dock-toggle').getAttribute('aria-expanded') === 'false')
@@ -5055,7 +5081,7 @@ test('locating a session hidden behind a workspace preview expands only the need
     const located = document.querySelector('.dsh-sc-row[data-session-id="p8"].is-located')
     assert.ok(located, 'locator reveals and highlights the target row')
     assert.ok(located.closest('[data-dsh-sc-workspace-id="parent"]'))
-    assert.ok(visualCSS.includes('box-shadow: inset 0 0 0 2px var(--dsw-alias-state-business-primary);'))
+    assert.ok(visualCSS.includes('box-shadow: inset 0 0 0 2px var(--dsh-sc-accent);'))
     assert.ok(visualCSS.includes('@keyframes dsh-sc-locate-pulse'))
   } finally {
     await unmount(root)
@@ -5288,7 +5314,8 @@ test('always display keeps a one-line idle title and respects manual dock collap
     root = await mount(hidden.element, document.getElementById('native-parent').nextElementSibling)
     assert.equal(document.querySelector('[data-dsh-sc-dock]'), null)
     assert.equal(document.querySelector('[data-dsh-sc-dock-root]'), null)
-    assert.equal(document.querySelectorAll('.dsh-sc-filter-tab').length, 6, 'hiding the dock does not hide status and annotation filters')
+    assert.equal(document.querySelectorAll('.dsh-sc-filter-tab').length, 4, 'hiding the dock keeps the four primary status filters')
+    assert.ok(document.querySelector('.dsh-sc-advanced-filter-btn'), 'annotation, pinned, branch and archive filters stay reachable from the compact secondary menu')
     assert.equal(document.querySelector('#dsh-sc-filter-running').getAttribute('aria-label'), '运行中 1')
     assert.ok(document.querySelector('.dsh-sc-dock-root') === null)
     await unmount(root)
@@ -5335,7 +5362,7 @@ test('region headers share arrow, icon, title, and right-aligned counts with ind
     const topArrow = topbar.querySelector('.dsh-sc-workspace-menu > .dsh-sc-region-arrow')
     const topIcon = topbar.querySelector('.dsh-sc-workspace-btn > .dsh-sc-region-icon')
     assert.ok(topArrow && topIcon && topbar.querySelector('.dsh-sc-workspace-btn > .dsh-sc-region-title'))
-    assert.ok(visualCSS.includes('.dsh-sc-region-header {') && visualCSS.includes('--dsh-sc-region-title-size: 14px;') && visualCSS.includes('min-height: var(--dsh-sc-region-height, 30px);') && visualCSS.includes('padding: 0 var(--dsh-sc-region-pad-x, 12px);'))
+    assert.ok(visualCSS.includes('.dsh-sc-region-header {') && visualCSS.includes('--dsh-sc-region-title-size: 12px;') && visualCSS.includes('min-height: var(--dsh-sc-region-height, 32px);') && visualCSS.includes('padding: 0 var(--dsh-sc-region-pad-x, 10px);'))
 
     await act(async () => { click(topbar.querySelector('.dsh-sc-search-toggle')) })
     assert.equal(c.stores.view.getSnapshot().workspacesCollapsed, false, 'an internal toolbar action never folds the workspace region')
@@ -5417,7 +5444,7 @@ test('global pinned sessions stay complete and ordered across views while pinned
     const wsB = pinnedSection().querySelector('[data-dsh-sc-global-pin-token="session:b"] .dsh-sc-row-ws')
     assert.ok(wsC && wsC.textContent.includes('Two'), 'global session shows owning workspace even when ordinary workspace labels are disabled')
     assert.ok(wsB && wsB.textContent.includes('One'))
-    assert.ok(visualCSS.includes('.dsh-sc-pinned-section .dsh-sc-row-ws { color: var(--dsh-sc-tertiary); opacity: .92; }'), 'workspace subtitle uses weakened theme text')
+    assert.ok(visualCSS.includes('.dsh-sc-pinned-section .dsh-sc-row-ws { color: var(--dsh-sc-secondary); }') && visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-ws { display: inline-flex; flex: 0 1 auto; max-width: 100%; min-width: 0; overflow: hidden; color: var(--dsh-sc-secondary); }'), '11px workspace subtitles keep the secondary ink and full opacity for readable contrast')
   }
   try {
     assertTop('all workspaces grouped default')
@@ -5656,7 +5683,7 @@ test('global pinned rows stay title-first without a leading pinned button, keep 
     assert.equal(longA.querySelector('.dsh-sc-row-ws').getAttribute('title'), longHint, 'hovering the weakened workspace text still exposes full title and workspace')
     assert.equal(longA.querySelector('.dsh-sc-row-ws').textContent, 'One')
     assert.equal(globalC.querySelector('.dsh-sc-row-ws').textContent, 'Two')
-    assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-aux {') && visualCSS.includes('flex: 0 1000 auto; max-width: 20%;') && !visualCSS.includes('.dsh-sc-row-global-pin {'), 'shrink-first 20%-capped workspace label remains theme-styled without the removed leading pin')
+    assert.ok(visualCSS.includes('.dsh-sc-global-pin-row .dsh-sc-row-aux {') && visualCSS.includes('flex: 0 0 auto; max-width: 66px; min-width: 0; margin-left: 4px; gap: 0;') && !visualCSS.includes('.dsh-sc-row-global-pin {'), 'the pinned workspace subtitle keeps its theme styling and a readable capped width without shrinking to a residual fragment')
 
     await act(async () => { click(longA.querySelector('.dsh-sc-row-actions .dsh-sc-row-pin--global')) })
     await flush(10)
@@ -5705,11 +5732,13 @@ test('folder rows expose live semantic status summaries and keep their shared co
     assert.equal(folder('w2').querySelector('.dsh-sc-group-pin').classList.contains('is-pinned'), true)
     assert.equal(folder('w1').querySelector('.dsh-sc-group-head').classList.contains('has-pinned-workspace'), false)
     assert.ok(folder('w1').querySelector('.dsh-sc-group-folder [data-icon="folder-open"]'))
-    assert.ok(visualCSS.includes('.dsh-sc-group-head.has-pinned-workspace .dsh-sc-group-folder:not(.has-emoji) { color: var(--dsw-alias-state-business-primary); }')
-      && visualCSS.includes('.dsh-sc-group-toggle.is-expanded .dsh-sc-group-folder { color: var(--dsh-sc-secondary); }'),
-    'only pinned folder glyphs receive the accent; unpinned open folders stay neutral')
-    assert.ok(visualCSS.includes('.dsh-sc-group-actions { position: absolute; right: 3px;') && !/^\.dsh-sc-group-actions \{ display: flex;[^}]*width: 46px;/m.test(visualCSS),
-      'inactive folder actions no longer reserve a permanent rail')
+    assert.ok(visualCSS.includes('.dsh-sc-group-head.has-pinned-workspace .dsh-sc-group-folder:not(.has-emoji) { color: var(--dsh-sc-accent); }')
+      && visualCSS.includes('.dsh-sc-group-section:has(.dsh-sc-row.is-current) > .dsh-sc-group-head .dsh-sc-group-folder:not(.has-emoji) { color: var(--dsh-sc-accent); }')
+      && visualCSS.includes('.dsh-sc-group-leading { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 20px; color: var(--dsh-sc-secondary); }')
+      && !visualCSS.includes('.dsh-sc-group-toggle.is-expanded .dsh-sc-group-folder'),
+    'only pinned and current-workspace folder glyphs receive the accent; other folder glyphs inherit the neutral icon slot')
+    assert.ok(visualCSS.includes('.dsh-sc-group-actions { display: flex; flex: none;') && !/^\.dsh-sc-group-actions \{[^}]*position: absolute;/m.test(visualCSS),
+      'folder actions take a stable flex slot so they never cover the title')
 
     await act(async () => { click(folder('w2').querySelector('.dsh-sc-group-toggle')) })
     await flush(280)
@@ -5751,7 +5780,7 @@ test('activity region uses the shared title, semantic status icons, and non-redu
     const tooltip = pending.getAttribute('title')
     assert.ok(tooltip.includes('Gamma') && tooltip.includes('等待审批') && tooltip.includes('Two') && tooltip.includes('更新时间：'), 'tooltip supplements the exact waiting state, workspace, and time')
     assert.ok(visualCSS.includes('max-height: min(28vh, 200px)') && visualCSS.includes('overflow-y: auto; scrollbar-width: thin;'), 'activity list remains internally scrollable within its bounded footer footprint')
-    assert.ok(visualCSS.includes('.dsh-sc-dock .dsh-sc-dock-row-title { font-size: 14px; line-height: 19px; font-weight: 400; }'))
+    assert.ok(visualCSS.includes('.dsh-sc-dock-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 400; }'))
     assert.ok(visualCSS.includes('.dsh-sc-dock-row { padding-top: var(--dsh-sc-dock-row-pad-y, 4px); padding-bottom: var(--dsh-sc-dock-row-pad-y, 4px); }'))
   } finally {
     await unmount(root)
@@ -5931,9 +5960,10 @@ test('color tags persist through the dedicated storage key and remain theme-awar
   for (const key of core.COLOR_KEYS) {
     assert.ok(visualCSS.includes(`.dsh-sc-tint-${key} { --dsh-sc-tint:`), `missing translucent palette token ${key}`)
   }
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint {') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 14%, transparent);'))
-  assert.ok(visualCSS.includes('.dsh-sc-group-section.dsh-sc-has-tint > .dsh-sc-group-head {') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 13%, transparent);'))
-  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint.is-current,') && visualCSS.includes('var(--dsw-alias-interactive-bg-active)'), 'selected state retains the theme interactive color beneath the tint')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint {') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 8%, transparent);'))
+  assert.ok(visualCSS.includes('.dsh-sc-group-section.dsh-sc-has-tint > .dsh-sc-group-head {') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 7%, transparent);'))
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint.is-current,') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 9%, var(--dsh-sc-hover));'), 'selected tinted rows keep their tint over the neutral hover surface')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint.is-located {') && visualCSS.includes('box-shadow: inset 0 0 0 2px var(--dsh-sc-accent);'), 'tinted located rows keep the accent highlight ring')
 })
 
 test('provider icons follow live composer selection, durable projections, and the optional setting without inventing badges or leaking observations', async () => {
@@ -6059,6 +6089,219 @@ test('provider icons follow live composer selection, durable projections, and th
     assert.equal(badge('b').getAttribute('data-dsh-sc-provider'), 'anthropic')
     assert.equal(badge('b').getAttribute('data-dsh-sc-model'), 'claude-opus-5')
     assert.equal(document.querySelectorAll('.dsh-sc-provider-badge').length, 3)
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('local search ignores IME-composing Escape and clear returns focus for immediate typing', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ config: { animations: false } })
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  const rowIds = () => Array.from(document.querySelectorAll('.dsh-sc-sidebar .dsh-sc-row[data-session-id]'))
+    .map(node => node.getAttribute('data-session-id'))
+  const composingKey = (element, key, init) => {
+    const event = new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+    element.dispatchEvent(event)
+    return event
+  }
+  try {
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(30)
+    const field = document.querySelector('.dsh-sc-search-input')
+    assert.equal(document.activeElement, field)
+    await act(async () => { input(field, 'Beta') })
+    assert.deepEqual(rowIds(), ['b'])
+
+    let bubbled = 0
+    const watch = () => { bubbled += 1 }
+    document.addEventListener('keydown', watch)
+    try {
+      for (const [name, init] of [['composition flag', { isComposing: true }], ['legacy 229', { keyCode: 229, which: 229 }]]) {
+        let event
+        await act(async () => { event = composingKey(field, 'Escape', init) })
+        await flush(0)
+        assert.equal(event.defaultPrevented, false, name + ': composing Escape must not be intercepted')
+        assert.equal(document.querySelector('.dsh-sc-search-input'), field, name + ': search stays open')
+        assert.equal(field.value, 'Beta', name + ': the IME query is not cleared')
+        assert.deepEqual(rowIds(), ['b'], name + ': the filtered list is unchanged')
+        assert.equal(document.activeElement, field, name + ': the IME keeps input focus')
+      }
+      assert.equal(bubbled, 2, 'composing Escape reaches the browser instead of being swallowed')
+    } finally {
+      document.removeEventListener('keydown', watch)
+    }
+
+    let plain
+    await act(async () => { plain = composingKey(field, 'Escape', {}) })
+    await flush(10)
+    assert.equal(plain.defaultPrevented, true, 'ordinary Escape still closes search')
+    assert.equal(document.querySelector('.dsh-sc-search-input'), null)
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'])
+    assert.equal(document.activeElement, document.querySelector('.dsh-sc-search-toggle'))
+
+    await act(async () => { click(document.querySelector('.dsh-sc-search-toggle')) })
+    await flush(20)
+    const second = document.querySelector('.dsh-sc-search-input')
+    const originalFocus = second.focus.bind(second)
+    const focusCalls = []
+    second.focus = options => { focusCalls.push(options); originalFocus(options) }
+    await act(async () => { input(second, 'Beta') })
+    assert.deepEqual(rowIds(), ['b'])
+    const clear = document.querySelector('.dsh-sc-search-clear')
+    assert.ok(clear)
+    assert.equal(clear.getAttribute('aria-label'), '清除搜索内容')
+    await act(async () => { clear.focus() })
+    assert.equal(document.activeElement, clear)
+    // Native Enter/Space activation on a button dispatches a detail-0 click.
+    await act(async () => { clear.click() })
+    assert.equal(document.querySelector('.dsh-sc-search-input'), second, 'clear keeps the field mounted')
+    assert.equal(second.value, '')
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'], 'clearing restores the full list')
+    assert.equal(document.querySelector('.dsh-sc-search-clear'), null)
+    assert.equal(document.activeElement, second, 'keyboard clear hands focus back to the field')
+    assert.deepEqual(focusCalls, [{ preventScroll: true }], 'focus returns without scrolling the list')
+    await act(async () => { input(second, 'Gamma') })
+    assert.equal(second.value, 'Gamma', 'the same field accepts the next query immediately')
+    assert.deepEqual(rowIds(), ['c'])
+    assert.equal(document.activeElement, second)
+
+    await act(async () => { click(document.querySelector('.dsh-sc-search-clear')) })
+    assert.equal(second.value, '')
+    assert.deepEqual(rowIds(), ['a', 'b', 'c', 'd'])
+    assert.equal(document.activeElement, second, 'pointer clear also hands focus back to the field')
+    assert.equal(focusCalls.length, 2)
+    assert.deepEqual(focusCalls[1], { preventScroll: true })
+    await act(async () => { input(second, 'Delta') })
+    assert.deepEqual(rowIds(), ['d'], 'typing continues to filter after both clear paths')
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('inline rename ignores IME-composing keys until composition ends', async () => {
+  setupDom({ header: false })
+  const c = createHarness({ config: { animations: false } })
+  const renames = []
+  c.services.sessions.using = async (id, _options, operation) => {
+    const result = await operation({
+      binding: { session: { rename: async title => { renames.push({ id, title }); return { ok: true } } } },
+    })
+    return result ?? { ok: true }
+  }
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    const title = document.querySelector('.dsh-sc-row[data-session-id="a"] .dsh-sc-row-title')
+    await act(async () => { title.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+    await flush(2)
+    const editor = document.querySelector('.dsh-sc-rename-input')
+    assert.ok(editor)
+    assert.equal(document.activeElement, editor)
+    await act(async () => { input(editor, 'Alpha 拼音候选') })
+
+    let bubbled = 0
+    const watch = () => { bubbled += 1 }
+    document.addEventListener('keydown', watch)
+    try {
+      for (const init of [{ isComposing: true }, { keyCode: 229, which: 229 }]) {
+        let event
+        await act(async () => {
+          event = new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init })
+          editor.dispatchEvent(event)
+        })
+        await flush(0)
+        assert.equal(event.defaultPrevented, false, 'composing Escape is not prevented')
+        assert.equal(document.querySelector('.dsh-sc-rename-input'), editor, 'composing Escape does not cancel rename')
+        assert.equal(editor.value, 'Alpha 拼音候选')
+        assert.equal(document.activeElement, editor)
+        assert.deepEqual(renames, [])
+      }
+      assert.equal(bubbled, 2, 'the input method key bubbles out instead of being swallowed')
+      const composingEnter = new dom.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })
+      await act(async () => { editor.dispatchEvent(composingEnter) })
+      await flush(5)
+      assert.equal(composingEnter.defaultPrevented, false)
+      assert.equal(document.querySelector('.dsh-sc-rename-input'), editor, 'Enter during composition does not save the rename')
+      assert.deepEqual(renames, [])
+    } finally {
+      document.removeEventListener('keydown', watch)
+    }
+
+    await act(async () => { keydown(editor, 'Escape') })
+    await flush(5)
+    assert.equal(document.querySelector('.dsh-sc-rename-input'), null, 'ordinary Escape still cancels rename')
+    assert.deepEqual(renames, [])
+  } finally {
+    await unmount(root)
+  }
+})
+
+test('English filter tabs use real short labels with a wider breakpoint while keeping full accessible names', async () => {
+  const english = { subscribe: () => () => {}, bind: () => key => core.DICTS.en[key] ?? key }
+  setupDom({ header: false })
+  const c = createHarness({ locale: english, config: { animations: false } })
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    const tabs = document.querySelector('.dsh-sc-filter-tabs')
+    assert.ok(tabs.classList.contains('is-en'), 'the English dictionary opts into the wider narrow-layout rules')
+    const tab = name => document.querySelector('.dsh-sc-filter-tab--' + name)
+    for (const [name, full, short, title] of [
+      ['all', 'All', 'All', 'All 4'],
+      ['running', 'Running', 'Run', 'Running 1'],
+      ['pending', 'Pending', 'Wait', 'Pending 1'],
+      ['unread', 'Unread', 'New', 'Unread 1'],
+    ]) {
+      const button = tab(name)
+      assert.equal(button.querySelector('.dsh-sc-tab-label-full').textContent, full)
+      assert.equal(button.querySelector('.dsh-sc-tab-label-short').textContent, short)
+      assert.equal(button.querySelector('.dsh-sc-tab-label-short').getAttribute('aria-hidden'), 'true')
+      assert.equal(button.getAttribute('aria-label'), title, 'the full word and count stay in the accessible name')
+      assert.equal(button.getAttribute('title'), title, 'the full word and count stay in the title')
+    }
+    assert.ok(visualCSS.includes('@container (max-width: 300px) {\n  .dsh-sc-filter-tabs.is-en .dsh-sc-tab { gap: 2px; padding-inline: 1px; }\n}'), 'English buys space from gaps before shortening')
+    assert.ok(visualCSS.includes('@container (max-width: 281px) {\n  .dsh-sc-filter-tabs.is-en .dsh-sc-tab-label-full { display: none; }\n  .dsh-sc-filter-tabs.is-en .dsh-sc-tab-label-short { display: inline; }\n}'), 'English switches to real short words only when full words no longer fit')
+    await act(async () => { click(tab('running')) })
+    assert.equal(c.stores.view.getSnapshot().filter, 'running')
+    assert.equal(tab('running').getAttribute('aria-pressed'), 'true')
+  } finally {
+    await unmount(root)
+  }
+
+  setupDom({ header: false })
+  const chinese = createHarness({ config: { animations: false } })
+  const zhRoot = await mount(chinese.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    assert.equal(document.querySelector('.dsh-sc-filter-tabs').classList.contains('is-en'), false, 'Chinese keeps its original breakpoints')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--running .dsh-sc-tab-label-full').textContent, '运行中')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--running .dsh-sc-tab-label-short').textContent, '运行')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--running').getAttribute('title'), '运行中 1')
+  } finally {
+    await unmount(zhRoot)
+  }
+})
+
+test('workspace trigger slots can shrink and coarse-pointer rows keep 28px targets with pins reachable from More', async () => {
+  assert.ok(visualCSS.includes('.dsh-sc-workspace-menu > :has(.dsh-sc-workspace-btn) { flex: 0 1 auto; min-width: 0; max-width: 100%; }'), 'the Menu wrapper around the workspace trigger shrinks with the row')
+  assert.ok(visualCSS.includes('.dsh-sc-workspace-btn > :not(.dsh-sc-workspace-name) { flex: none; }'), 'the workspace glyph and chevron never compress')
+  assert.ok(visualCSS.includes('@media (hover: none), (pointer: coarse) {'), 'coarse-pointer rules cover hover-none and coarse primary pointers')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row .dsh-sc-row-open { align-self: stretch; min-height: var(--dsh-sc-row-height, 32px); }'), 'the real open target fills the visual row height')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row .dsh-sc-row-action { width: 28px; height: 28px; opacity: 1; pointer-events: auto; }'), 'coarse-pointer row actions use 28px hit targets')
+  assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row:not(:has(.dsh-sc-row-action[data-dsh-sc-row-pin]:focus-visible)) .dsh-sc-row-action[data-dsh-sc-row-pin]:not(.is-active) {\n    width: 0; opacity: 0; pointer-events: none;\n  }'), 'inactive pins fold into More unless they own keyboard focus')
+  assert.equal(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row-action[data-dsh-sc-row-pin]:not(.is-active) { display: inline-flex; }'), false, 'the old always-visible coarse pin rail is gone')
+
+  setupDom({ header: false })
+  const c = createHarness({ config: { animations: false } })
+  const root = await mount(c.element, document.getElementById('native-parent').nextElementSibling)
+  try {
+    const row = document.querySelector('.dsh-sc-row[data-session-id="a"]')
+    await act(async () => { click(row.querySelector('.dsh-sc-row-more')) })
+    const items = Array.from(row.querySelectorAll('[data-menu-item]'))
+    const item = id => items.find(node => node.getAttribute('data-menu-item') === id)
+    assert.ok(item('pin:global') && item('pin:workspace'), 'inactive quick pins stay reachable from the row More menu')
+    await act(async () => { click(item('pin:workspace')) })
+    await flush(5)
+    assert.deepEqual(c.calls.pin, ['a'])
+    assert.equal(c.stores.view.getSnapshot().pinScopes.a, 'workspace')
   } finally {
     await unmount(root)
   }

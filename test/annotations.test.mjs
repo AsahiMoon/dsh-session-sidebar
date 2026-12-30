@@ -477,9 +477,10 @@ test('saving writes tags, flags, and note; badges and counts update', async () =
     assert.ok(row.textContent.includes('#修复'), 'rows show tags without crowding the title')
     assert.equal(row.querySelector('.dsh-sc-row-title')?.textContent, 'Alpha', 'badges never take over the title')
     assert.ok(row.querySelector('.dsh-sc-row-tags').title.includes('先跑测试'), 'the note is only a hover hint')
-    const favoriteTab = document.querySelector('.dsh-sc-filter-tab--favorite')
-    assert.ok(favoriteTab, 'the filter bar exposes a favorite tab')
-    assert.ok(favoriteTab.textContent.includes('1'), 'the favorite count updates')
+    await act(async () => { click(document.querySelector('.dsh-sc-advanced-filter-btn')) })
+    const favoriteEntry = document.querySelector('[data-menu-item="filter:favorite"]')
+    assert.ok(favoriteEntry, 'the compact secondary filter menu exposes favorites')
+    assert.ok(favoriteEntry.textContent.includes('1'), 'the favorite count updates')
   } finally {
     await unmount(root)
   }

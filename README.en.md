@@ -2,7 +2,7 @@
 
 [中文](README.md) | **English**
 
-A compact session sidebar for DeepSeek Harness (DSH). It organizes workspaces, time groups, status filters, pins, provider icons, color tags, search, folders, activity, and context actions in one place. Current version: **0.36.1**.
+A compact session sidebar for DeepSeek Harness (DSH). It organizes workspaces, time groups, status filters, pins, provider icons, color tags, search, folders, activity, and context actions in one place. Current version: **0.40.1**.
 
 > For DSH 0.3.x. Screenshots use synthetic demo data.
 

@@ -91,6 +91,118 @@ test('cached row derivation reuses unaffected rows and instances across status-o
   assert.equal(cache.rows.size, 900, 'removed sessions are pruned from the row cache')
 })
 
+function resetDiagnostics() {
+  for (const key of Object.keys(core.GROUP_DIAGNOSTICS)) core.GROUP_DIAGNOSTICS[key] = 0
+}
+
+test('row cache fast path refreshes state without skipping title, unread, visit or annotation changes', () => {
+  const f = fixture(4, 5)
+  const files = { folders: { folders: [] }, rememberedUnread: new Set(), t }
+  const cache = { rows: new Map(), meta: null, result: null }
+  const first = core.buildAllRows({ ...f, ...files, cache })
+  const total = first.length
+  const hot = f.list.ids[0]
+  const idle = f.list.ids[1]
+
+  const statuses = new Map(f.statuses)
+  statuses.set(hot, { running: true, completionUnread: false, pendingInteraction: undefined })
+  resetDiagnostics()
+  const running = core.buildAllRows({ ...f, ...files, statuses, cache })
+  assert.notEqual(running, first)
+  assert.equal(running.find(row => row.id === hot).state.primary, 'running')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFastPaths, total)
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFullRows, 0, 'a status-only publication uses cached structural fields')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheStateRebuilds, 1, 'only the session whose state signature changed rebuilds state')
+  assert.equal(running.filter((row, index) => row !== first[index]).length, 1)
+
+  // A fresh status object with identical values must not churn the row array.
+  resetDiagnostics()
+  const sameValueStatuses = new Map(statuses)
+  sameValueStatuses.set(hot, { ...statuses.get(hot) })
+  assert.equal(core.buildAllRows({ ...f, ...files, statuses: sameValueStatuses, cache }), running)
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheStateRebuilds, 0)
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFullRows, 0)
+
+  // A real title update after a fast-path publication still rebuilds that row.
+  const titledList = {
+    ...f.list,
+    byId: { ...f.list.byId, [hot]: { ...f.list.byId[hot], displayTitle: 'Renamed after status' } },
+  }
+  resetDiagnostics()
+  const titled = core.buildAllRows({ ...f, ...files, list: titledList, statuses: sameValueStatuses, cache })
+  assert.equal(titled.find(row => row.id === hot).title, 'Renamed after status')
+  assert.equal(titled.find(row => row.id === hot).state.primary, 'running')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFullRows, 1, 'the changed summary goes through the full row path')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFastPaths, total - 1)
+
+  // Remembered unread changes the same session state inputs without changing statuses.
+  resetDiagnostics()
+  const unreadSet = new Set([idle])
+  const unread = core.buildAllRows({
+    ...f, ...files, list: titledList, statuses: sameValueStatuses, rememberedUnread: unreadSet, cache,
+  })
+  assert.equal(unread.find(row => row.id === idle).state.primary, 'unread')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheStateRebuilds, 1)
+  resetDiagnostics()
+  const readAgain = core.buildAllRows({
+    ...f, ...files, list: titledList, statuses: sameValueStatuses, rememberedUnread: new Set(), cache,
+  })
+  assert.notEqual(readAgain, unread)
+  assert.notEqual(readAgain.find(row => row.id === idle).state.primary, 'unread')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheStateRebuilds, 1)
+
+  // Annotations invalidate presentation independently of status.
+  resetDiagnostics()
+  const annotations = { items: { [hot]: { tags: ['urgent'], note: 'review', favorite: true, todo: true } } }
+  const annotated = core.buildAllRows({
+    ...f, ...files, list: titledList, statuses: sameValueStatuses, annotations, cache,
+  })
+  const marked = annotated.find(row => row.id === hot)
+  assert.equal(marked.favorite, true)
+  assert.equal(marked.todo, true)
+  assert.deepEqual(marked.tags, ['urgent'])
+  assert.equal(marked.note, 'review')
+  assert.equal(marked.state.primary, 'running')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFastPaths, 0, 'a new annotation snapshot takes the full comparison path')
+})
+
+test('row cache fast path never reuses a stale visited time when visit sorting is enabled', () => {
+  const f = fixture(2, 4)
+  const files = { folders: { folders: [] }, rememberedUnread: new Set(), t }
+  const cache = { rows: new Map(), meta: null, result: null }
+  const target = f.list.ids[2]
+  const first = core.buildAllRows({ ...f, ...files, visited: { seen: {} }, trackVisitedAt: false, cache })
+  const visited = { seen: { [target]: 123 } }
+  assert.equal(core.buildAllRows({ ...f, ...files, visited, trackVisitedAt: false, cache }), first,
+    'an irrelevant visit during updated sorting keeps the row snapshot')
+  const ordered = core.buildAllRows({ ...f, ...files, visited, trackVisitedAt: true, cache })
+  assert.equal(ordered.find(row => row.id === target).visitedAt, 123, 'visited sorting reads the fresh timestamp')
+  assert.notEqual(ordered.find(row => row.id === target), first.find(row => row.id === target))
+  const laterVisited = { seen: { [target]: 456 } }
+  core.buildAllRows({ ...f, ...files, visited: laterVisited, trackVisitedAt: false, cache })
+  const orderedAgain = core.buildAllRows({ ...f, ...files, visited: laterVisited, trackVisitedAt: true, cache })
+  assert.equal(orderedAgain.find(row => row.id === target).visitedAt, 456,
+    'leaving visited sorting must not let the fast path freeze the previous visit timestamp')
+})
+
+test('row cache fast path defers to the full state signature for subagent catalogs', () => {
+  const f = fixture(1, 3)
+  const parent = f.list.ids[0]
+  const child = 'child-session'
+  f.list.projectionsBySession = { [parent]: { values: { subagentCatalog: [{ id: child }] } } }
+  f.statuses.set(child, { running: false, completionUnread: false, pendingInteraction: undefined })
+  const files = { folders: { folders: [] }, rememberedUnread: new Set(), t }
+  const cache = { rows: new Map(), meta: null, result: null }
+  const first = core.buildAllRows({ ...f, ...files, cache })
+  const statuses = new Map(f.statuses)
+  statuses.set(child, { running: true, completionUnread: false, pendingInteraction: undefined })
+  resetDiagnostics()
+  const next = core.buildAllRows({ ...f, ...files, statuses, cache })
+  assert.equal(next.find(row => row.id === parent).state.childRunning, true)
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFullRows, 1, 'catalog parents always recompute child running state')
+  assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFastPaths, 2)
+})
+
 test('100, 1000, and 5000-session pipelines remain bounded and preserve unique counts', () => {
   for (const [workspaces, perWorkspace] of [[10, 10], [50, 20], [100, 50]]) {
     const f = fixture(workspaces, perWorkspace)

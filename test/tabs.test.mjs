@@ -300,6 +300,7 @@ function createHarness(options = {}) {
     colors: core.createStore(null, core.normalizeColorState(null)),
     annotations: core.createStore(ANNOTATIONS_KEY, { items: {} }, { deserialize: core.sanitizeAnnotations }),
     tabs: core.createStore(TABS_KEY, { ids: [] }, { deserialize: core.sanitizeTabsState }),
+    mru: core.createStore(core.STORAGE.mru, { buckets: {} }, { deserialize: core.sanitizeMruState }),
     tabsLayout: core.createStore(TABS_LAYOUT_KEY, { pinned: true, x: null, y: null }, { deserialize: core.sanitizeTabsLayoutState }),
     confirm: core.createStore(null, { request: null }),
     dialog: core.createStore(null, { folder: false, archived: false, settings: false, iconWorkspaceId: null, colorTarget: null, annotations: null }),
@@ -332,20 +333,21 @@ const tabClose = id => document.querySelector(`[data-dsh-sc-tab-close="${CSS.esc
 const tabBar = () => document.querySelector('[data-dsh-sc-tabs]')
 const addCurrent = () => document.querySelector('[data-dsh-sc-tab-add]')
 
-function listWithCurrent(id) {
+function listWithCurrent(id, base = baseList) {
   const byId = {}
-  for (const [key, summary] of Object.entries(baseList.byId)) {
+  for (const [key, summary] of Object.entries(base.byId)) {
     byId[key] = { ...summary, retainedBy: key === id ? { mainView: 1 } : {} }
   }
-  return { ...baseList, byId }
+  return { ...base, byId }
 }
 
 async function switchCurrent(root, element, id, overrides = null) {
+  const base = element.props.services.sessions.list.getSnapshot()
   await act(async () => {
     root.render(React.createElement(core.EnabledRuntime, {
       ...element.props,
       ...(overrides || {}),
-      useSessions: selector => selector(listWithCurrent(id)),
+      useSessions: selector => selector(listWithCurrent(id, base)),
     }))
   })
   await flush(10)
@@ -358,9 +360,11 @@ test('sanitizeTabsState dedupes, trims, caps at 8, and rejects unsafe input', ()
   assert.deepEqual(core.sanitizeTabsState({ ids: [' a ', 'a', 42, '', null, '  b\t'] }), { ids: ['a', 'b'] })
   assert.deepEqual(core.sanitizeTabsState({ ids: ['__proto__', 'a\u0000b'] }), { ids: [] })
   assert.deepEqual(core.sanitizeTabsState({ ids: ['x'.repeat(core.TAB_LIMITS.maxIdLength + 1), 'ok'] }), { ids: ['ok'] })
-  const many = Array.from({ length: 12 }, (_, index) => `s${index}`)
-  assert.deepEqual(core.sanitizeTabsState({ ids: many }), { ids: many.slice(0, core.TAB_LIMITS.maxTabs) })
-  assert.equal(core.sanitizeTabsState({ ids: many }).ids.length, core.TAB_LIMITS.maxTabs)
+  const many = Array.from({ length: 24 }, (_, index) => `s${index}`)
+  assert.deepEqual(core.sanitizeTabsState({ ids: many }), { ids: many }, 'the legacy 8-tab ceiling no longer truncates ordinary tabs')
+  const excessive = Array.from({ length: core.TAB_LIMITS.maxTabs + 12 }, (_, index) => `s${index}`)
+  assert.deepEqual(core.sanitizeTabsState({ ids: excessive }).ids, excessive.slice(0, core.TAB_LIMITS.maxTabs))
+  assert.equal(core.TAB_LIMITS.maxTabs, 100, 'the safety ceiling allows 20+ tabs')
 })
 
 test('addSessionTab dedupes, caps, and rejects invalid ids without mutating the input', () => {
@@ -502,30 +506,29 @@ test('closing the current tab lets the add button come back and re-pin it', asyn
     await act(async () => { click(addCurrent()) })
     await flush()
     assert.deepEqual(stores.tabs.getSnapshot().ids, ['b', 'a'], 'the session can be pinned back')
-    assert.deepEqual(calls.open, [], 'pinning back never switches sessions')
+    assert.deepEqual(calls.open, ['b'], 'closing the current tab returns to the most recent valid other tab; adding back never switches sessions')
   } finally {
     await unmount(root)
   }
 })
 
-test('the ninth tab is refused with a bilingual toast and no silent eviction', async () => {
+test('tabs beyond the legacy eight stay available up to the raised safety ceiling', async () => {
   dom.window.localStorage.clear()
   const container = setupDom()
-  const { calls, stores, element } = createHarness()
-  stores.tabs.set({ ids: ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'] })
+  const saved = Array.from({ length: 8 }, (_, index) => `s${index + 1}`)
+  const byId = { ...baseList.byId, ...Object.fromEntries(saved.map(id => [id, { displayTitle: id.toUpperCase(), blank: false }])) }
+  const { calls, stores, element } = createHarness({ byId })
+  stores.tabs.set({ ids: saved })
   const root = await mount(element, container)
   try {
-    assert.deepEqual(Array.from(document.querySelectorAll('[data-dsh-sc-tab]')).map(node => node.getAttribute('data-dsh-sc-tab')).length, 8)
-    await act(async () => { click(addCurrent()) })
     await flush()
-    assert.equal(stores.toast.getSnapshot().message, t('toast.tabsLimit'), 'an over-limit add shows the limit toast')
-    assert.equal(stores.tabs.getSnapshot().ids.length, 8, 'no existing tab is evicted')
-    assert.deepEqual(calls.open, [], 'a refused add neither opens nor pins')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, [...saved, 'a'], 'the ninth tab is auto-collected instead of being refused')
+    assert.equal(stores.toast.getSnapshot().message, null, 'no obsolete 8-tab limit toast appears')
     await act(async () => { click(document.querySelector('.dsh-sc-row[data-session-id="b"] .dsh-sc-row-more')) })
     await act(async () => { click(document.querySelector('[data-menu-item="openTab"]')) })
     await flush()
-    assert.equal(stores.tabs.getSnapshot().ids.length, 8, 'the row-menu path is limited too')
-    assert.equal(stores.toast.getSnapshot().message, t('toast.tabsLimit'))
+    assert.equal(stores.tabs.getSnapshot().ids.length, 10, 'both the + and row-menu paths accept a tenth tab')
+    assert.deepEqual(calls.open, ['b'])
   } finally {
     await unmount(root)
   }
@@ -745,24 +748,29 @@ test('a disabled switch never auto-collects; re-enabling adds the current sessio
 test('a full bar refuses auto-collect with a single toast and no eviction, then succeeds after a tab closes', async () => {
   dom.window.localStorage.clear()
   const container = setupDom()
-  const { stores, element } = createHarness()
-  stores.tabs.set({ ids: ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'] })
+  const full = Array.from({ length: core.TAB_LIMITS.maxTabs }, (_, index) => `s${index + 1}`)
+  const byId = { ...baseList.byId, ...Object.fromEntries(full.map(id => [id, { displayTitle: id.toUpperCase(), blank: false }])) }
+  const { stores, element } = createHarness({ byId })
+  stores.tabs.set({ ids: full })
   const root = await mount(element, container)
   try {
     await flush()
     assert.equal(stores.toast.getSnapshot().message, t('toast.tabsLimit'), 'a full bar toasts once on auto-collect')
     const toastSeq = stores.toast.getSnapshot().seq
-    assert.equal(stores.tabs.getSnapshot().ids.length, 8, 'no existing tab is evicted')
+    assert.equal(stores.tabs.getSnapshot().ids.length, core.TAB_LIMITS.maxTabs, 'no existing tab is evicted')
     await switchCurrent(root, element, 'a')
-    assert.equal(stores.tabs.getSnapshot().ids.length, 8, 'the switched session is refused too')
+    assert.equal(stores.tabs.getSnapshot().ids.length, core.TAB_LIMITS.maxTabs, 'the switched session is refused too')
     await switchCurrent(root, element, 'a')
     assert.equal(stores.toast.getSnapshot().seq, toastSeq, 'repeated rerenders of the same full current session do not re-toast')
-    await act(async () => { click(tabClose('s1')) })
+    const firstClose = document.querySelector('[data-dsh-sc-tab-close]')
+    assert.ok(firstClose, 'the horizontal strip exposes a visible close control')
+    const firstId = firstClose.getAttribute('data-dsh-sc-tab-close')
+    await act(async () => { click(firstClose) })
     await flush()
-    assert.deepEqual(stores.tabs.getSnapshot().ids, ['s2', 's3', 's4', 's5', 's6', 's7', 's8'], 'closing a tab frees a slot without toasting again')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, full.filter(id => id !== firstId), 'closing a tab frees a slot without toasting again')
     await act(async () => { click(addCurrent()) })
     await flush()
-    assert.deepEqual(stores.tabs.getSnapshot().ids, ['s2', 's3', 's4', 's5', 's6', 's7', 's8', 'a'], 'the + fallback joins the current session once a slot is free')
+    assert.deepEqual(stores.tabs.getSnapshot().ids, [...full.filter(id => id !== firstId), 'a'], 'the + fallback joins the current session once a slot is free')
     await switchCurrent(root, element, 'b')
     await switchCurrent(root, element, 'a')
     assert.equal(stores.toast.getSnapshot().message, t('toast.tabsLimit'), 'switching to a new session while full toasts again for that session')
@@ -864,7 +872,7 @@ test('Activity switch changes the live runtime, respects the master switch and r
     assert.ok(resets.some(item => item.op === 'unset' && item.path[0] === 'showSubagentTabs'))
     assert.deepEqual(visibleIds(), ['b'])
     assert.deepEqual(stores.tabs.getSnapshot(), { ids: ['b', 'a'] })
-    assert.deepEqual(calls, { open: [], archive: [], cancel: [] })
+    assert.deepEqual(calls, { open: ['b'], archive: [], cancel: [] })
   } finally { await unmount(root) }
 })
 
@@ -912,6 +920,7 @@ test('legacy saved tabs use exact origin first, local address only for missing o
     a: { origin: 'fork', parentId: 'p' }, b: { origin: 'rewind', parentId: 'a' },
     c: { parentId: 'b', displayTitle: 'agent-43' }, side: { origin: 'side', parentId: 'a' },
     child, nested: { ...child, id: 'nested', parentId: 'child' }, unrelated: { id: 'unrelated' },
+    absent: { displayTitle: 'Absent', blank: false }, fallback: { displayTitle: 'Fallback', blank: false },
   } })
   const queried = new Set()
   element.props.services.sessions.subagentAddress = id => {
@@ -957,12 +966,12 @@ test('a late subagent origin collapses a lone current tab, without restoring an 
   } finally { await unmount(root) }
 })
 
-test('hidden tabs free capacity before auto-collect; parked shortcuts survive reload without evicting main tabs', async () => {
+test('hidden tabs free capacity before auto-collect; parked shortcuts survive reload and join without evicting main tabs', async () => {
   dom.window.localStorage.clear()
   const seven = ['b', 'c', 'd', 'e', 'f', 'g', 'h']
   const eight = [...seven, 'a']
   dom.window.localStorage.setItem(TABS_KEY, JSON.stringify({ ids: ['child', ...seven] }))
-  const byId = { ...baseList.byId, child }
+  const byId = { ...Object.fromEntries(seven.map(id => [id, { displayTitle: id.toUpperCase(), blank: false }])), ...baseList.byId, child }
   const { element, stores } = createHarness({ byId })
   let writes = 0
   stores.tabs.subscribe(() => writes++)
@@ -972,13 +981,13 @@ test('hidden tabs free capacity before auto-collect; parked shortcuts survive re
     assert.equal(stores.toast.getSnapshot().message, null)
     assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(TABS_KEY)), { ids: eight, parked: ['child'] })
     await renderTabs(root, element, element.props.services.sessions.list.getSnapshot(), showChildren)
-    assert.deepEqual(visibleIds(), eight)
+    assert.deepEqual(visibleIds(), [...eight, 'child'], 'the raised ceiling lets the parked shortcut join without evicting main tabs')
     assert.equal(writes, 1)
   } finally { await unmount(root) }
   const reload = createHarness({ byId, config: showChildren })
   const next = await mount(reload.element, setupDom())
   try {
-    assert.deepEqual(visibleIds(), eight)
+    assert.deepEqual(visibleIds(), [...eight, 'child'], 'the parked shortcut survives reload alongside the main tabs')
     await act(async () => click(tabClose('b')))
     assert.deepEqual(visibleIds(), [...eight.slice(1), 'child'])
     await act(async () => click(allTabs()))
@@ -994,8 +1003,9 @@ test('hidden tabs free capacity before auto-collect; parked shortcuts survive re
 
 test('hidden current and menu targets cannot add, navigate or toast on a full bar; native right-click remains available', async () => {
   dom.window.localStorage.clear()
-  const { element, stores, calls } = createHarness()
-  const ids = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']
+  const ids = Array.from({ length: core.TAB_LIMITS.maxTabs }, (_, index) => `s${index + 1}`)
+  const byId = { ...baseList.byId, ...Object.fromEntries(ids.map(id => [id, { displayTitle: id.toUpperCase(), blank: false }])) }
+  const { element, stores, calls } = createHarness({ byId })
   stores.tabs.set({ ids })
   const targets = []
   let childId = 'a'
@@ -1046,12 +1056,14 @@ test('compact tabs reserve the close target, reveal it on hover/focus or touch, 
   const root = await mount(element, container)
   try {
     const css = source.slice(source.indexOf('.dsh-sc-tabs-layer {'), source.indexOf('.dsh-sc-icon-btn {', source.indexOf('.dsh-sc-tabs-layer {')))
-    assert.match(css, /dsh-sc-strip-tab\.is-active \.dsh-sc-tab-btn[^{}]+\{ font-weight: 600/)
-    assert.match(css, /inset 0 -2px var\(--tab-accent\)/)
+    assert.match(css, /dsh-sc-strip-tab\.is-active \.dsh-sc-tab-btn[^{}]+\{ font-weight: 400/)
+    assert.match(css, /\.dsh-sc-strip-tab\.is-active, \.dsh-sc-tabs-option\.is-active \{ color: var\(--dsh-sc-text\); background: var\(--dsh-sc-hover\); \}/)
+    assert.doesNotMatch(css, /inset 0 -2px var\(--tab-accent\)/, 'the active tab uses the neutral hover fill instead of a persistent accent underline')
     assert.match(css, /\.dsh-sc-strip-tab \.dsh-sc-tab-close \{ opacity: 0; pointer-events: none;/)
     assert.match(css, /:is\(\.is-active, :hover, :focus-within\) \.dsh-sc-tab-close \{ opacity: 1; pointer-events: auto;/)
     assert.match(css, /\(hover: none\), \(pointer: coarse\)[\s\S]+opacity: 1; pointer-events: auto/)
-    assert.doesNotMatch(css, /scrollbar-width: none|overflow-x: auto/)
+    assert.doesNotMatch(css, /scrollbar-width: none/)
+    assert.match(css, /overflow-x: auto; overflow-y: hidden;[\s\S]*scrollbar-width: thin;/)
     tabOpen('b').focus()
     press(tabOpen('b'), 'ArrowRight')
     assert.equal(document.activeElement, tabOpen('a'))
@@ -1068,13 +1080,13 @@ test('compact tabs reserve the close target, reveal it on hover/focus or touch, 
     })
     assert.deepEqual(stores.tabs.getSnapshot().ids, ['b', 'c'])
     assert.ok(addCurrent())
-    assert.deepEqual(calls, { open: [], archive: [], cancel: [] })
+    assert.deepEqual(calls, { open: ['b'], archive: [], cancel: [] }, 'closing the current tab prefers returning to the most recent valid other tab')
   } finally {
     await unmount(root)
   }
 })
 
-test('keyboard strip closes move focus to a visible neighbor without switching sessions or stealing pointer focus', async () => {
+test('keyboard strip closes move focus to a visible neighbor, switch only after closing current, and never steal pointer focus', async () => {
   dom.window.localStorage.clear()
   const container = setupDom()
   const { stores, element, calls } = createHarness()
@@ -1094,7 +1106,8 @@ test('keyboard strip closes move focus to a visible neighbor without switching s
   try {
     await activate('a', 'Enter')
     assert.equal(document.activeElement, tabOpen('c'))
-    assert.ok(addCurrent(), 'closing the current shortcut does not navigate')
+    assert.deepEqual(calls.open, ['b'], 'closing the current shortcut returns to a valid other tab')
+    assert.ok(addCurrent(), 'the closed shortcut can be added back')
     await activate('c', ' ')
     assert.equal(document.activeElement, tabOpen('b'), 'the last remaining shortcut is still reachable')
     await activate('b', 'Enter')
@@ -1110,7 +1123,7 @@ test('keyboard strip closes move focus to a visible neighbor without switching s
     await act(async () => { click(tabClose('a')) })
     assert.equal(document.activeElement, editor, 'an unfocused synthetic click leaves the editor alone')
     assert.deepEqual(stores.tabs.getSnapshot().ids, ['c'])
-    assert.deepEqual(calls, { open: [], archive: [], cancel: [] })
+    assert.deepEqual(calls, { open: ['b', 'c'], archive: [], cancel: [] }, 'closing the current shortcut again returns to the remaining valid tab')
   } finally {
     await unmount(root)
   }
@@ -1121,8 +1134,9 @@ test('narrow measured track prioritizes the current tab and lists all titles and
   stubViewport(1000, 680)
   const container = setupDom()
   const long = 'Beta · ' + 'long-title-'.repeat(16)
+  const extras = Object.fromEntries(['s3', 's4', 's5', 's6', 's7'].map(id => [id, { displayTitle: id.toUpperCase(), blank: false }]))
   const { stores, element, calls } = createHarness({
-    byId: { a: {}, b: { displayTitle: long }, c: {} },
+    byId: { ...extras, a: {}, b: { displayTitle: long }, c: {} },
     statuses: new Map([['b', { pendingInteraction: { kind: 'approval' }, running: true }]]),
     archivedSessionIds: ['c'],
   })
@@ -1992,6 +2006,8 @@ test('subagent origin wins over the official address and only a missing origin c
     forked: { origin: 'fork', parentId: 'p' },
     explicitChild: { origin: 'subagent', parentId: 'p' },
     nullOrigin: { origin: null, parentId: 'p' },
+    mismatch: { displayTitle: 'Mismatch', blank: false }, noAddress: { displayTitle: 'NoAddress', blank: false },
+    emptyParent: { displayTitle: 'EmptyParent', blank: false }, validAddress: { displayTitle: 'ValidAddress', blank: false },
   } })
   const queried = new Set()
   element.props.services.sessions.subagentAddress = id => {
