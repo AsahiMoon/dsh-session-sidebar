@@ -1,10 +1,10 @@
 # 实现说明（0.40.1）
 
-本文说明当前 0.40.1 的实现与验证。2.1–2.11 保留 0.30.0–0.36.1 的增量设计、已有能力与参考项目差异，其中“当前/本轮”等表述按对应的历史版本理解；2.12–2.13 补充 0.37.0–0.40.1 的会话标注、本地存储健康保护与会话标签栏，第 3–5 节给出当前基准、文件职责与验证摘要。已被后续版本覆盖的旧设计在对应位置注明。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
+本文说明当前 0.40.1 的实现与验证。2.1–2.11 保留 0.30.0–0.36.1 的增量设计、已有能力与参考项目差异，其中“当前/本轮”等表述按对应的历史版本理解；2.12–2.13 记录 0.37.0–0.40.1 的会话标注、存储健康保护与早期会话标签栏（含仍保留的顶部横条行为），其中 8 标签上限、63 字段、四组设置等为当时状态；**2.14 是 `dd38d27` 后的现行设计**（竖排标签、导航、五组设置与 74 字段）。第 3–5 节区分历史基准与当前验证，不再把整合前的数字标作当前。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
 
 ## 1. 基线、范围与参考项目
 
-当前项目是面向 **DSH 0.3.x** 的 React + Host/Client slots 插件。2.1–2.11 的增量以 0.29.0 为历史基线，到 0.36.1 形成工作区/最近会话单按钮切换、状态筛选与计数、时间分组、折叠、文件夹、排序、原生菜单复用、当前会话定位、整任务停止、原生设置页、事件驱动的活动会话坞，以及按会话 ID 的记录、局部滚动和卸载清理。这些章节所述的基线增量没有重写上述能力，也没有引入 UI 框架、图标库或运行时依赖；0.37.0–0.40.1 在此基础上增加本地会话标注、存储健康保护与会话标签栏。当前共 **63** 个 volatile 配置字段。
+当前项目是面向 **DSH 0.3.x** 的 React + Host/Client slots 插件。2.1–2.11 的增量以 0.29.0 为历史基线，到 0.36.1 形成工作区/最近会话单按钮切换、状态筛选与计数、时间分组、折叠、文件夹、排序、原生菜单复用、当前会话定位、整任务停止、原生设置页、事件驱动的活动会话坞，以及按会话 ID 的记录、局部滚动和卸载清理。这些章节所述的基线增量没有重写上述能力，也没有引入 UI 框架、图标库或运行时依赖；0.37.0–0.40.1 在此基础上增加本地会话标注、存储健康保护、会话标签栏、竖排标签与工作区导航定位。当前共 **74** 个 volatile 配置字段（见 2.14）。
 
 | 参考项目 | 实际实现 | 与本项目的关键差异 / 本轮取舍 |
 | --- | --- | --- |
@@ -72,7 +72,7 @@
 
 ### 2.8 设置页重组
 
-`SETTINGS_CATEGORIES` 现在为四组。0.36.1 时 59 个配置字段（含隐藏的旧兼容字段）只覆盖一次；0.37.0 未新增 schema 字段（`defaultFilter` 说明同步为 6 个筛选值），0.38.0 新增 `sessionTabs`、0.40.1 新增 `showSubagentTabs`，0.40.1 当前为 63 个字段（见第 4 节）。
+`SETTINGS_CATEGORIES` 在 0.31.0–0.36.1 为四组（历史）。0.36.1 时 59 个配置字段（含隐藏的旧兼容字段）只覆盖一次；0.37.0 未新增 schema 字段（`defaultFilter` 说明同步为 6 个筛选值），0.38.0 新增 `sessionTabs`、0.40.1 的早期整合新增 `showSubagentTabs`，至 `41a7994` 为 63 个字段。`dd38d27` 后现行设置与字段为五组、74 个字段，详见 2.14；下列四组条目是当时的分组记录（「活动会话」现仍包含 `sessionTabs` 与 `showSubagentTabs`）。
 
 1. **常规与布局**：侧栏模式、默认会话视图、默认状态筛选、显示密度、记忆视图及滚动位置、折叠记忆。
 2. **会话与工作区**：启用全局置顶区及子项（含反相的「隐藏重复置顶对象」）、工作区 Emoji、回答预览模式、默认展示数量、子文件夹嵌套、时间分组/维度/折叠、相对时间、分支标识、状态筛选。
@@ -124,21 +124,34 @@
 - **行呈现、筛选、搜索与缓存**：`buildAllRows` 将条目的 `favorite/todo/tags/note` 带入行对象，并把注解条目引用纳入行缓存比较，未改注解的行保持原对象身份，改一条只重建该行及必要下游结果。普通列表行（工作区、Recent、单工作区）在右侧辅助簇显示紧凑 ★、☑ 与 `#tag` 文本，标签与备注合并为悬停标题；标题优先的全局置顶专用行继续只显示标题与所属工作区（0.34.0/0.36.0 的单行规则），不渲染这些注解徽标。`FILTER_MODES` 扩展为 `all, running, pending, unread, favorite, todo`；收藏/待办页签计数来自筛选前作用域列表（`selectRows().markCounts`），实际筛选在 `rowMatchesStatusFilter` 中匹配 `favorite === true` / `todo === true`。筛选可与颜色筛选、搜索、时间分组叠加；匹配的全局置顶保持可见，活动会话 Dock 独立不受影响。`matchesSearch` 在标题、工作区名之外匹配标签与备注（本地小写、按空白分词），与远端会话正文搜索并集，注解内容不拼入远端查询。
 - **存储健康保护**：`createStorageHealth` 持有共享健康状态与 `loadBlockedKeys`/`failedWriteKeys`，`createStore` 通过 `readStoredState` 区分 `missing`、`read-error`、`corrupt` 与不可用；写入按 key 上报失败、恢复。读取出错、JSON 损坏或非法负载（含空串、非对象）时保持内存模式且 `loadBlocked=true`，该 store 生命周期内不再写回，绝不覆盖原值，并提示一次；无 localStorage 的环境仅内存且静默，访问 `window.localStorage` 抛错按 `read-error` 提示。写入失败时保留内存新值、不阻塞 UI；后续每次 `set` 都重试并依 key 记录；只有所有失败 key 都已重写成功、且没有仍被读取阻塞的 key 时才宣布写恢复。通知去重且读通知优先于写通知：写失败不挤掉尚未展示的首读通知；若写失败被首读提示占位，后续清通知时再补报。`EnabledRuntime` 订阅 `storageHealth` 并通过既有 toast 显示 `toast.storageLoadFailed` / `storageWriteFailed` / `storageWriteRecovered` 双语消息；`annotations`、`tabs`、`tabsLayout` 等所有持久 store 共用该健康层，不新增轮询或后台任务。
 
-### 2.13 会话标签栏与独立浮层（0.38.0–0.40.1）
+### 2.13 会话标签栏与独立浮层（0.38.0–0.40.1 早期设计；顶部横条仍保留）
 
-- **配置与兼容**：0.38.0 新增 `sessionTabs`（默认 `true`，位于设置「活动会话」）；0.40.1 新增 `showSubagentTabs`（默认 `false`，同分组）；`index.js` 当前共 63 个 volatile 字段。关闭 `sessionTabs` 立即隐藏标签栏与「在新标签页打开」等入口，但保留已存 tabs 与 layout；整体禁用 `enabled:false` 关闭运行时并卸载标签栏。标签栏只是本地快捷入口：不新增会话、路由、后台服务或宿主会话写入；打开复用 `openSession`，关闭只改本地 tabs。
-- **存储与清洗**：`dsh-session-control:tabs:v1` 当前结构为 `{ids:[...], parked?:[...]}`，`sanitizeTabsState` 只接受非空、trim 后 ≤200 字符、无控制字符且非 `__proto__`/`constructor`/`prototype` 的字符串 ID，按 `ids` 后 `parked` 顺序去重，各最多 8 个；旧 `{ids}` 直接兼容，未知会话 ID 保留。`addSessionTab` 纯函数负责去重、满 8 拒绝且不修改输入。`dsh-session-control:tabs-layout:v1` 保存 `{pinned,x,y}`，`sanitizeTabsLayoutState` 仅在 `pinned === false` 时视为浮动、默认 `pinned=true`，坐标只接受有限数字否则 `null`。`stores.tabs`/`stores.tabsLayout` 为独立持久 store；关闭标签只从 store 移除，绝不 archive/stop/delete 会话，也不改 annotations/colors/view。
-- **自动收集与子代理**：`EnabledRuntime` 在 `sessionTabs` 开启时从 `currentSessionId` 派生 `tabCurrentId`，对非归档可见的当前会话由 effect 自动收集；首次挂载、恢复当前会话或切换会话都会生效，已在栏中不改变顺序、不重复。满 8 时自动加入被拒绝，用 `toast.tabsLimit` 只提示一次（同一当前会话重渲染不重复，切换会话后可再次提示），不静默挤掉旧标签；关闭当前标签把 ID 记入 `closedCurrentTab`，同一当前会话不立即重加，关闭其他标签不跳转，之后通过切换会话再回来、行菜单「在新标签页打开」或栏内「＋」可加回。关闭开关不自动收集且保留数据；重新打开后当前会话（若尚未在栏）自动补入；归档会话不自动加入，也不能通过菜单/「＋」新增或从标签打开。`showSubagentTabs=false` 时，隐藏的子代理不收集、不显示且不占 8 个名额：已保存的子代理 ID（含旧 `{ids}` 数据）经 `sessionTabView` 视图投影进入至多 8 个的 `parked` 隐藏区，开启或有空位时按原顺序恢复，不替换其他会话；关闭开关、过滤或刷新/加载不重写 tabs 存储，只有实际编辑才写回 `{ids,parked}`。识别时优先 `summary.origin`：非空 origin（包括 fork/side 等）不回落地址，只有 `origin === 'subagent'` 才算子代理；仅 origin 缺失时查询 `services.sessions.subagentAddress(id)`，要求 `childSessionId === id` 且存在父 ID，未知或不匹配不误判。开启子代理标签时，若当前是尚未收集的子代理，自动收集并写入存储；没有 `currentSessionId` 时，开启子代理标签可从 `byId` 中 `retainedBy.mainView > 0` 的已保留会话确定当前标签。
-- **栏体、状态与「全部标签页」（0.40.0）**：当前为会话头下方 30–32px 单行独立 `nav`；标签非空且不是“仅当前一个固定标签”时显示。仅剩另一个会话的单个标签仍显示以便切回；浮动单标签保留固定按钮。空栏或仅当前一个固定标签时不显示、不占空白。标签条按实测宽度、固定 26px 工具位与 100px 最小标签宽度计算可见容量；窄栏始终保留当前标签，溢出项由「全部标签页」弹层按原顺序展示完整标题与状态。弹层 `role="dialog"` 为标签轨道的兄弟节点，宽度/位置受视口钳制，下方空间不足时翻到上方；弹层内 ↑/↓、栏内 ←/→、Home/End 导航，Enter 打开；Esc、点外、焦点移出或窗口失焦收起。归档项打开按钮 disabled、只能关闭；运行中显示圆点、待确认显示菱形；当前项加粗并有 2px 主题色底线。关闭按钮使用独立命中区，悬停/聚焦显示，当前项与触屏常显；支持鼠标中键关闭且不跳转。键盘关闭后仅在焦点仍因移除按钮丢失（`activeElement` 为 `body`）时移动到相邻可用标签（弹层内关闭则回「全部标签页」按钮），不抢指针焦点等新的宿主焦点。
+> 本节记录 0.38.0–0.40.1 早期横条设计；其中“当前共 63 个字段”“满 8 个 / 各最多 8 个”“四组”等是当时状态，已被 `dd38d27` 的竖排标签与 100 条上限取代（见 2.14）。仍适用于 `top` 布局与临时顶部回退（包括固定/浮动与坐标）的行为继续有效；竖排标签由侧栏内组件渲染，不经过 `SessionTabsOverlayLayer`。
+
+- **配置与兼容**：0.38.0 新增 `sessionTabs`（默认 `true`，位于设置「活动会话」）；0.40.1 新增 `showSubagentTabs`（默认 `false`，同分组）；`index.js` 当时共 63 个 volatile 字段（现为 74，见 2.14）。关闭 `sessionTabs` 立即隐藏标签栏与「在新标签页打开」等入口，但保留已存 tabs 与 layout；整体禁用 `enabled:false` 关闭运行时并卸载标签栏。标签栏只是本地快捷入口：不新增会话、路由、后台服务或宿主会话写入；打开复用 `openSession`，关闭只改本地 tabs。
+- **存储与清洗**：`dsh-session-control:tabs:v1` 当前结构为 `{ids:[...], parked?:[...]}`，`sanitizeTabsState` 只接受非空、trim 后 ≤200 字符、无控制字符且非 `__proto__`/`constructor`/`prototype` 的字符串 ID，按 `ids` 后 `parked` 顺序去重，当时各最多 8 个（现各上限 100）；旧 `{ids}` 直接兼容，未知会话 ID 保留。`addSessionTab` 纯函数负责去重、当时满 8 拒绝且不修改输入（现满 100 拒绝）。`dsh-session-control:tabs-layout:v1` 保存 `{pinned,x,y}`，`sanitizeTabsLayoutState` 仅在 `pinned === false` 时视为浮动、默认 `pinned=true`，坐标只接受有限数字否则 `null`。`stores.tabs`/`stores.tabsLayout` 为独立持久 store；关闭标签只从 store 移除，绝不 archive/stop/delete 会话，也不改 annotations/colors/view。
+- **自动收集与子代理**：`EnabledRuntime` 在 `sessionTabs` 开启时从 `currentSessionId` 派生 `tabCurrentId`，对非归档可见的当前会话由 effect 自动收集；首次挂载、恢复当前会话或切换会话都会生效，已在栏中不改变顺序、不重复。当时满 8 时自动加入被拒绝（现满 100），用 `toast.tabsLimit` 只提示一次（同一当前会话重渲染不重复，切换会话后可再次提示），不静默挤掉旧标签；关闭当前标签把 ID 记入 `closedCurrentTab`，同一当前会话不立即重加，关闭其他标签不跳转，之后通过切换会话再回来、行菜单「在新标签页打开」或栏内「＋」可加回。关闭开关不自动收集且保留数据；重新打开后当前会话（若尚未在栏）自动补入；归档会话不自动加入，也不能通过菜单/「＋」新增或从标签打开。`showSubagentTabs=false` 时，隐藏的子代理不收集、不显示且不占 8 个名额：已保存的子代理 ID（含旧 `{ids}` 数据）经 `sessionTabView` 视图投影进入有界 `parked` 隐藏区（当时至多 8 个，现至多 100 个），开启或有空位时按原顺序恢复，不替换其他会话；关闭开关、过滤或刷新/加载不重写 tabs 存储，只有实际编辑才写回 `{ids,parked}`。识别时优先 `summary.origin`：非空 origin（包括 fork/side 等）不回落地址，只有 `origin === 'subagent'` 才算子代理；仅 origin 缺失时查询 `services.sessions.subagentAddress(id)`，要求 `childSessionId === id` 且存在父 ID，未知或不匹配不误判（`dd38d27` 起，关闭当前标签或批量关闭移除了当前标签时会跳到下一个有效标签，优先 MRU，见 2.14）。开启子代理标签时，若当前是尚未收集的子代理，自动收集并写入存储；没有 `currentSessionId` 时，开启子代理标签可从 `byId` 中 `retainedBy.mainView > 0` 的已保留会话确定当前标签。
+- **栏体、状态与「全部标签页」（0.40.0）**：`top` 布局与临时回退为会话头下方 30–32px 单行独立 `nav`（新配置默认竖排见 2.14）；标签非空且不是“仅当前一个固定标签”时显示。仅剩另一个会话的单个标签仍显示以便切回；浮动单标签保留固定按钮。空栏或仅当前一个固定标签时不显示、不占空白。标签条按实测宽度、固定 26px 工具位与 100px 最小标签宽度计算可见容量；窄栏始终保留当前标签，溢出项由「全部标签页」弹层按原顺序展示完整标题与状态。弹层 `role="dialog"` 为标签轨道的兄弟节点，宽度/位置受视口钳制，下方空间不足时翻到上方；弹层内 ↑/↓、栏内 ←/→、Home/End 导航，Enter 打开；Esc、点外、焦点移出或窗口失焦收起。归档项打开按钮 disabled、只能关闭；运行中显示圆点、待确认显示菱形；当前项加粗并有 2px 主题色底线。关闭按钮使用独立命中区，悬停/聚焦显示，当前项与触屏常显；支持鼠标中键关闭（关闭当前标签时的跳转行为见 2.14）。键盘关闭后仅在焦点仍因移除按钮丢失（`activeElement` 为 `body`）时移动到相邻可用标签（弹层内关闭则回「全部标签页」按钮），不抢指针焦点等新的宿主焦点。
 - **独立浮层与布局（0.39.0–0.40.1）**：`SessionTabsOverlayLayer` 通过 `createPortal` 挂载到 `[data-shell-overlay]`，以当前会话自己的 `[data-conversation-header-leading]` 最近 `header[data-window-drag]` 定位，滚动容器优先取同一会话根内的 `[data-conversation-scroll]`，不抓无关页面头、不注入 body 高 z-index 元素。外层标记 `data-window-drag-exclude`，防止 macOS 窗口拖拽区吞点击或把标签条拖动变成窗口移动；未改宿主拖拽行。固定模式按 header 实测 rect 的 left/width 贴其底边绝对定位；浮动模式宽度随标签数、列宽与窗口钳制，位置经 `clampFloatingTabsPos` 使用视口尺寸与 `--dsh-frame-top-clearance` 钳制，取消固定初始落在会话列右上附近并记住坐标。
 - **拖动、固定与键盘**：握把 pointer capture 拖动超过约 2px 才从固定转浮动预览；pointerup 才提交布局，Esc、pointercancel、lostpointercapture 与窗口 blur 取消且不写状态；转换时保留握把距右边缘的偏移，并每次按实时 rect 计算。浮动时握把方向键移动 8px、Shift 为 32px，固定时方向键不生效；固定/浮动按钮带 `aria-pressed` 与双语标题，取消固定再恢复固定保留之前的 x/y。窗口 resize/高度变化后浮动位置重新钳制；单个浮动标签仍可见 pin 按钮。
 - **环境可见性与清理**：固定模式需要有效 headerRect；浮动模式可在缺 header 时保留，但仍要求 shell overlay、会话滚动容器且未被屏蔽；缺 overlay 或无会话滚动容器时安全隐藏。`data-global-panel` 占用布局时屏蔽；`data-sidebar-drawer` 只有在有正尺寸且未带 `data-sidebar-collapsed` 时才视为打开并屏蔽（AppFrame 折叠抽屉仍保留 marker，仅属性切换不能当作打开）。全局面板、打开抽屉与非会话页隐藏标签栏并释放预留；有会话 header 标记链保证原生搜索、设置页等无关页面头不会误匹配。取消固定、隐藏或切换滚动容器时释放 `padding-top` 预留；终止挂载（关闭 `sessionTabs`、禁用插件、崩溃或浮层卸载）时清理全部观察器与监听。已锁定环境节点只在 overlay/header/scroll 或显示条件真正变化时重装观察器。
 - **预留与观察器**：只在固定栏实际可见且测得高度时向当前会话 `env.scroll` 写入 inline `padding-top:<实测高度>`，保存原值与最后写入值，仅当当前 inline 仍等于最后写入值时才恢复原值，避免覆盖宿主期间自己的写入；取消固定、隐藏、换滚动容器、卸载均释放。环境扫描由 `MutationObserver`（childList/subtree，属性过滤 `sidebar-drawer`/`sidebar-collapsed`/`global-panel`）、window `resize`、header/scroll 的 `ResizeObserver` 与捕获阶段 `transitionend` 触发；每次 transition 只触发有界 4 帧 rAF 跟随，整条路径无轮询。拖拽预览不进入重装观察器的 effect 依赖，所以拖动过程不重装观察器或全文档重扫。
-- **与侧栏解耦、崩溃恢复（0.40.1 评审修复）**：标签栏由 `EnabledRuntime` 顶层作为增强侧栏内容的兄弟节点独立渲染，使用独立 `EnhancedErrorBoundary`（key `session-tabs-${retryKey}`）且只挂载一份；只要 `config.enabled`、`sessionTabs` 为真且 `stores.tabs` 存在即可显示。增强侧栏收起（`wide=false`）、窄屏图标/自动折叠、切回原生侧栏、被原生搜索覆盖或挂载节点缺失都不卸载标签栏；`DailySidebar` 不再渲染旧的侧栏内标签栏。标签栏自身环境扫描仍会在全局面板、打开的抽屉或非会话页将其隐藏。增强侧栏渲染异常时 `recoverSidebar` 置 `crashed=true`，作为插件级失败：`!crashed` 使标签栏立即卸载并清理 MutationObserver/ResizeObserver、resize/transition 监听、待执行 rAF 与 padding 预留，同时显示原生回退入口；点击重试（`setSidebarMode('enhanced')`）重置 `crashed`、递增 `retryKey` 后只重新挂载一份标签栏。关闭 `sessionTabs` 或 `enabled:false` 同样立即卸载并清理。
+- **顶部横条与侧栏解耦、崩溃恢复（0.40.1 评审修复，仍适用于顶部横条与临时回退）**：顶部横条由 `EnabledRuntime` 顶层作为增强侧栏内容的兄弟节点独立渲染，使用独立 `EnhancedErrorBoundary`（key `session-tabs-${retryKey}`）且只挂载一份；只要 `config.enabled`、`sessionTabs` 为真且 `stores.tabs` 存在即可显示。增强侧栏收起（`wide=false`）、窄屏图标/自动折叠、切回原生侧栏、被原生搜索覆盖或挂载节点缺失都不卸载标签栏；`DailySidebar` 不再渲染旧的侧栏内横条；`dd38d27` 的竖排标签由 `VerticalTabsSectionMemo` 单独渲染，崩溃时随侧栏卸载。标签栏自身环境扫描仍会在全局面板、打开的抽屉或非会话页将其隐藏。增强侧栏渲染异常时 `recoverSidebar` 置 `crashed=true`，作为插件级失败：`!crashed` 使标签栏立即卸载并清理 MutationObserver/ResizeObserver、resize/transition 监听、待执行 rAF 与 padding 预留，同时显示原生回退入口；点击重试（`setSidebarMode('enhanced')`）重置 `crashed`、递增 `retryKey` 后只重新挂载一份标签栏。关闭 `sessionTabs` 或 `enabled:false` 同样立即卸载并清理。
+
+### 2.14 现行整合：竖排标签、导航与设置（0.40.1 · `dd38d27`）
+
+- **现行配置与设置分组**：`dd38d27` 后 Host schema 与客户端 `DEFAULTS` 均为 **74** 个字段，`test/core.test.mjs` 与 `test/config-parity.test.mjs` 约束数量与默认值一致。设置页为五组：`general`（常规与布局）、`session`（会话与工作区）、`activity`（活动会话）、`tabs`（标签页与导航）、`advanced`（高级设置）。`sessionTabs` 与 `showSubagentTabs` 仍在 `activity`；`tabsLayout`、`tabsPresentation`、`tabsSort`、`tabsMaxVisible`、`tabsShowRunning`、`tabsShowWorkspace`、`tabsShowModel`、`restoreClosedTabs`、`tabShortcuts` 以及 `backgroundEnhancement`/`backgroundOpacity` 在 `tabs`。现行默认值：`tabsLayout:'left'`、`tabsPresentation:'merged'`、`tabsSort:'open'`、`tabsMaxVisible:'5'`、`restoreClosedTabs:true`、`tabShortcuts:true`、`tabsShowRunning:true`、`tabsShowWorkspace:true`、`tabsShowModel:false`、`backgroundEnhancement:'follow'`、`backgroundOpacity:'72'`；`sessionTabs:true` 与 `showSubagentTabs:false` 保持不变。
+- **布局与呈现**：`normalizeConfig` 对新配置（未提供旧配置或 `options.fresh`）解析为 `left`；已有配置快照没有 `tabsLayout` 时保留 `top` 顶部横条与浮动坐标（若 `sessionTabs` 显式为 `false` 则为 `off`）。`tabsLayout:'off'` 使归一结果 `sessionTabs:false` 并关闭标签功能。增强侧栏的 `DailySidebar` 仅当 `tabLayoutOf(config)==='left'` 且 `sessionTabs !== false` 时，在工作区标题之前渲染 `VerticalTabsSectionMemo`（位于侧栏滚动内容内，`dsh-sc-vtabs`）。竖排 `merged` 时 `verticalMerged=true`、`showIndependentPinned=false`：`buildVerticalTabModel` 把全局置顶 ID 作为 `pins` 组放在普通标签之前，普通标签排除置顶项，同一会话只显示一次；`separate` 时 `pins` 与包含打开项（含置顶副本）的 `ordinary` 分别显示，并保留独立全局置顶区。`off` 或 `top` 不渲染竖排区，独立全局置顶区继续按旧规则显示。竖排区折叠状态存 `tabs-ui:v1` 的 `collapsed`，不修改独立置顶区的跨视图折叠。
+- **数量、容量与持久化**：`TAB_LIMITS = { maxTabs: 100, maxIdLength: 200, maxParked: 100, maxClosed: 30 }`，`TAB_MAX_VISIBLE_MIN/MAX/DEFAULT = 2/100/5`，`clampTabVisible` 对非法或越界值钳制。`sanitizeTabsState` 对 `ids` 与 `parked` 去重、清洗并各截断到 100；`sessionTabView` 在 `showSubagentTabs=false` 时把这些隐藏子代理移入 `parked`，不占可见普通标签名额；`addSessionTab` 满 100 返回 `limit` 且不挤掉旧标签。`tabsMaxVisible` 只用于 `buildVerticalTabModel` 计算普通组 `maxHeight`（`N` 行高加 `N-1` 个 gap），超出的标签仍全部渲染并在区域内滚动；`merged` 下置顶组独立、不占该可见额度。置顶组高度上限沿用 `min(34vh, 196px)`。关闭记录与竖排折叠存 `dsh-session-control:tabs-ui:v1`（`{closed:[{id,index}],collapsed}`），最多 30 条关闭记录；标签存 `dsh-session-control:tabs:v1`（`{ids,parked?}`）；布局/浮动坐标存 `tabs-layout:v1`，真实访问顺序存 `mru:v1`（每窗口上限 400），快捷键存 `keybindings:v1`。
+- **排序、拖动与关闭**：`buildVerticalTabModel` 由打开的 `tabs.ids` 与全局置顶 ID 投影生成；`sortTabIds` 支持 `open`（原顺序）、`mru`（`mru:v1` 中的最近访问顺序）与 `updated`（`updatedAt` 降序）。`planTabDrop` 在 `open` 下允许普通→普通 `reorder`；`mru` / `updated` 下普通→普通返回空，但仍允许普通→置顶 `pin`、置顶→普通 `unpin`（必要时 `ensure-open`）与置顶→置顶 `reorder-pin`，不重写保存的打开顺序。`tabCloseCandidates` / `planCloseTabs` 对批量关闭使用当前展示顺序（竖排为模型 `ordinary` 的顺序，顶部为存储顺序），`pinnedIds` 与 `parked` 不参与；单关与批量关闭只写 `tabs:v1` 与关闭栈，不调用 archive / stop / delete。若被关闭集合包含当前标签，`nextTabAfterClose` 先按 MRU、再向关闭位置两侧寻找相邻有效标签，最后回退到剩余首项，并通过 `openSession(nextId)` 跳转；否则保持当前会话。`restoreClosedTab` 按记录的 `index` 插回原位置，LIFO 恢复多个关闭项。
+- **快捷键**：`KEYBOARD_ACTIONS` 为插件自有，不写入宿主 keymap；默认绑定 Ctrl+Tab / Ctrl+Shift+Tab、Ctrl+W、Ctrl+Shift+T、Alt+← / Alt+→、Alt+1…9，状态存 `keybindings:v1`，Windows 桌面上 Ctrl+W 默认禁用。`useTabKeyLayer` 在捕获阶段监听 keydown/keyup，忽略 IME 组合、输入框、重复事件与标签菜单内按键；快速切换面板由 `buildSwitchCandidates` 从打开的标签与全局置顶中按 MRU 生成候选（界面最多显示 18 行），松开修饰键确认、Esc 取消。设置中可逐项启用/禁用、重绑或恢复建议；冲突绑定被拒绝或回落默认。
+- **顶部横条与临时回退**：`tabsLayout:'left'`、`tabsVertical && !crashed` 下，当 `!enhancedActive`（窄屏折叠、原生模式、设置页等）或 `sidebarMountProbe==='unavailable'` 时，`leftTabsFallback` 让同一个 `SessionTabsOverlayLayer` 顶部横条接管；不改写配置、`tabs.ids` 或布局存储。`tabsLayout:'top'` 始终只渲染顶部横条，不渲染竖排区。顶部横条的独立挂载、固定/浮动、All tabs 弹层、`padding-top` 预留与观察器清理沿用 2.13；`crashed=true` 时竖排与顶部横条都不渲染，重试后只恢复一份。
+- **导航与工作区定位**：标签菜单 `locate` 经 `locateSession(id)` 以 `{ inWorkspace: true }` 进入 `locateCurrentSession`；对全局置顶会话优先选择真实工作区标题或行（`workspaceTarget`），必要时切换工作区、展开祖先/时间桶/预览折叠，并只清除确实遮挡目标的筛选或搜索。工具栏「定位当前会话」不传 `inWorkspace`，保留 `pinnedAreaTarget` 的全局置顶优先与原有通知/折叠契约。`buildVerticalTabModel`、`sortTabIds`、`planTabDrop`、`tabCloseCandidates`、`planCloseTabs`、`nextTabAfterClose`、`restoreClosedTab` 等纯函数以及 `tabs.test.mjs`、`tabs-interaction.test.mjs`、`tabs-performance.test.mjs`、`tabs-switch-refresh.test.mjs`、`mru.test.mjs`、`locate-workspace.test.mjs` 等回归共同定义上述行为；本次文档同步未修改这些行为或测试。
+- **保留的增强侧栏能力**：竖排标签是原有增强侧栏的增量，不替代或简化既有能力；全局置顶、状态/颜色/收藏/待办筛选、本地标注、颜色标签、工作区 Emoji、供应商图标、回答预览、活动会话、三档密度、统一区域样式、原生菜单、定位与停止仍按现行实现工作。标签只复用 `tabRowsById`、`providerSelections`、`mruOrder`、`pinnedSessionIdsForTabs` 等同一份数据，并新增独立的 `tabsUi` 关闭栈/折叠与 `keybindings` 存储，不新增服务、轮询或宿主写入。
 
 ## 3. 性能与稳定性
 
-本节以下先保留 0.36.1 的行/组缓存实现说明，再给出 0.36.1 历史实测与 0.40.1 当前基准。0.38.0 起标签栏新增的 DOM 观察器只在标签栏需要挂载时存在（见 2.13），不进入这里的纯函数基准。
+本节以下先保留 0.36.1 的行/组缓存实现说明，再列出两组**历史基准**（0.36.1 与 `41a7994` 上的 0.40.1 整合前记录）。`dd38d27` 现行整合与本次文档同步没有重新发布基准数字；两表均不是当前基准，也不是回归阈值。0.38.0 起顶部横条/标签栏新增的 DOM 观察器只在需要挂载时存在（见 2.13、2.14），不进入这里的纯函数基准。
 
 ### 0.36.1 行/组缓存实现（0.40.1 沿用）
 
@@ -166,9 +179,9 @@
 ² 整条缓存流水线在该单机运行中有明显计时抖动：1800/3600 本次慢于基线估算，1000/5000/5400 有改善，不能据此声称所有规模都更快；冷路径也基本持平并随抖动波动。**稳定收益**是：相同输入无变化时约 0.05 ms 直接返回缓存数组（100–5400 均如此）；Dock 活跃行预过滤比旧全量选择排序少约 78%–91% 的时间；1,000 会话回归测试固定验证只改一条状态时仅 1 个行对象被重建。模型不依赖具体毫秒数，性能测试只设置极宽松的 5 秒上限防严重退化。
 - `npm run benchmark` 同样输出 100 / 1000 / 5000 及其他规模，用于复现上表；`npm run check` 中 `test/performance.test.mjs` 验证缓存引用复用、缓存行数上限、5000 会话流水线计数与预算。
 
-### 0.40.1 当前基准（Windows，Node v24.19.0，2026-12-30，单机合成数据）
+### 0.40.1 整合前历史基准（41a7994，Windows，Node v24.19.0，2026-12-30，单机合成数据）
 
-- 在当前分支 `41a7994` 上执行 `node --expose-gc scripts/benchmark.mjs`，退出码 0。脚本每个项目先预热 2 次；普通项目计时 9 次、流水线及 Dock 活跃对照计时 7 次，取中位数，采样前显式 GC。以下是本次单机运行的 median 摘录，**不是回归阈值，也不与上表 0.36.1 历史数字作严格同机对比，不能据此声称版本间快慢**：
+- 在整合前的历史提交 `41a7994` 上执行 `node --expose-gc scripts/benchmark.mjs`，退出码 0。脚本每个项目先预热 2 次；普通项目计时 9 次、流水线及 Dock 活跃对照计时 7 次，取中位数，采样前显式 GC。以下是该历史提交单机运行的 median 摘录，**不是当前 `dd38d27` 的基准，不是回归阈值，也不与上表 0.36.1 历史数字作严格同机对比，不能据此声称版本间快慢**；本次文档同步未重跑或更新基准：
 
 | 规模 | 冷 `buildAllRows` | 单行状态更新 + 缓存 | 缓存无变化 no-op | 缓存流水线 | Dock 旧全量 `selectRows` | Dock 先筛活跃再排序 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -183,17 +196,17 @@
 
 ## 4. 修改文件
 
-当前 0.40.1 的主要文件职责如下；0.30.0–0.36.1 的增量修改原因见 2.1–2.11、历史修改记录与 [CHANGELOG](../CHANGELOG.md)。
+当前 0.40.1 在 `dd38d27` 整合后的主要文件职责如下；0.30.0–0.36.1 的增量修改原因见 2.1–2.11、历史修改记录与 [CHANGELOG](../CHANGELOG.md)，`dd38d27` 的现行设计见 2.14。本次文档同步只更新以下文档/说明文件：`README.md`、`README.en.md`、`docs/IMPLEMENTATION.md`、`CHANGELOG.md`、`package.json`（仅 `description`）、`index.js`（仅配置说明字符串）与两份 locale 的 `meta.description`，不改行为、依赖、版本或测试。
 
 | 文件 | 作用 / 当前内容 |
 | --- | --- |
-| `client.js` | 客户端主体：侧栏、活动组件、定位/搜索、菜单、颜色与供应商徽标，以及 0.37.0 起的本地会话标注、存储健康层和 0.38.0–0.40.1 的会话标签栏（自动收集、子代理过滤、独立浮层、固定/浮动、观察器与清理）。 |
-| `index.js` | Host 入口与 **63 个 volatile 配置字段**（含 0.38.0 的 `sessionTabs: true`、0.40.1 的 `showSubagentTabs: false` 及历史兼容字段）；`test/config-parity.test.mjs` 校验其默认值与客户端 `DEFAULTS` 一致。 |
-| `locale/zh.json`、`locale/en.json` | 插件页标题、简介与单图详情映射。 |
-| `package.json`、`package-lock.json` | 包元数据与 scripts，当前版本 **0.40.1**；`test`、`check`、`benchmark` 见 `package.json`。 |
+| `client.js` | 客户端主体：侧栏、活动组件、定位/搜索、菜单、颜色与供应商徽标、本地会话标注与存储健康层，以及 0.38.0–0.40.1 的会话标签（自动收集、子代理 `parked`、顶部横条固定/浮动、`dd38d27` 的竖排标签、MRU/更新排序、拖动、批量关闭、关闭栈/恢复、快捷键与临时顶部回退）。 |
+| `index.js` | Host 入口与 **74 个 volatile 配置字段**（含 0.38.0 的 `sessionTabs: true`、0.40.1 早期 `showSubagentTabs: false`、`dd38d27` 的 `tabsLayout: 'left'` 等标签/背景字段及历史兼容字段）；`test/config-parity.test.mjs` 校验其默认值与客户端 `DEFAULTS` 一致。 |
+| `locale/zh.json`、`locale/en.json` | 插件页标题、简介（已同步竖排标签、导航与当前数量）与单图详情映射。 |
+| `package.json`、`package-lock.json` | 包元数据与 scripts，当前版本 **0.40.1**（本次仅同步 `description`，未改 `version`/依赖/scripts）；`test`、`check`、`benchmark` 见 `package.json`。 |
 | `README.md`、`README.en.md`、`docs/IMPLEMENTATION.md`、`CHANGELOG.md` | 双语使用说明、实现与基准记录、按版本保留的变更历史和验收记录；[DETAIL.zh.md](DETAIL.zh.md) / [DETAIL.md](DETAIL.md) 为 DSH 单图规范。 |
 | `scripts/benchmark.mjs` | 100 / 1000 / 1800 / 3600 / 5000 / 5400 规模的合成基准：冷路径、缓存增量、缓存流水线与 Dock 对照。 |
-| `test/*.test.mjs` | 自动化回归：核心函数、渲染、交互、宿主注入、增强项、性能（含缓存引用与 100/1000/5000 会话）、配置一致性，以及 `annotations`/`storage`/`tabs` 新增回归；当前 `npm run check` 共 285 项。 |
+| `test/*.test.mjs` | 自动化回归：核心函数、渲染、交互、宿主注入、增强项、性能、配置一致性，以及 `tabs`/`tabs-interaction`/`tabs-performance`/`tabs-switch-refresh`/`mru`/`locate-workspace`/`preview-refresh`/`workspace-expansion-performance` 等回归；`dd38d27` 上 `npm run check` 为 354 项（数量随后续套件变化，不是固定能力指标）。 |
 
 ### 0.36.1 历史修改记录
 
@@ -210,12 +223,20 @@
 
 ## 5. 验证与已知兼容性
 
-### 0.40.1 当前验证（2026-12-30）
+### 0.40.1 当前验证（`dd38d27` + 本次文档同步，2026-12-30）
 
-- 环境：Windows，Node `v24.19.0`，npm `11.17.0`，分支 `feature/session-annotations-v036`，HEAD `41a7994`（与 `origin/feature/session-annotations-v036` 一致）。
+- 环境：Windows，Node `v24.19.0`，npm `11.17.0`，分支 `feature/session-annotations-v036`，整合/验证代码 HEAD `dd38d27`；本次文档提交不改代码。与 `origin/feature/session-annotations-v036` 的远端同步结果以本次提交后的 push 报告为准。
+- `npm run check` 通过：`node --check index.js` 与 `node --check client.js` 均退出 0；测试 **354 项全部通过（354 pass / 0 fail / 0 skipped / 0 todo）**。测试数量由 `41a7994` 的 285 项增至 354 项，新增/扩展覆盖标签交互（`test/tabs-interaction.test.mjs`：批量关闭、显示顺序、置顶与 `parked` 保护、拖动与自动排序、可见条数、菜单键盘、左右布局回退等）、标签性能、切换刷新、MRU、工作区定位、预览刷新与工作区展开性能等；354 是本次运行的观测值，不是固定代码能力，测试数会随回归套件变化。
+- 单独执行 `node --check index.js` 退出 0；`git diff --check` 干净。验证对象为仅包含文档与配置说明字符串改动的提交。
+- 本次文档同步核查了中英文 README、`docs/IMPLEMENTATION.md`、`CHANGELOG.md`、`package.json`（仅 `description`）、`index.js`（仅说明字符串）与两份 locale 简介的相互一致性，并保持版本 **0.40.1**（未 bump、未发布 npm）。`dd38d27` 未在本次文档同步中重跑基准，因此第 3 节两组性能表均为历史记录而不是当前基准。
+- 当前已知边界/未覆盖项：会话标注、标签、布局、关闭栈、MRU 与快捷键只保存在本浏览器 localStorage，不跨设备同步；标签管理不支持拖拽分屏或独立窗口，自动排序下普通标签之间不支持拖动重排（仍可跨区置顶/取消置顶与重排置顶）；竖排布局依赖增强侧栏，窄屏/原生模式临时使用顶部横条。真实 DSH Desktop 界面的人工验收仍建议单独安排；现有界面、焦点、观察器与回退行为以代码和 Node/jsdom 自动化回归为证据。
+
+### 0.40.1 整合前历史验证（41a7994，285 项）
+
+- 环境：Windows，Node `v24.19.0`，npm `11.17.0`，分支 `feature/session-annotations-v036`，HEAD `41a7994`（当时与 `origin/feature/session-annotations-v036` 一致）。以下记录为 `dd38d27` 整合前的历史基线。
 - `npm run check` 通过：`node --check index.js` 与 `node --check client.js` 均退出 0；测试 **285 项全部通过（285 pass / 0 fail / 0 skipped / 0 todo）**，两次运行约 35–41 秒（随负载变化；输出含有 React `act(...)` 测试警告，但不影响退出结果）。测试覆盖由 0.36.1 的 198 项增至 285 项：新增会话标注（`test/annotations.test.mjs`）、配置一致性（`test/config-parity.test.mjs`）、存储健康（`test/storage.test.mjs`）以及 0.38.0–0.40.1 的会话标签栏/浮层/崩溃恢复（`test/tabs.test.mjs`）等回归。
-- 在当前 HEAD 上执行 `node --expose-gc scripts/benchmark.mjs`，退出码 0；实测摘录见第 3 节「0.40.1 当前基准」。`npm run check` 中的性能测试同样通过。
-- 本次文档同步已核查内部 Markdown 相对链接与工作区状态；未提交、未推送、未发布。当前仍有以下非阻塞的已知限制/验证边界：会话标注与标签栏数据只保存在本浏览器 localStorage，不跨设备同步；标签栏最多 8 个，不支持标签排序、拖拽分屏或独立窗口（`README.md:76`、`README.en.md:71`）；本轮未在真实 DSH Desktop 界面做人工验收，0.37.0–0.40.1 的界面/焦点/观察器行为以代码与 Node/jsdom 自动化回归为证据，真机验收仍建议单独安排。
+- 在当时 HEAD 上执行 `node --expose-gc scripts/benchmark.mjs`，退出码 0；实测摘录见第 3 节「0.40.1 整合前历史基准」。`npm run check` 中的性能测试同样通过。
+- 该次文档同步已核查内部 Markdown 相对链接与工作区状态；当时未提交、未推送、未发布。当时记录的非阻塞边界为：会话标注与标签数据只保存在本浏览器 localStorage，不跨设备同步；标签栏上限 8 且不支持排序、拖拽分屏或独立窗口（该限制已由 `dd38d27` 取代：普通标签上限 100，支持排序、批量关闭、恢复与快捷键等，见 2.14）；当时未在真实 DSH Desktop 界面做人工验收，界面/焦点/观察器行为以代码与 Node/jsdom 自动化回归为证据。
 
 ### 0.36.1 及更早历史验证基线（原文保留）
 
