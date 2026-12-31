@@ -88,6 +88,7 @@ const primitives = {
   IconArchiveOutlineRegular: icon('archive'),
   IconCheckCircleOutlineRegular: icon('check-circle'),
   IconPlayOutlineRegular: icon('play'),
+  IconLoadingOutlineRegular: icon('loading-outline'),
   IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
@@ -228,6 +229,7 @@ function createTabHarness({ sessions = 24, tabs = 12, layout = 'top' } = {}) {
     unset: async () => true,
   }
   const registrations = []
+  const effects = []
   const services = {
     locale: { register: () => () => {}, bind: () => key => core.DICTS.zh[key] ?? key, subscribe: () => () => {}, getSnapshot: () => ({}) },
     contextMenus: { register: () => () => {}, open: noop },
@@ -265,7 +267,11 @@ function createTabHarness({ sessions = 24, tabs = 12, layout = 'top' } = {}) {
       },
     },
     contextMenus: services.contextMenus,
-    effect: (callback) => callback(),
+    effect: (callback) => {
+      const dispose = callback()
+      if (typeof dispose === 'function') effects.push(dispose)
+      return dispose
+    },
     get: name => services[name],
   }
   plugin.apply(ctx)
@@ -314,6 +320,9 @@ function createTabHarness({ sessions = 24, tabs = 12, layout = 'top' } = {}) {
   return {
     ids, tabIds: ids.slice(0, tabs), stores, calls, queries, listStore, statusStore, workspaceStore,
     props, resetCounters, hostNavigate,
+    disposeEffects() {
+      for (const dispose of effects.splice(0).reverse()) dispose()
+    },
     get commits() { return commits },
     noteCommit() { commits += 1 },
     get visitedSets() { return visitedSets },
@@ -339,8 +348,9 @@ async function mountHarness(harness) {
   return root
 }
 
-async function unmountHarness(root) {
+async function unmountHarness(root, harness) {
   await act(async () => { root.unmount() })
+  if (harness && typeof harness.disposeEffects === 'function') harness.disposeEffects()
 }
 
 async function clickTab(id) {
@@ -429,7 +439,8 @@ test('a tab click records visited/MRU in the same commit and the fallback effect
     const settledVisited = stores.visited.getSnapshot().seen.s1
     await clickTab('s2')
     assert.deepEqual(harness.calls.open, ['s2'], 'one click calls the host once')
-    assert.equal(harness.commits, 1, 'host list update and visited/MRU writes batch into one React commit')
+    assert.equal(harness.commits, 1,
+      `the host list publication and visited/MRU writes share one React commit (got ${harness.commits})`)
     assert.equal(harness.visitedSets, 1, 'visited is written once')
     assert.equal(harness.mruSets, 1, 'MRU is written once')
     assert.equal(harness.visitedNotifications, 1, 'the fallback effect does not write visited again')
@@ -437,6 +448,7 @@ test('a tab click records visited/MRU in the same commit and the fallback effect
     assert.equal(stores.visited.getSnapshot().seen.s1, settledVisited, 'the previous session timestamp is untouched')
     assert.ok(stores.visited.getSnapshot().seen.s2 >= settledVisited, 'the target gets a fresh visited timestamp')
     assert.deepEqual(stores.mru.getSnapshot().buckets.default.order.slice(0, 2), ['s2', 's1'])
+    await flush(350)
     assert.equal(JSON.parse(dom.window.localStorage.getItem(core.STORAGE.visited)).seen.s2, stores.visited.getSnapshot().seen.s2)
     assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(core.STORAGE.mru)).buckets.default.order, ['s2', 's1'])
 
@@ -470,11 +482,14 @@ test('a tab click records visited/MRU in the same commit and the fallback effect
     assert.equal(harness.mruSets, 0, 'reopening the current session does not touch MRU')
     assert.deepEqual(stores.mru.getSnapshot().buckets.default.order.slice(0, 2), ['s2', 's1'])
 
-    // External (non-plugin) navigation still goes through the currentSessionId effect.
+    // External (non-plugin) navigation renders the highlight first, then the
+    // post-commit currentSessionId effect records the visit.
     harness.resetCounters()
     const s3Before = stores.visited.getSnapshot().seen.s3
     await act(async () => { harness.hostNavigate('s3') })
     await flush(0)
+    assert.equal(harness.commits, 2,
+      'an external host navigation renders the highlight once, then the post-commit visit effect writes visited/MRU')
     assert.equal(harness.visitedSets, 1, 'external navigation writes visited once')
     assert.equal(harness.mruSets, 1, 'external navigation writes MRU once')
     assert.notEqual(stores.visited.getSnapshot().seen.s3, s3Before, 'the visit timestamp is refreshed')
@@ -503,12 +518,13 @@ test('a tab click records visited/MRU in the same commit and the fallback effect
     // The next successful click still works after the failed attempt.
     harness.resetCounters()
     await clickTab('s4')
-    assert.equal(harness.commits, 1)
+    assert.equal(harness.commits, 1,
+      `the successful retry commits once through the host-derived current channel (got ${harness.commits})`)
     assert.equal(harness.visitedSets, 1)
     assert.equal(harness.mruSets, 1)
     assert.deepEqual(stores.mru.getSnapshot().buckets.default.order.slice(0, 2), ['s4', 's3'])
   } finally {
-    await unmountHarness(root)
+    await unmountHarness(root, harness)
   }
 })
 
@@ -522,7 +538,8 @@ test('tab keyboard targets and vertical models are built only for relevant layou
     await flush(10)
     top.resetCounters()
     await clickTab('s2')
-    assert.equal(top.commits, 1)
+    assert.equal(top.commits, 1,
+      `one top tab switch commits once through the host-derived current channel (got ${top.commits})`)
     assert.equal(core.TAB_DIAGNOSTICS.verticalModels, 0, 'top layout never builds the vertical model')
     assert.ok(core.TAB_DIAGNOSTICS.keyboardIndexScans <= 1, 'keyboard targets are recomputed only for the changed snapshot')
     const scans = core.TAB_DIAGNOSTICS.keyboardIndexScans
@@ -531,7 +548,7 @@ test('tab keyboard targets and vertical models are built only for relevant layou
     assert.equal(core.TAB_DIAGNOSTICS.keyboardIndexScans, scans, 'unrelated renders do not rescan keyboard targets')
     assert.equal(core.TAB_DIAGNOSTICS.verticalModels, 0)
   } finally {
-    await unmountHarness(root)
+    await unmountHarness(root, top)
   }
 
   const left = createTabHarness({ tabs: 12, layout: 'left' })
@@ -542,20 +559,31 @@ test('tab keyboard targets and vertical models are built only for relevant layou
     await flush(10)
     left.resetCounters()
     await clickTab('s2')
-    assert.equal(left.commits, 1)
+    assert.equal(left.commits, 1,
+      `one left tab switch commits once through the host-derived current channel (got ${left.commits})`)
     const builds = core.TAB_DIAGNOSTICS.verticalModels
-    assert.ok(builds >= 1 && builds <= 2, `left layout builds each vertical projection once per changed snapshot, got ${builds}`)
+    assert.equal(builds, 0,
+      'switching only the active tab updates its consumers; the vertical projection and parent are reused')
     const scans = core.TAB_DIAGNOSTICS.keyboardIndexScans
     assert.ok(scans <= 1)
+    // A real open-tab input change must still rebuild the projection, while
+    // subsequent unrelated renders keep reusing that rebuilt snapshot.
+    await act(async () => { left.stores.tabs.set({ ids: [...left.tabIds, 's13'] }) })
+    await flush(0)
+    const changedBuilds = core.TAB_DIAGNOSTICS.verticalModels - builds
+    assert.ok(changedBuilds >= 1 && changedBuilds <= 2,
+      `a changed open-tab input builds the vertical projection once per changed snapshot, got ${changedBuilds}`)
+    const stableBuilds = core.TAB_DIAGNOSTICS.verticalModels
+    const stableScans = core.TAB_DIAGNOSTICS.keyboardIndexScans
     const queries = left.queries.length
     for (let i = 0; i < 3; i++) {
       await act(async () => { left.stores.toast.set({ message: '', tone: 'info', seq: 10 + i }) })
       await flush(0)
     }
-    assert.equal(core.TAB_DIAGNOSTICS.verticalModels, builds, 'unrelated renders reuse the vertical projection')
-    assert.equal(core.TAB_DIAGNOSTICS.keyboardIndexScans, scans)
+    assert.equal(core.TAB_DIAGNOSTICS.verticalModels, stableBuilds, 'unrelated renders reuse the vertical projection')
+    assert.equal(core.TAB_DIAGNOSTICS.keyboardIndexScans, stableScans)
     assert.equal(left.queries.length, queries)
   } finally {
-    await unmountHarness(root)
+    await unmountHarness(root, left)
   }
 })

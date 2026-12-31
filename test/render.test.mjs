@@ -47,6 +47,7 @@ const primitives = {
   IconArchiveOutlineRegular: icon('archive'),
   IconCheckCircleOutlineRegular: icon('check-circle'),
   IconPlayOutlineRegular: icon('play'),
+  IconLoadingOutlineRegular: icon('loading-outline'),
   IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
@@ -330,7 +331,7 @@ test('pin menu row disappears in native/fallback modes and for denied or archive
 test('daily sidebar renders workspace switcher, filters, more menu, and session rows', () => {
   const html = renderToStaticMarkup(React.createElement(core.DailySidebar, {
     config, view, folders: { folders: [] }, selection: { active: false, ids: [] },
-    derived, groups, currentSessionId: 'a', t, actions, useContextMenu, now,
+    derived, groups, currentStore: core.createCurrentSessionStore('a'), t, actions, useContextMenu, now,
     compact: false, animations: true, workspaces,
   }))
   for (const text of ['全部 1', '运行中 1', '待确认 0', '未读 0', 'Alpha', 'One', '更多操作']) {
@@ -349,7 +350,7 @@ test('daily sidebar renders workspace switcher, filters, more menu, and session 
   assert.ok(!html.includes('role="tab"'), 'custom switchers must not trigger theme-wide tab overrides')
   assert.ok(!html.includes('aria-selected="true"'), 'custom switchers must not trigger theme-wide tab overrides')
   assert.ok(html.includes('data-icon="workspace-tree"'))
-  assert.ok(html.includes('data-icon="play"') && html.includes('data-icon="check-circle"') && html.includes('data-icon="mail-unread"'), 'the three non-All filters use semantic status icons')
+  assert.ok(html.includes('data-icon="loading-outline"') && html.includes('data-icon="clock"') && html.includes('data-icon="mail-unread"'), 'the three non-All filters use semantic status icons')
 })
 
 test('dock display modes: auto hides when idle, always keeps one title row, hidden never renders', () => {
@@ -384,7 +385,7 @@ test('a duplicated global pin keeps only one current-row highlight', () => {
     globalPinnedRows: [pinnedRow],
     pinnedCollapsed: false,
     visibleRows: [pinnedRow],
-    currentSessionId: 'a',
+    currentStore: core.createCurrentSessionStore('a'),
     t,
     actions,
     useContextMenu,
@@ -405,7 +406,7 @@ test('collapsed sidebar regions hide rows but keep their headers and status hint
     selection: { active: false, ids: [] },
     derived: { ...derived, pinnedRows: [row] },
     groups,
-    currentSessionId: 'a',
+    currentStore: core.createCurrentSessionStore('a'),
     t,
     actions,
     useContextMenu,
@@ -440,7 +441,7 @@ test('global pinned area sits above the workspace switcher with a workspace subt
     globalPinnedRows: [pinnedRow],
     pinnedCollapsed: false,
     visibleRows: [],
-    currentSessionId: null,
+    currentStore: core.createCurrentSessionStore(null),
     t,
     actions,
     useContextMenu,
@@ -477,7 +478,7 @@ test('workspace pin mode has no global pinned area and keeps pinned rows first i
     globalPinnedRows: [],
     pinnedCollapsed: false,
     visibleRows: [pinnedRow, normalRow],
-    currentSessionId: null,
+    currentStore: core.createCurrentSessionStore(null),
     t,
     actions,
     useContextMenu,
@@ -507,7 +508,7 @@ test('collapse settings remove fold controls and force collapsed regions open', 
     selection: { active: false, ids: [] },
     derived: { ...derived, pinnedRows: [row] },
     groups,
-    currentSessionId: 'a',
+    currentStore: core.createCurrentSessionStore('a'),
     t,
     actions,
     useContextMenu,
@@ -547,12 +548,13 @@ test('dock, row, and dialogs render without throwing', () => {
   assert.ok(dock.includes('活动会话'))
   assert.ok(dock.includes('Alpha'))
 
-  const sessionRow = renderToStaticMarkup(React.createElement(core.SessionRow, {
-    row, config, t, current: false, selection: { active: false, ids: [] },
-    onToggleSelect: () => {}, onOpen: () => {}, onPin: () => {}, onArchive: () => {},
-    onMove: () => {}, useContextMenu, showWorkspace: true,
-    folders: [], now,
-  }))
+  const sessionRow = renderToStaticMarkup(React.createElement(core.SidebarNowContext.Provider, { value: now },
+    React.createElement(core.SessionRow, {
+      row, config, t, current: false, selection: { active: false, ids: [] },
+      onToggleSelect: () => {}, onOpen: () => {}, onPin: () => {}, onArchive: () => {},
+      onMove: () => {}, useContextMenu, showWorkspace: true,
+      folders: [],
+    })))
   assert.ok(sessionRow.includes('Alpha'))
   assert.ok(sessionRow.includes('运行中'))
 
@@ -560,25 +562,39 @@ test('dock, row, and dialogs render without throwing', () => {
     request: { sessionId: 'a', title: 'Alpha', childIds: ['x', 'y'], mainRunning: true },
     t, onConfirm: () => {}, onCancel: () => {},
   }))
-  assert.ok(confirm.includes('停止会话？'))
+  assert.ok(confirm.includes('停止运行？'))
   assert.ok(confirm.includes('2'))
-  assert.ok(confirm.includes('清除该会话待处理的排队消息'))
+  assert.ok(confirm.includes('停止其 2 个运行中的子智能体'))
+  assert.ok(confirm.includes('停止运行'))
+  assert.ok(!confirm.includes('清除该会话待处理的排队消息'))
 
   const confirmNoChildren = renderToStaticMarkup(React.createElement(core.ConfirmDialog, {
     request: { sessionId: 'a', title: 'Alpha', childIds: [], mainRunning: true },
     t, onConfirm: () => {}, onCancel: () => {},
   }))
-  assert.ok(confirmNoChildren.includes('停止会话？'))
-  assert.ok(confirmNoChildren.includes('清除该会话待处理的排队消息'))
+  assert.ok(confirmNoChildren.includes('停止运行？'))
+  assert.ok(confirmNoChildren.includes('主会话当前运行'))
+  assert.ok(!confirmNoChildren.includes('清除该会话待处理的排队消息'))
   assert.ok(!confirmNoChildren.includes('个子智能体'))
 
   const confirmChildrenOnly = renderToStaticMarkup(React.createElement(core.ConfirmDialog, {
     request: { sessionId: 'a', title: 'Alpha', childIds: ['x'], mainRunning: false },
     t, onConfirm: () => {}, onCancel: () => {},
   }))
-  assert.ok(confirmChildrenOnly.includes('停止会话？'))
+  assert.ok(confirmChildrenOnly.includes('停止运行？'))
   assert.ok(confirmChildrenOnly.includes('主会话当前未运行'))
-  assert.ok(confirmChildrenOnly.includes('1 个子智能体'))
+  assert.ok(confirmChildrenOnly.includes('1 个运行中的子智能体'))
+
+  const confirmSubagent = renderToStaticMarkup(React.createElement(core.ConfirmDialog, {
+    request: {
+      sessionId: 'a', title: 'Alpha', mainRunning: false, targetIsSubagent: true, targetRunning: true,
+      descendantIds: ['x', 'y'], subagentIds: ['a', 'x', 'y'],
+    },
+    t, onConfirm: () => {}, onCancel: () => {},
+  }))
+  assert.ok(confirmSubagent.includes('停止运行？'))
+  assert.ok(confirmSubagent.includes('将中断子智能体「Alpha」当前运行'))
+  assert.ok(confirmSubagent.includes('2 个运行中的后代子智能体'))
 
   const folder = renderToStaticMarkup(React.createElement(core.FolderDialog, {
     open: true, t, onClose: () => {}, onCreate: () => {},

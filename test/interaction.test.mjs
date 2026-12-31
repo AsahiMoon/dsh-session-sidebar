@@ -74,6 +74,7 @@ const primitives = {
   IconArchiveOutlineRegular: icon('archive'),
   IconCheckCircleOutlineRegular: icon('check-circle'),
   IconPlayOutlineRegular: icon('play'),
+  IconLoadingOutlineRegular: icon('loading-outline'),
   IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
@@ -146,7 +147,7 @@ function Harness() {
   }
   return React.createElement(core.DailySidebar, {
     config, view, folders: { folders: [] }, selection, derived, groups,
-    currentSessionId: null, t, actions, useContextMenu, now,
+    currentStore: core.createCurrentSessionStore(null), t, actions, useContextMenu, now,
     compact: false, animations: true, workspaces,
   })
 }
@@ -280,11 +281,12 @@ test('session row menu does not offer stop actions', async () => {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(React.createElement(core.SessionRow, {
-      row: rowWithChild, config, t, current: false, selection: { active: false, ids: [] },
-      onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
-      useContextMenu, showWorkspace: true, folders: [], now,
-    }))
+    root.render(React.createElement(core.SidebarNowContext.Provider, { value: now },
+      React.createElement(core.SessionRow, {
+        row: rowWithChild, config, t, current: false, selection: { active: false, ids: [] },
+        onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
+        useContextMenu, showWorkspace: true, folders: [],
+      })))
   })
   const moreButton = container.querySelector('button[aria-label="会话操作"]')
   assert.ok(moreButton)

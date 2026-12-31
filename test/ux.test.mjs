@@ -91,6 +91,7 @@ const primitives = {
   IconArchiveOutlineRegular: icon('archive'),
   IconCheckCircleOutlineRegular: icon('check-circle'),
   IconPlayOutlineRegular: icon('play'),
+  IconLoadingOutlineRegular: icon('loading-outline'),
   IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
@@ -454,9 +455,9 @@ test('CSS tokens, stable action rails, readable metadata, and calm typography sh
   assert.ok(visualCSS.includes('.dsh-sc-row.is-located {\n  background: var(--dsh-sc-hover);\n  box-shadow: inset 0 0 0 2px var(--dsh-sc-accent);'), 'located highlight ring takes precedence in the base state')
   assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint.is-located {\n  background-color: color-mix(in srgb, var(--dsh-sc-tint) 8%, var(--dsh-sc-hover));\n  box-shadow: inset 0 0 0 2px var(--dsh-sc-accent);\n}'), 'a tinted row keeps its tint and located ring instead of overpainting either')
   assert.ok(visualCSS.includes('.dsh-sc-sidebar .dsh-sc-row.dsh-sc-has-tint {\n  background-color: color-mix(in srgb, var(--dsh-sc-tint) 8%, transparent);\n}') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 4%, transparent);') && visualCSS.includes('background-color: color-mix(in srgb, var(--dsh-sc-tint) 7%, transparent);'), 'user colour tags stay visible through weaker row and group tint layers')
-  assert.ok(visualCSS.includes('.dsh-sc-row-status--running { color: var(--dsh-sc-running-ink); }') && visualCSS.includes('.dsh-sc-row-status--pending { color: var(--dsh-sc-warn-ink); }') && visualCSS.includes('.dsh-sc-row-status--unread { color: var(--dsh-sc-success-ink); }'), 'row statuses share the readable ink scale: neutral running, amber pending, success unread')
-  assert.ok(visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] {') && visualCSS.includes('animation: dsh-sc-spin 900ms linear infinite;') && visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"]::before,\n.dsh-sc-status-glyph[data-dsh-sc-status-icon="unread"]::before { content: \'\'; display: block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }') && visualCSS.includes('--dsh-sc-running-ink: var(--dsw-alias-label-secondary, #61666b);'), 'running uses a neutral CSS ring, pending an amber dot and completed unread a success dot, with no extra timers or DOM')
-  assert.ok(visualCSS.includes('.dsh-sc-status-hint--running .dsh-sc-status-glyph { color: var(--dsh-sc-running-ink); }') && visualCSS.includes('.dsh-sc-status-hint--pending .dsh-sc-status-glyph { color: var(--dsh-sc-warn-ink); }') && visualCSS.includes('.dsh-sc-status-hint--unread .dsh-sc-status-glyph { color: var(--dsh-sc-success-ink); }'))
+  assert.ok(visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] {\n  color: var(--dsh-sc-running-ink);') && visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"] { color: var(--dsh-sc-warn-ink); }') && visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="unread"] { color: var(--dsh-sc-success-ink); }') && visualCSS.includes('--dsh-sc-running-ink: var(--dsw-alias-label-secondary, #61666b);'), 'activity status glyphs share the readable ink scale: neutral running, amber pending, success unread')
+  assert.ok(visualCSS.includes('.dsh-sc-status-glyph > svg { display: block; flex: none; }') && visualCSS.includes('animation: dsh-sc-spin 900ms linear infinite;') && !visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] > svg { display: none; }') && !visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"] > svg') && !visualCSS.includes('.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"]::before') && !visualCSS.includes('border-top-color: currentColor; border-right-color: currentColor;') && !visualCSS.includes('.dsh-sc-dot {') && !visualCSS.includes('.dsh-sc-tab-dot {') && !visualCSS.includes('.dsh-sc-vtab-state-dot {'), 'host SVG status glyphs stay visible: no display:none override, CSS ring, pseudo-element dot, or legacy status dot remains; only the real loading glyph rotates')
+  assert.ok(visualCSS.includes('.dsh-sc-status-count--running, .dsh-sc-status-hint--running .dsh-sc-status-count { color: var(--dsh-sc-running-ink); }') && visualCSS.includes('.dsh-sc-status-count--pending, .dsh-sc-status-hint--pending .dsh-sc-status-count { color: var(--dsh-sc-warn-ink); }') && visualCSS.includes('.dsh-sc-status-count--unread, .dsh-sc-status-hint--unread .dsh-sc-status-count { color: var(--dsh-sc-success-ink); }'), 'status counts keep the neutral, amber and success ink scale next to their host glyphs')
   assert.ok(visualCSS.includes('.dsh-sc-workspace-name { font-size: 14px; font-weight: 400; line-height: 20px;') && visualCSS.includes('color: var(--dsh-sc-text); font-size: 14px; line-height: 20px; font-weight: 400;'), 'workspace switcher and group headers use the native 14/20 regular hierarchy')
   assert.ok(visualCSS.includes('color: var(--dsh-sc-text); font-size: 14px; line-height: 20px; font-weight: 400;') && visualCSS.includes('--dsh-sc-region-title-size: 12px;') && visualCSS.includes('font-size: 11px; line-height: 16px;'), 'row bodies, region titles, and auxiliary copy follow the 14 / 12 / 11 scale')
   for (const value of ['--dsh-sc-row-height: 32px; --dsh-sc-workspace-height: 32px; --dsh-sc-region-height: 32px;', '--dsh-sc-row-height: 34px; --dsh-sc-workspace-height: 36px; --dsh-sc-region-height: 34px;', '--dsh-sc-row-height: 42px; --dsh-sc-workspace-height: 42px; --dsh-sc-region-height: 38px;']) {
@@ -478,7 +479,7 @@ test('CSS tokens, stable action rails, readable metadata, and calm typography sh
   assert.ok(visualCSS.includes('@container (max-width: 360px)') && visualCSS.includes('.dsh-sc-sidebar .dsh-sc-status-name { display: none; }'), 'medium-width folders switch status labels to semantic icon plus count')
   assert.ok(visualCSS.includes('.dsh-sc-status-hints[data-dsh-sc-primary="pending"] .dsh-sc-status-hint--pending') && visualCSS.includes('.dsh-sc-status-count { display: none; }'), 'very narrow folders keep only the highest-priority status glyph')
   assert.ok(visualCSS.includes('@container (max-width: 320px) {\n  .dsh-sc-dock .dsh-sc-dock-counts { gap: 4px; }\n  .dsh-sc-dock .dsh-sc-dock-count-name { display: none; }\n}'))
-  assert.ok(visualCSS.includes('@media (prefers-reduced-motion: reduce)') && visualCSS.includes('.dsh-sc-no-anim *, .dsh-sc-no-anim *::before, .dsh-sc-no-anim *::after { animation: none !important; transition: none !important; }') && visualCSS.includes('html[data-dsh-sc-animations="off"] .dsh-sc-status-glyph[data-dsh-sc-status-icon="running"],\nhtml[data-dsh-sc-animations="off"] .dsh-sc-vtab-leading.is-state.is-running .dsh-sc-vtab-state-dot { animation: none !important; }'), 'reduced motion and animation toggles stop transitions and the CSS status rings without timers')
+  assert.ok(visualCSS.includes('@media (prefers-reduced-motion: reduce)') && visualCSS.includes('.dsh-sc-no-anim *, .dsh-sc-no-anim *::before, .dsh-sc-no-anim *::after { animation: none !important; transition: none !important; }') && visualCSS.includes('html[data-dsh-sc-animations="off"] .dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] { animation: none !important; }'), 'reduced motion and animation toggles stop the rotating loading glyph without timers')
   assert.ok(visualCSS.includes('.dsh-sc-portal-root, .dsh-sc-dock-root { background: transparent; }') && !visualCSS.includes('--dsh-sc-row-surface'), 'transparent theme surfaces remain intact')
   assert.ok(!visualCSS.includes('.dsh-sc-compact .dsh-sc-row {') && !visualCSS.includes('.dsh-sc-compact .dsh-sc-group-head'), 'legacy compact specificity overrides are gone instead of being stacked under the density tokens')
 })
@@ -489,12 +490,13 @@ test('session row markup places title alone, state on the right of the meta line
     state: { primary: 'pending', running: true, childRunning: false, childIds: [], pending: { kind: 'plan' }, unread: false, live: true, labelKey: 'state.plan', tone: 'pending' },
     pinnedSession: false, folderId: null, folderName: '',
   }
-  const html = renderToStaticMarkup(React.createElement(core.SessionRow, {
-    row, config: core.normalizeConfig({}), t, current: false, selection: { active: false, ids: [] },
-    onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
-    useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
-    showWorkspace: true, folders: [], now: NOW,
-  }))
+  const html = renderToStaticMarkup(React.createElement(core.SidebarNowContext.Provider, { value: NOW },
+    React.createElement(core.SessionRow, {
+      row, config: core.normalizeConfig({}), t, current: false, selection: { active: false, ids: [] },
+      onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
+      useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
+      showWorkspace: true, folders: [],
+    })))
   const openStart = html.indexOf('dsh-sc-row-open')
   const titleAt = html.indexOf('dsh-sc-row-title')
   const metaAt = html.indexOf('dsh-sc-row-meta')
@@ -516,12 +518,13 @@ test('session row markup places title alone, state on the right of the meta line
   assert.ok(html.includes('aria-pressed="false"'))
   assert.ok(!/class="dsh-sc-row[^"]*"[^>]*tabindex="0"/.test(html), 'the outer row is no longer the keyboard target')
   assert.ok(html.includes('class="dsh-sc-row-open"'))
-  const pinnedHtml = renderToStaticMarkup(React.createElement(core.SessionRow, {
-    row: { ...row, pinnedSession: true }, config: core.normalizeConfig({}), t, current: false, selection: { active: false, ids: [] },
-    onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
-    useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
-    showWorkspace: true, folders: [], now: NOW,
-  }))
+  const pinnedHtml = renderToStaticMarkup(React.createElement(core.SidebarNowContext.Provider, { value: NOW },
+    React.createElement(core.SessionRow, {
+      row: { ...row, pinnedSession: true }, config: core.normalizeConfig({}), t, current: false, selection: { active: false, ids: [] },
+      onToggleSelect: noop, onOpen: noop, onPin: noop, onArchive: noop, onMove: noop,
+      useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
+      showWorkspace: true, folders: [],
+    })))
   assert.ok(pinnedHtml.includes('class="dsh-sc-row-actions"'))
   assert.ok(pinnedHtml.includes('has-1-active-pin'), 'an active pin reserves stable action space')
   assert.ok(/class="[^"]*dsh-sc-row-pin--global is-active/.test(pinnedHtml), 'the active pin button stays visible and accented')
@@ -647,15 +650,16 @@ test('session open, pin, overflow, and checkbox are independent keyboard and poi
   const c = createHarness()
   function Harness() {
     const [selection, setSelection] = React.useState({ active: false, ids: [] })
-    return React.createElement(core.SessionRow, {
-      row, config: core.normalizeConfig({}), t, current: false, selection,
-      onToggleSelect: id => { calls.toggle.push(id); setSelection(current => ({ ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id] })) },
-      onOpen: id => calls.open.push(id),
-      onTogglePin: (id, scope) => calls.pin.push([id, scope]),
-      onArchive: noop, onMove: noop, folders: [], now: NOW,
-      useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
-      showWorkspace: true,
-    })
+    return React.createElement(core.SidebarNowContext.Provider, { value: NOW },
+      React.createElement(core.SessionRow, {
+        row, config: core.normalizeConfig({}), t, current: false, selection,
+        onToggleSelect: id => { calls.toggle.push(id); setSelection(current => ({ ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id] })) },
+        onOpen: id => calls.open.push(id),
+        onTogglePin: (id, scope) => calls.pin.push([id, scope]),
+        onArchive: noop, onMove: noop, folders: [],
+        useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
+        showWorkspace: true,
+      }))
   }
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -697,12 +701,13 @@ test('session open, pin, overflow, and checkbox are independent keyboard and poi
   // Selection mode uses an independent checkbox.
   function SelectHarness() {
     const [selection, setSelection] = React.useState({ active: true, ids: [] })
-    return React.createElement(core.SessionRow, {
-      row, config: core.normalizeConfig({}), t, current: false, selection,
-      onToggleSelect: id => { calls.toggle.push(id); setSelection(current => ({ ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id] })) },
-      onOpen: id => calls.open.push(id), onPin: noop, onArchive: noop, onMove: noop,
-      folders: [], now: NOW, useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }), showWorkspace: true,
-    })
+    return React.createElement(core.SidebarNowContext.Provider, { value: NOW },
+      React.createElement(core.SessionRow, {
+        row, config: core.normalizeConfig({}), t, current: false, selection,
+        onToggleSelect: id => { calls.toggle.push(id); setSelection(current => ({ ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id] })) },
+        onOpen: id => calls.open.push(id), onPin: noop, onArchive: noop, onMove: noop,
+        folders: [], useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }), showWorkspace: true,
+      }))
   }
   calls.toggle.length = 0
   calls.open.length = 0
@@ -1644,7 +1649,7 @@ test('dock and collapsed group hints show status names, and narrow counts keep e
     config: core.normalizeConfig({}), view: { viewMode: 'flat', sortBy: 'updated', filter: 'all', workspaceId: null, collapsed: {}, pinnedWorkspaces: [], pinnedAreaCollapsed: false },
     folders: { folders: [] }, selection: { active: false, ids: [] },
     derived: { rows: bigRows, pinnedRows: [], rest: bigRows, counts: { all: 5000, running: 1234, pending: 3210, unread: 0 } },
-    groups: [], currentSessionId: null, t, actions: new Proxy({}, { get: () => noop }), useContextMenu: () => ({ getTriggerProps: () => ({}) }),
+    groups: [], currentStore: core.createCurrentSessionStore(null), t, actions: new Proxy({}, { get: () => noop }), useContextMenu: () => ({ getTriggerProps: () => ({}) }),
     now: NOW, compact: false, animations: true, workspaces: { items: [] }, globalPinnedRows: [], visibleRows: bigRows, hasAnyRows: true,
   }))
   assert.ok(html.includes('dsh-sc-filter-tab--running'))
@@ -1653,7 +1658,7 @@ test('dock and collapsed group hints show status names, and narrow counts keep e
   rendered.innerHTML = html
   const tab = name => rendered.querySelector(`.dsh-sc-filter-tab--${name}`)
   assert.ok(tab('all').querySelector('.dsh-sc-tab-label') && !tab('all').querySelector('.dsh-sc-filter-icon'), 'All keeps its text-only label')
-  for (const [name, icon] of [['running', 'play'], ['pending', 'check-circle'], ['unread', 'mail-unread']]) {
+  for (const [name, icon] of [['running', 'loading-outline'], ['pending', 'clock'], ['unread', 'mail-unread']]) {
     const node = tab(name)
     assert.ok(node.querySelector(`[data-icon="${icon}"]`), `${name} keeps its semantic status glyph`)
     const label = node.querySelector('.dsh-sc-tab-label')

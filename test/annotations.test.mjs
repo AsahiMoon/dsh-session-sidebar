@@ -84,6 +84,7 @@ const primitives = {
   IconArchiveOutlineRegular: icon('archive'),
   IconCheckCircleOutlineRegular: icon('check-circle'),
   IconPlayOutlineRegular: icon('play'),
+  IconLoadingOutlineRegular: icon('loading-outline'),
   IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),

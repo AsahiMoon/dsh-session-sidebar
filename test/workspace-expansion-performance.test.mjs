@@ -87,6 +87,7 @@ const primitivesBase = {
   IconArchiveOutlineRegular: icon('archive'),
   IconCheckCircleOutlineRegular: icon('check-circle'),
   IconPlayOutlineRegular: icon('play'),
+  IconLoadingOutlineRegular: icon('loading-outline'),
   IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
@@ -656,10 +657,13 @@ test('dynamic pin/create permissions, state summaries, current row, and Show mor
     assert.equal(pinButtons('s00007'), 2)
     assert.equal(core.GROUP_DIAGNOSTICS.pinPermissionChecks, 8, 'an expanded preview shares permission checks across all eight rows')
 
+    resetGroupDiagnostics()
     await fx.setCurrent('s00003')
     await flush(0)
     assert.ok(document.querySelector('.dsh-sc-row[data-session-id="s00003"].is-current'))
-    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="s00000"].is-current'), null, 'current-row change invalidates the cached group content')
+    assert.equal(document.querySelector('.dsh-sc-row[data-session-id="s00000"].is-current'), null)
+    assert.equal(core.GROUP_DIAGNOSTICS.groupCacheMisses, 0,
+      'a current-row change updates the row leaves without invalidating cached group content')
 
     const nextStatuses = new Map()
     for (const id of fx.ids) nextStatuses.set(id, { running: id === 's00002', completionUnread: false, pendingInteraction: undefined })
@@ -724,6 +728,227 @@ test('nested workspace folds keep parent and child signatures independent', asyn
     await fx.click(fx.groupToggle('parent'))
     assert.equal(fx.group('child').querySelectorAll('.dsh-sc-row[data-session-id]').length, 3, 'the child keeps its independent open fold state')
     assert.equal(fx.rowIds().length, 6)
+  } finally {
+    await fx.dispose()
+  }
+})
+
+test('5000-session status and real timestamp updates reuse unaffected groups and incremental bucket totals', async () => {
+  const fx = makeFixture({
+    total: 5000, workspaces: 100, preview: 5, collapsed: {},
+    config: { dockDisplayMode: 'hidden', timeGroupsMode: 'all' },
+  })
+  try {
+    await fx.mount()
+    assert.equal(fx.rowIds().length, 500, 'all 100 groups are expanded with five preview rows each')
+    const bucketSnapshot = () => Array.from(document.querySelectorAll('[data-dsh-sc-folder-time-group]')).map(section => [
+      section.getAttribute('data-dsh-sc-time-group'),
+      section.querySelector('.dsh-sc-time-count .dsh-sc-num-full').textContent.trim(),
+      Array.from(section.querySelectorAll('.dsh-sc-group-title')).map(node => node.textContent),
+    ])
+    const beforeBuckets = bucketSnapshot()
+    assert.ok(beforeBuckets.length >= 2, 'the fixture exercises multiple folder-time buckets')
+
+    const statusHot = 's00001'
+    let row = id => document.querySelector(`.dsh-sc-row[data-session-id="${id}"]`)
+    assert.ok(row(statusHot), 'the status-change target is one of the rendered preview rows')
+    assert.equal(row(statusHot).classList.contains('is-running'), false)
+    resetGroupDiagnostics()
+    const statuses = new Map()
+    for (const id of fx.ids) {
+      statuses.set(id, { running: id === statusHot, completionUnread: false, pendingInteraction: undefined })
+    }
+    await fx.setStatuses(statuses)
+    await flush(0)
+    let d = core.GROUP_DIAGNOSTICS
+    assert.equal(core.GROUP_DIAGNOSTICS.rowCacheStateRebuilds, 1)
+    assert.equal(d.rowCacheFullRows, 0)
+    assert.ok(d.sortRowsVisited <= 1,
+      `selectRows reuses all 5000 rows; the only visit left is the one active dock row (${d.sortRowsVisited})`)
+    assert.equal(d.sortRowsReuses, 5000, 'all 5000 new row objects are mapped by the cached permutation')
+    assert.equal(d.groupMetaBuilds, 1, 'only the group whose member row changed rebuilds metadata')
+    assert.ok(d.groupMetaRowVisits <= 50, `metadata scans only that group's 50 members; visited ${d.groupMetaRowVisits}`)
+    assert.equal(d.folderTimeGroupRowVisits, 50, 'folder-time totals scan only the changed root rows, not all 5000')
+    assert.equal(d.folderTimeGroupBuilds, 1)
+    assert.ok(d.groupCacheHits >= 99, `the other 99 groups reuse their rendered elements; hits ${d.groupCacheHits}`)
+    assert.ok(d.groupCacheMisses <= 1, `only the affected group misses the render cache; misses ${d.groupCacheMisses}`)
+    assert.ok(row(statusHot).classList.contains('is-running'), 'the affected visible row receives its new state')
+    assert.equal(row(statusHot).querySelector('.dsh-sc-row-state-full').textContent, '运行中')
+    assert.ok(fx.group('w000').querySelector('.dsh-sc-status-hints').textContent.includes('运行中'),
+      'the affected group header receives its recalculated status summary')
+    assert.equal(document.querySelector('.dsh-sc-filter-tab--running .dsh-sc-num-full')?.textContent, '1',
+      'selector counts still recompute for the full list')
+    assert.deepEqual(bucketSnapshot(), beforeBuckets,
+      'status-only work keeps the same buckets, group order, and unique-session totals')
+
+    const stampHot = 's00000'
+    const oldTime = fx.byId[stampHot].updatedAt
+    const newTime = oldTime - 4 * 86_400_000
+    const updatedList = {
+      phase: 'ready', ids: fx.ids, projectionsBySession: {},
+      byId: { ...fx.byId, [stampHot]: { ...fx.byId[stampHot], updatedAt: newTime } },
+    }
+    resetGroupDiagnostics()
+    await act(async () => { fx.setList(updatedList) })
+    await flush(0)
+    d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.rowCacheStateRebuilds, 0, 'an updatedAt change rebuilds presentation but not status state')
+    assert.equal(d.rowCacheFullRows, 1, 'the timestamp change rebuilds only its own row')
+    assert.ok(d.sortRowsVisited >= 5000, 'a real updatedAt change forces a full sort of the 5000-row list because the active key changed')
+    assert.equal(d.sortRowsReuses, 0)
+    assert.equal(d.groupMetaBuilds, 1, 'a real timestamp update does not rebuild metadata for other groups')
+    assert.ok(d.groupMetaRowVisits <= 50)
+    assert.equal(d.folderTimeGroupRowVisits, 50, 'the unique bucket count handles real timestamp changes incrementally')
+    assert.ok(d.groupCacheHits >= 99, 'unaffected groups retain their elements through a real summary change')
+    assert.ok(d.groupCacheMisses <= 1)
+    assert.notEqual(newTime, oldTime)
+    const stampRow = row(stampHot)
+    assert.ok(stampRow, 'the changed timestamp row remains visible in its preview')
+    const stampTime = stampRow.querySelector('.dsh-sc-row-time')
+    assert.ok(stampTime, 'the real updated time stays rendered')
+    assert.ok(stampTime.getAttribute('title').includes(core.formatExactTime(newTime)),
+      'the tooltip shows the new exact timestamp rather than a cached old one')
+    assert.ok(!stampRow.getAttribute('title')?.includes(core.formatExactTime(oldTime)),
+      'the old timestamp is not retained in the row tooltip')
+    assert.ok(row(statusHot).classList.contains('is-running'), 'the prior real status change is still visible')
+    assert.equal(fx.group('w000').querySelectorAll('.dsh-sc-row[data-session-id]').length, 5,
+      'the affected preview keeps its membership and count')
+  } finally {
+    await fx.dispose()
+  }
+})
+
+test('folder-time buckets move a workspace with its exact unique count instead of retaining old buckets', async () => {
+  const fx = makeFixture({
+    total: 5000, workspaces: 100, preview: 5, collapsed: {},
+    config: { dockDisplayMode: 'hidden', timeGroupsMode: 'all' },
+  })
+  try {
+    await fx.mount()
+    const readBuckets = () => Object.fromEntries(Array.from(
+      document.querySelectorAll('[data-dsh-sc-folder-time-group]'),
+      section => [
+        section.getAttribute('data-dsh-sc-time-group'),
+        Number(section.querySelector('.dsh-sc-time-count .dsh-sc-num-full').textContent.trim()),
+      ],
+    ))
+    const before = readBuckets()
+    const totalBefore = Object.values(before).reduce((sum, count) => sum + count, 0)
+    assert.equal(totalBefore, 5000, `folder-time totals count each session once across disjoint workspace groups: ${JSON.stringify(before)}`)
+    const oldBucket = fx.group('w000').closest('[data-dsh-sc-folder-time-group]').getAttribute('data-dsh-sc-time-group')
+    assert.notEqual(oldBucket, 'earlier')
+    const targetWorkspace = fx.ws.find(workspace => workspace.workspaceId === 'w000')
+    assert.equal(targetWorkspace.sessionIds.length, 50)
+    const byId = { ...fx.byId }
+    const oldStamp = Date.now() - 40 * 86_400_000
+    for (const [index, id] of targetWorkspace.sessionIds.entries()) {
+      byId[id] = { ...fx.byId[id], updatedAt: oldStamp - index * 60_000 }
+    }
+
+    resetGroupDiagnostics()
+    await act(async () => {
+      fx.setList({ phase: 'ready', ids: fx.ids, byId, projectionsBySession: {} })
+    })
+    await flush(0)
+    const d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.rowCacheFullRows, 50, 'only the 50 changed summaries rebuild their rows')
+    assert.equal(d.rowCacheStateRebuilds, 0)
+    assert.equal(d.groupMetaBuilds, 1, 'moving a whole group between buckets does not rebuild other group metadata')
+    assert.equal(d.groupMetaRowVisits, 50)
+    assert.equal(d.folderTimeGroupRowVisits, 50, 'only the changed root scans its 50 rows for unique IDs')
+    assert.equal(d.folderTimeGroupBuilds, 1)
+    assert.ok(d.groupCacheHits >= 99, `the other 99 groups keep their cached elements; hits ${d.groupCacheHits}`)
+    assert.ok(d.groupCacheMisses <= 1, `only the moved group rebuilds its element; misses ${d.groupCacheMisses}`)
+
+    const after = readBuckets()
+    assert.equal(after[oldBucket], before[oldBucket] - 50, 'the old bucket loses exactly the moved unique sessions')
+    assert.equal(after.earlier, (before.earlier || 0) + 50, 'the earlier bucket gains those sessions')
+    for (const [bucket, count] of Object.entries(before)) {
+      if (bucket === oldBucket || bucket === 'earlier') continue
+      assert.equal(after[bucket], count, `unaffected ${bucket} bucket total stays exact`)
+    }
+    assert.equal(Object.values(after).reduce((sum, count) => sum + count, 0), 5000,
+      'no session is duplicated or lost when a group changes buckets')
+    assert.equal(fx.group('w000').closest('[data-dsh-sc-folder-time-group]').getAttribute('data-dsh-sc-time-group'), 'earlier')
+    const earlier = document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="earlier"]')
+    const movedSection = earlier.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="w000"]')
+    assert.ok(movedSection, 'the affected workspace renders inside its new time section')
+    assert.equal(movedSection.querySelectorAll('.dsh-sc-row[data-session-id]').length, 5)
+    const oldSection = document.querySelector(`[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="${oldBucket}"]`)
+    assert.equal(oldSection?.querySelector('.dsh-sc-group-section[data-dsh-sc-workspace-id="w000"]') || null, null,
+      'the moved workspace cannot remain rendered in its former section')
+    const firstTime = new Date(oldStamp)
+    const movedTime = movedSection.querySelector('.dsh-sc-row[data-session-id="s00000"] .dsh-sc-row-time')
+    assert.ok(movedTime?.getAttribute('title').includes(core.formatExactTime(firstTime.getTime())),
+      'the moved rows render the real replacement timestamp')
+    assert.equal(movedSection.querySelector('.dsh-sc-group-title').textContent, 'Workspace 0')
+  } finally {
+    await fx.dispose()
+  }
+})
+
+test('nested folder-time totals rescan only the affected parent rows and reuse cached child sets', async () => {
+  const fx = makeFixture({
+    items: [
+      { workspaceId: 'parent', title: 'Parent', path: 'C:/work/parent', sessionIds: ['p0', 'p1'] },
+      { workspaceId: 'child', title: 'Child', path: 'C:/work/parent/child', sessionIds: ['c0', 'c1', 'c2'] },
+      { workspaceId: 'grand', title: 'Grand', path: 'C:/work/parent/child/grand', sessionIds: ['g0', 'g1'] },
+      { workspaceId: 'other', title: 'Other', path: 'C:/work/other', sessionIds: ['o0', 'o1'] },
+    ],
+    preview: 5, collapsed: {}, timeGroupsMode: 'all',
+    config: { dockDisplayMode: 'hidden' },
+  })
+  try {
+    await fx.mount()
+    const readTotal = () => Array.from(
+      document.querySelectorAll('[data-dsh-sc-folder-time-group] .dsh-sc-time-count .dsh-sc-num-full'),
+      node => Number(node.textContent.trim()),
+    ).reduce((sum, count) => sum + count, 0)
+    assert.equal(readTotal(), 9, 'the root bucket counts parent, child, grandchild, and unrelated sessions once')
+    assert.ok(fx.group('parent').querySelector('[data-dsh-sc-workspace-id="child"]'), 'the child renders inside its parent')
+    assert.ok(fx.group('grand'), 'the grandchild renders under the nested child')
+
+    resetGroupDiagnostics()
+    const statuses = new Map()
+    for (const id of fx.ids) statuses.set(id, { running: id === 'p0', completionUnread: false, pendingInteraction: undefined })
+    await fx.setStatuses(statuses)
+    await flush(0)
+    const d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.groupMetaBuilds, 1, 'only the parent own-row metadata changes')
+    assert.ok(d.groupMetaRowVisits <= 2, `parent metadata scans only its two own rows, not its child subtree; visited ${d.groupMetaRowVisits}`)
+    assert.equal(d.folderTimeGroupRowVisits, 2,
+      'the changed ancestor root scans its own two rows and reuses unchanged nested child ID sets')
+    assert.equal(d.folderTimeGroupBuilds, 1)
+    assert.ok(d.groupCacheHits >= 2, `the unchanged child subtree and unrelated root keep their elements; hits ${d.groupCacheHits}`)
+    assert.ok(d.groupCacheMisses <= 1, 'only the cloned ancestor chain needs a fresh element')
+    assert.equal(readTotal(), 9, 'nested status changes do not duplicate or drop unique session totals')
+    assert.ok(fx.group('parent').querySelector('.dsh-sc-status-hints').textContent.includes('运行中'))
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="p0"]').classList.contains('is-running'))
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="g0"]'))
+    assert.ok(document.querySelector('.dsh-sc-row[data-session-id="g1"]'))
+
+    resetGroupDiagnostics()
+    const updatedList = {
+      phase: 'ready', ids: fx.ids, projectionsBySession: {},
+      byId: {
+        ...fx.byId,
+        g1: { ...fx.byId.g1, updatedAt: Date.now() + 60_000 },
+      },
+    }
+    await act(async () => { fx.setList(updatedList) })
+    await flush(0)
+    const afterTimestamp = core.GROUP_DIAGNOSTICS
+    assert.equal(afterTimestamp.groupMetaBuilds, 1, 'the grandchild timestamp rebuilds only its own two-row metadata')
+    assert.equal(afterTimestamp.groupMetaRowVisits, 2)
+    assert.equal(afterTimestamp.folderTimeGroupRowVisits, 7,
+      'new grandchild/child/parent wrappers rescan their own rows once while the unrelated root keeps its cached IDs')
+    assert.equal(readTotal(), 9)
+    assert.ok(fx.group('parent').querySelector('.dsh-sc-row[data-session-id="p0"]').classList.contains('is-running'),
+      'the earlier nested status update survives the later timestamp update')
+    const updatedRow = fx.group('grand').querySelector('.dsh-sc-row[data-session-id="g1"]')
+    assert.ok(updatedRow.querySelector('.dsh-sc-row-time')?.getAttribute('title').includes(
+      core.formatExactTime(updatedList.byId.g1.updatedAt),
+    ), 'the grandchild row displays the newly supplied time')
   } finally {
     await fx.dispose()
   }

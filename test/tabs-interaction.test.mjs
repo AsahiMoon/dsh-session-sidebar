@@ -347,7 +347,7 @@ function makeHarness(options = {}) {
   const useSessionStatus = selector => selector(React.useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot))
   const useWorkspaces = selector => selector(React.useSyncExternalStore(workspaceStore.subscribe, workspaceStore.getSnapshot))
   const props = () => ({
-    config: snapshot.value, form, locale: null, services, stores,
+    config: snapshot.value, form, locale: options.locale || null, services, stores,
     stopController: { request: noop, confirm: async () => {}, cancel: noop },
     wide, useSessions, useSessionStatus, useWorkspaces,
     useContextMenu: () => ({ getTriggerProps: (_target, handlers = {}) => handlers }),
@@ -1405,5 +1405,64 @@ test('global tab shortcuts and the quick switcher ignore IME-composing keys', as
     assert.deepEqual(fx.calls.open, [], 'no composing key ever activated a session')
   } finally {
     await fx.dispose()
+  }
+})
+
+test('vertical unread tabs localize their state label and host icon in Chinese and English', async () => {
+  const cases = [
+    { name: 'zh', locale: null, expected: '未读' },
+    {
+      name: 'en',
+      locale: {
+        subscribe: () => () => {},
+        bind: () => key => core.DICTS.en[key] ?? key,
+      },
+      expected: 'Unread',
+    },
+  ]
+  for (const entry of cases) {
+    const fx = makeHarness({
+      sessions: [
+        session('a', 'Alpha', NOW - 1 * MIN),
+        session('b', 'Beta', NOW - 2 * MIN),
+        session('c', 'Gamma', NOW - 3 * MIN),
+      ],
+      tabs: ['a', 'b', 'c'], current: 'a', locale: entry.locale,
+      config: { tabsLayout: 'left', tabsSort: 'open' },
+    })
+    await fx.mount()
+    try {
+      await act(async () => {
+        const next = new Map(fx.statusStore.getSnapshot())
+        next.set('b', { running: false, completionUnread: true, pendingInteraction: undefined })
+        fx.statusStore.set(next)
+      })
+      await flush(20)
+
+      const row = vtab('b')
+      assert.ok(row, entry.name + ': the completed unread tab is rendered')
+      assert.equal(row.getAttribute('data-state'), 'unread')
+      const button = vtabMain('b')
+      const title = button.getAttribute('title')
+      const aria = button.getAttribute('aria-label')
+      assert.ok(title.startsWith('Beta'), entry.name + ': the tooltip keeps the session title')
+      assert.equal(title.split(' · ').at(-1), entry.expected)
+      assert.equal(aria, title, entry.name + ': the accessible name matches the localized tooltip')
+      for (const value of [title, aria]) {
+        assert.equal(value.includes('state.unread'), false, entry.name + ': no raw dictionary key leaks into title or aria')
+        assert.equal(value.includes('dock.unread'), false)
+      }
+
+      const leading = row.querySelector('.dsh-sc-vtab-leading')
+      assert.equal(leading.getAttribute('title'), entry.expected)
+      const glyph = leading.querySelector('[data-dsh-sc-status-icon="unread"]')
+      assert.ok(glyph, entry.name + ': the semantic unread status wrapper is rendered')
+      const hostIcon = glyph.querySelector('[data-icon]')
+      assert.equal(hostIcon?.getAttribute('data-icon'), 'IconMailUnreadOutlineRegular',
+        entry.name + ': unread uses the host mail-unread glyph, not a running or generic icon')
+      assert.equal(glyph.querySelectorAll('[data-dsh-sc-status-icon="running"]').length, 0)
+    } finally {
+      await fx.dispose()
+    }
   }
 })

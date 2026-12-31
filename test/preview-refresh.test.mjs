@@ -624,7 +624,19 @@ test('hover keeps group elements cached across an unrelated parent render', asyn
     const dock = h.stores.dock.getSnapshot()
     await act(async () => { h.stores.dock.set({ ...dock, collapsed: !dock.collapsed }); await tick() })
     assert.ok(d.enabledRuntimeRenders >= 1, 'the unrelated dock store change must exercise a real EnabledRuntime render')
-    assert.ok(d.sidebarRenders >= 1, 'the unrelated dock store change must exercise a real sidebar render')
+    assert.equal(d.sidebarRenders, 0, 'an unrelated dock-only change now leaves the memoized sidebar untouched')
+
+    d.enabledRuntimeRenders = 0
+    d.sidebarRenders = 0
+    d.groupCacheHits = 0
+    d.groupCacheMisses = 0
+    const previousView = h.stores.view.getSnapshot()
+    await act(async () => {
+      h.stores.view.set({ ...previousView, functionsCollapsed: !previousView.functionsCollapsed })
+      await tick()
+    })
+    assert.ok(d.enabledRuntimeRenders >= 1, 'an actual view prop change exercises a real EnabledRuntime render')
+    assert.ok(d.sidebarRenders >= 1, 'an actual view prop change exercises a real sidebar render')
     assert.equal(d.groupCacheMisses, 0, 'hover mode must not clear groupRenderCache entries on an unchanged parent render')
     assert.ok(d.groupCacheHits >= groups, 'unchanged workspace groups are reused from groupRenderCache')
     assert.equal(h.rows('s0')[0].querySelector('[data-dsh-sc-reply-preview="hover"]')?.textContent, 'Hover answer')

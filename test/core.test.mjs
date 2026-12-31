@@ -419,9 +419,9 @@ test('relative time and translation fall back cleanly', () => {
   assert.equal(core.formatRelativeTime(1_000, 61_000, t), '1 分钟前')
   assert.equal(core.formatRelativeTime(1_000, 3_601_000, t), '1 小时前')
   assert.equal(core.translate('missing.key', null), 'missing.key')
-  assert.equal(core.translate('confirm.stoppedSession', { n: 3 }, key => core.DICTS.en[key]), 'Requested stopping the session and its 3 subagents.')
+  assert.equal(core.translate('confirm.stoppedSession', { n: 3 }, key => core.DICTS.en[key]), 'Requested stopping the main session and its 3 subagents.')
   assert.equal(core.translate('stop.stopping', null, key => core.DICTS.en[key]), 'Stopping…')
-  assert.equal(core.translate('toast.stopping', null, key => core.DICTS.en[key]), 'Stopping the session and its running tasks…')
+  assert.equal(core.translate('toast.stopping', null, key => core.DICTS.en[key]), 'Stopping running tasks…')
 })
 
 test('interruptChildren counts rejected and failed stop requests', async () => {
@@ -478,23 +478,24 @@ test('stop session availability follows live main and subagent state', () => {
   assert.equal(core.stopSessionAvailable(childOnly, config), true)
   assert.equal(core.stopSessionAvailable(idle, config), false)
   assert.equal(core.stopSessionAvailable(mainOnly, { ...config, stopSession: false }), false)
+  assert.equal(core.stopSessionAvailable({ ...mainOnly, allowed: false }, config), false)
 })
 
 test('stop menu action hides or disables unavailable session stop', () => {
   const childOnly = { mainRunning: false, childIds: ['c1'] }
   const available = core.buildStopMenuAction(childOnly, config, t)
   assert.equal(available.available, true)
-  assert.equal(available.label, '停止会话')
+  assert.equal(available.label, '停止运行')
 
   const idle = { mainRunning: false, childIds: [] }
   assert.equal(core.buildStopMenuAction(idle, config, t), null)
   const disabled = core.buildStopMenuAction(idle, { ...config, hideUnavailableStop: false }, t)
   assert.equal(disabled.available, false)
-  assert.ok(disabled.label.includes('没有可停止的任务'))
+  assert.ok(disabled.label.includes('没有运行中的任务'))
   assert.equal(core.buildStopMenuAction({ mainRunning: true, childIds: [] }, { ...config, stopSession: false }, t), null)
 })
 
-test('stop session clears queued work, cancels main, and stops children', async () => {
+test('stop running cancels main and interrupts running children without touching the pending inbox', async () => {
   const remote = fakeStopRemote({
     state: {
       queue: [
@@ -505,22 +506,20 @@ test('stop session clears queued work, cancels main, and stops children', async 
     },
   })
   const result = await core.executeStop('s1', { mainRunning: true, childIds: ['c1', 'c2'] }, remote)
-  assert.deepEqual(remote.calls.state, ['s1'])
-  assert.deepEqual(remote.calls.updateQueue.map(call => call.itemId), ['q1', 'q2'])
-  assert.ok(remote.calls.updateQueue.every(call => call.action.kind === 'remove'))
+  assert.deepEqual(remote.calls.state, [], 'stopping must not depend on reading or mutating the queue')
+  assert.deepEqual(remote.calls.updateQueue, [], 'keepInbox is the host default; the stop path leaves queued work alone')
   assert.deepEqual(remote.calls.cancel, ['s1'])
   assert.deepEqual(remote.calls.interrupt, ['c1', 'c2'])
-  assert.equal(result.queue.attempted, 2)
-  assert.equal(result.queue.removed, 2)
   assert.equal(result.main.ok, true)
   assert.equal(result.subagents.succeeded, 2)
-  assert.equal(core.formatStopResult(result, t).message, '已请求停止会话及其 2 个子智能体。')
+  assert.equal(result.main.error, null)
+  assert.equal(core.formatStopResult(result, t).message, '已请求停止主会话及其 2 个子智能体。')
   assert.ok(!remote.calls.cancel.includes('s2'))
   assert.ok(!remote.calls.state.includes('s2'))
   assert.ok(!remote.calls.interrupt.includes('s2'))
 })
 
-test('stop session still stops children when the main session already stopped', async () => {
+test('stop running still interrupts children when the main session already stopped', async () => {
   const remote = fakeStopRemote()
   const result = await core.executeStop('s1', { mainRunning: false, childIds: ['c1'] }, remote)
   assert.deepEqual(remote.calls.cancel, [])
@@ -528,16 +527,17 @@ test('stop session still stops children when the main session already stopped', 
   assert.deepEqual(remote.calls.interrupt, ['c1'])
   assert.equal(result.main.attempted, false)
   assert.equal(result.subagents.succeeded, 1)
-  assert.equal(core.formatStopResult(result, t).message, '已请求停止该会话的 1 个子智能体。')
+  assert.equal(core.formatStopResult(result, t).message, '已请求停止该会话的 1 个子智能体（主会话未运行）。')
 })
 
-test('stop session with main only clears queue and cancels main', async () => {
+test('stop running with main only cancels main without touching the queue', async () => {
   const remote = fakeStopRemote()
   const result = await core.executeStop('s1', { mainRunning: true, childIds: [] }, remote)
-  assert.deepEqual(remote.calls.state, ['s1'])
+  assert.deepEqual(remote.calls.state, [])
+  assert.deepEqual(remote.calls.updateQueue, [])
   assert.deepEqual(remote.calls.cancel, ['s1'])
   assert.deepEqual(remote.calls.interrupt, [])
-  assert.equal(core.formatStopResult(result, t).message, '已请求停止会话并清除待处理队列。')
+  assert.equal(core.formatStopResult(result, t).message, '已请求停止主会话。')
 })
 
 test('stop results report partial failures and real reasons', async () => {
@@ -562,15 +562,16 @@ test('stop results report partial failures and real reasons', async () => {
   assert.ok(failedText.message.includes('停止失败'))
   assert.ok(failedText.message.includes('not running'))
 
-  const queueFailure = fakeStopRemote({
-    state: { queue: [{ id: 'q1', placement: 'queued' }] },
-    updateQueue: { ok: false, error: { message: 'queue locked' } },
+  const partialCancel = fakeStopRemote({
+    cancel: { ok: false, error: { message: 'main busy' } },
+    subagents: { c1: { ok: true } },
   })
-  const partial = await core.executeStop('s1', { mainRunning: true, childIds: ['c1'] }, queueFailure)
+  const partial = await core.executeStop('s1', { mainRunning: true, childIds: ['c1'] }, partialCancel)
   const partialText = core.formatStopResult(partial, t)
   assert.equal(partialText.ok, false)
-  assert.ok(partialText.message.includes('排队消息'))
-  assert.ok(partialText.message.includes('queue locked'))
+  assert.ok(partialText.message.includes('部分失败'))
+  assert.ok(partialText.message.includes('main busy'))
+  assert.deepEqual(partialCancel.calls.interrupt, ['c1'], 'a main failure does not block or cancel child interrupts')
 })
 
 test('stop guard prevents duplicate pending and running submissions', () => {

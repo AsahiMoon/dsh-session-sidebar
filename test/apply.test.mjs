@@ -149,13 +149,12 @@ test('apply registers one settings page, one footer action, the pin slot, and sc
   const settingsInjected = harness.settings.options.inject()
   assert.equal(settingsInjected.stores.view.getSnapshot().sidebarMode, 'enhanced')
   assert.equal(typeof settingsInjected.stores.view.set, 'function')
-  assert.equal(harness.contributions.length, 4)
-  const stop = harness.contributions.find(entry => entry.id === 'session-control.stop-session.v2')
+  assert.equal(harness.contributions.length, 3)
+  const stop = harness.contributions.find(entry => entry.id === 'session-control.stop-running.v1')
   assert.equal(stop.target, 'session')
   assert.equal(stop.order, 550)
-  const children = harness.contributions.find(entry => entry.id === 'session-control.stop-children.v1')
-  assert.equal(children.target, 'session')
-  assert.equal(children.order, 560)
+  assert.equal(typeof stop.observe, 'function')
+  assert.equal(harness.contributions.some(entry => entry.id.includes('stop-children')), false)
   const workspace = harness.contributions.find(entry => entry.id === 'session-control.workspace-actions.v1')
   assert.equal(workspace.target, 'workspace')
   const sessionColor = harness.contributions.find(entry => entry.id === 'session-control.session-color.v1')
@@ -165,20 +164,20 @@ test('apply registers one settings page, one footer action, the pin slot, and sc
     'the custom pin menu row is registered even when no remote-access wrapper is available')
 })
 
-test('context menu resolves one stop-session action and keeps it when main stopped', () => {
+test('context menu resolves one stop-running action and keeps it when main stopped', () => {
   const harness = createHarness()
-  const contribution = harness.contributions.find(entry => entry.id === 'session-control.stop-session.v2')
+  const contribution = harness.contributions.find(entry => entry.id === 'session-control.stop-running.v1')
   const target = { sessionId: 's1', displayTitle: 'Alpha' }
 
   let actions = contribution.resolve(target)
-  assert.deepEqual(actions.map(action => action.id), ['stop-session'])
-  assert.equal(actions[0].label, '停止会话')
+  assert.deepEqual(actions.map(action => action.id), ['stop-running'])
+  assert.equal(actions[0].label, '停止运行')
   assert.equal(actions[0].separatorBefore, true)
   assert.equal(actions[0].disabled, false)
 
   harness.state.statuses.set('s1', { running: false, completionUnread: false, pendingInteraction: undefined })
   actions = contribution.resolve(target)
-  assert.deepEqual(actions.map(action => action.id), ['stop-session'])
+  assert.deepEqual(actions.map(action => action.id), ['stop-running'])
   assert.equal(actions[0].separatorBefore, true)
   assert.equal(actions[0].disabled, false)
 
@@ -186,15 +185,15 @@ test('context menu resolves one stop-session action and keeps it when main stopp
   harness.state.statuses.set('c2', { running: false, completionUnread: false, pendingInteraction: undefined })
   harness.form.set('hideUnavailableStop', false)
   actions = contribution.resolve(target)
-  assert.deepEqual(actions.map(action => action.id), ['stop-session'])
+  assert.deepEqual(actions.map(action => action.id), ['stop-running'])
   assert.equal(actions[0].disabled, true)
-  assert.ok(actions[0].label.includes('没有可停止的任务'))
+  assert.ok(actions[0].label.includes('没有运行中的任务'))
 
   harness.form.set('stopSession', false)
   assert.deepEqual(harness.contributions.map(entry => entry.id), ['session-control.session-color.v1', 'session-control.workspace-actions.v1'],
-    'turning off stop removes both stop contributions while leaving color and workspace actions registered')
+    'turning off stop removes the single stop contribution while leaving color and workspace actions registered')
   harness.form.set('stopSession', true)
-  assert.equal(harness.contributions.filter(entry => entry.target === 'session').length, 3)
+  assert.equal(harness.contributions.filter(entry => entry.target === 'session').length, 2)
 })
 
 test('stop controller confirms once, prevents duplicate submission, and calls native endpoints', async () => {
@@ -212,7 +211,7 @@ test('stop controller confirms once, prevents duplicate submission, and calls na
   assert.equal(stores.confirm.getSnapshot().request, null)
   assert.deepEqual(harness.calls.cancel, ['s1'])
   assert.deepEqual(harness.calls.interrupt, ['c1', 'c2'])
-  assert.deepEqual(harness.calls.state, ['s1'])
+  assert.deepEqual(harness.calls.state, [], 'the stop path no longer reads or mutates the pending queue')
 
   stopController.request('s1', 'Alpha')
   await stopController.confirm()
@@ -417,7 +416,7 @@ test('stop requests expose visible progress, block duplicates, and then report s
   }
   stopController.request('s1', 'Alpha')
   assert.equal(stopController.isBusy('s1'), true)
-  assert.equal(stores.toast.getSnapshot().message, '正在停止会话及其运行中的任务…')
+  assert.equal(stores.toast.getSnapshot().message, '正在停止运行中的任务…')
   let actions = harness.contributions[0].resolve({ sessionId: 's1', displayTitle: 'Alpha' })
   assert.equal(actions.length, 1)
   assert.equal(actions[0].label, '正在停止…')
@@ -425,16 +424,16 @@ test('stop requests expose visible progress, block duplicates, and then report s
   stopController.request('s1', 'Alpha')
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(cancelCalls, 1, 'a duplicate stop request while busy is ignored')
-  assert.deepEqual(harness.calls.interrupt, [], 'children wait for the main cancel call')
-  assert.equal(stores.toast.getSnapshot().message, '正在停止会话及其运行中的任务…')
+  assert.deepEqual(harness.calls.interrupt, ['c1', 'c2'], 'child interrupts start independently of the pending main cancel')
+  assert.equal(stores.toast.getSnapshot().message, '正在停止运行中的任务…')
   releaseCancel()
   await new Promise(resolve => setTimeout(resolve, 0))
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(stopController.isBusy('s1'), false)
   assert.deepEqual(harness.calls.interrupt, ['c1', 'c2'])
-  assert.equal(stores.toast.getSnapshot().message, '已请求停止会话及其 2 个子智能体。')
+  assert.equal(stores.toast.getSnapshot().message, '已请求停止主会话及其 2 个子智能体。')
   actions = harness.contributions[0].resolve({ sessionId: 's1', displayTitle: 'Alpha' })
-  assert.equal(actions[0].label, '停止会话')
+  assert.equal(actions[0].label, '停止运行')
   assert.equal(actions[0].disabled, false)
 
   const failing = createHarness()
@@ -451,47 +450,38 @@ test('stop requests expose visible progress, block duplicates, and then report s
   assert.ok(failing.injected.stores.toast.getSnapshot().message.includes('boom'))
 })
 
-test('stop-children contribution is scoped to the selected parent, hides when inapplicable, and never cancels unrelated sessions', async () => {
+test('the single stop-running contribution is scoped to the selected parent, hides when inapplicable, and never cancels unrelated sessions', async () => {
   const harness = createHarness()
   const { stopController, stores } = harness.injected
-  const contribution = harness.contributions.find(entry => entry.id === 'session-control.stop-children.v1')
+  const contribution = harness.contributions.find(entry => entry.id === 'session-control.stop-running.v1')
   const target = { sessionId: 's1', displayTitle: 'Alpha' }
   let actions = contribution.resolve(target)
-  assert.deepEqual(actions.map(action => action.id), ['stop-children'])
-  assert.equal(actions[0].label, '停止所有子智能体')
+  assert.deepEqual(actions.map(action => action.id), ['stop-running'])
+  assert.equal(actions[0].label, '停止运行')
   assert.equal(actions[0].available, undefined)
   assert.equal(actions[0].disabled, false)
 
   const unrelated = { sessionId: 's2', displayTitle: 'Beta' }
-  assert.deepEqual(contribution.resolve(unrelated), [], 'a session without running children gets no stop-children action')
+  assert.deepEqual(contribution.resolve(unrelated), [], 'a session with nothing running gets no stop-running action')
   harness.form.set('hideUnavailableStop', false)
   actions = contribution.resolve(unrelated)
   assert.equal(actions[0].disabled, true)
-  assert.ok(actions[0].label.includes('没有运行中的子智能体'))
+  assert.ok(actions[0].label.includes('没有运行中的任务'))
   harness.form.set('hideUnavailableStop', true)
   harness.form.set('confirmStop', false)
 
   // Even if s1 already stopped, only its own still-running children are interrupted.
   harness.state.statuses.set('s1', { running: false, completionUnread: false, pendingInteraction: undefined })
   actions = contribution.resolve(target)
-  let release
-  const originalInterrupt = harness.remote.subagents.interruptByUser
-  harness.remote.subagents.interruptByUser = async id => {
-    if (id === 'c1') await new Promise(resolve => { release = resolve })
-    return originalInterrupt(id)
-  }
-  actions[0].run()
+  const done = actions[0].run()
   assert.equal(stopController.isBusy('s1'), true)
-  assert.equal(stores.toast.getSnapshot().message, '正在停止该会话的子智能体…')
-  assert.deepEqual(harness.calls.cancel, [], 'stopping subagents never cancels the main session')
-  assert.deepEqual(harness.calls.interrupt, [], 'the first interrupt is waiting on the test gate')
-  release()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(stores.toast.getSnapshot().message, '正在停止运行中的任务…')
+  assert.equal(typeof done.then, 'function', 'the action returns the running operation for host error reporting')
+  await done
   assert.deepEqual(harness.calls.interrupt, ['c1', 'c2'], 'only children from the selected parent catalog are interrupted')
-  assert.deepEqual(harness.calls.cancel, [])
+  assert.deepEqual(harness.calls.cancel, [], 'stopping subagents never cancels the main session')
   assert.equal(stopController.isBusy('s1'), false)
-  assert.equal(stores.toast.getSnapshot().message, '已请求停止该会话的 2 个子智能体。')
+  assert.equal(stores.toast.getSnapshot().message, '已请求停止该会话的 2 个子智能体（主会话未运行）。')
 })
 
 test('workspace context contribution pins, opens the icon picker, and folds groups without touching time-group state', () => {

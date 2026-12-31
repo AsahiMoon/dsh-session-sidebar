@@ -24,17 +24,17 @@ window.__ModuleLoader__.load({
       Modal,
       Toast,
       IconArchiveOutlineRegular,
-      IconCheckCircleOutlineRegular,
       IconCheckOutlineRegular,
       IconChevronDownOutlineRegular,
       IconClockOutlineRegular,
       IconEllipsisOutlineRegular,
       IconFolderCloseRegular,
       IconFolderOpenRegular,
+      IconLoadingOutlineRegular,
+      IconMailUnreadOutlineRegular,
       IconPinFillRegular,
       IconPinOutlineRegular,
       IconPlayOutlineRegular,
-      IconMailUnreadOutlineRegular,
       IconStopFillRegular,
       IconTrashOutlineRegular,
       IconWorkspaceTreeOutlineRegular,
@@ -181,6 +181,7 @@ const EMPTY_PINNED_IDS = Object.freeze([])
 const EMPTY_GROUP_ROWS = Object.freeze([])
 const EMPTY_WORKSPACE_MENU_ITEMS = Object.freeze([])
 const EMPTY_ARCHIVED_ROWS = Object.freeze([])
+const EMPTY_DOCK_ROWS = Object.freeze([])
     const EMPTY_WORKSPACE_ICONS = Object.freeze({ byWorkspace: Object.freeze({}), recent: Object.freeze([]) })
     const NO_PIN_STATE = Object.freeze({ global: false, workspace: false })
     const COLOR_TAGS = Object.freeze([
@@ -373,33 +374,235 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return { provider, model }
     }
 
-    function durableProviderSelection(summary, values) {
-      const projections = values && typeof values === 'object' ? values : summary?.projectionValues
-      const intent = projections?.modelSelection?.next || summary?.modelSelection?.next
+    // Shared result for the common "no badge anywhere" case. Callers only
+    // read from it; never mutate it.
+    const EMPTY_PROVIDER_SELECTIONS = new Map()
+    const PROVIDER_SELECTION_SCRATCH = { provider: '', model: '' }
+
+    function fillDurableProviderSelection(projections, summaryNext, out) {
+      const intent = projections?.modelSelection?.next || summaryNext
       if (intent && typeof intent.provider === 'string' && intent.provider && typeof intent.model === 'string' && intent.model) {
-        return { provider: intent.provider, model: intent.model }
+        out.provider = intent.provider
+        out.model = intent.model
+        return true
       }
       const lastRequest = projections?.provider
       if (lastRequest && typeof lastRequest.provider === 'string' && lastRequest.provider) {
-        return { provider: lastRequest.provider, model: typeof lastRequest.model === 'string' ? lastRequest.model : '' }
+        out.provider = lastRequest.provider
+        out.model = typeof lastRequest.model === 'string' ? lastRequest.model : ''
+        return true
       }
-      return null
+      return false
+    }
+
+    function durableProviderSelection(summary, values) {
+      const projections = values && typeof values === 'object' ? values : summary?.projectionValues
+      const out = { provider: '', model: '' }
+      return fillDurableProviderSelection(projections, summary?.modelSelection?.next, out) ? out : null
     }
 
     function providerSelectionsForList(list, observed = null) {
-      const out = new Map()
+      let out = null
       for (const id of list?.ids || []) {
         const summary = list?.byId?.[id]
         if (!summary) continue
+        let provider
+        let model
         if (observed?.sessionId === id && observed.provider) {
-          out.set(id, { provider: observed.provider, model: observed.model || '' })
-          continue
+          provider = observed.provider
+          model = observed.model || ''
+        } else {
+          const values = list?.projectionsBySession?.[id]?.values
+          const projections = values && typeof values === 'object' ? values : summary.projectionValues
+          const summaryModelSelection = summary.modelSelection
+          if (!projections && !summaryModelSelection) continue
+          if (!fillDurableProviderSelection(projections, summaryModelSelection?.next, PROVIDER_SELECTION_SCRATCH)) continue
+          provider = PROVIDER_SELECTION_SCRATCH.provider
+          model = PROVIDER_SELECTION_SCRATCH.model
         }
-        const values = list?.projectionsBySession?.[id]?.values
-        const durable = durableProviderSelection(summary, values)
-        if (durable) out.set(id, durable)
+        if (!out) out = new Map()
+        out.set(id, { provider, model })
       }
-      return out
+      return out || EMPTY_PROVIDER_SELECTIONS
+    }
+
+    // Incremental variant used by the sidebar runtime. `cache.entries` keeps a
+    // tiny per-id snapshot of the selection that produced the last published
+    // Map. A host publish with the same consumed values reuses both the Map
+    // and every selection object, and ids whose summaries/projections carry no
+    // provider evidence never take the deep resolution path.
+    function createProviderSelectionsCache() {
+      return {
+        map: EMPTY_PROVIDER_SELECTIONS,
+        entries: new Map(),
+        version: 0,
+        scratch: { provider: '', model: '' },
+        ids: undefined,
+        byId: undefined,
+        projectionsBySession: undefined,
+        observedSessionId: undefined,
+        observedProvider: undefined,
+        observedModel: undefined,
+        valid: false,
+      }
+    }
+
+    function providerSelectionsForListCached(list, observed, enabled, cache) {
+      if (!enabled) {
+        if (cache.map !== EMPTY_PROVIDER_SELECTIONS || cache.entries.size > 0) {
+          const removed = cache.entries.size
+          cache.map = EMPTY_PROVIDER_SELECTIONS
+          cache.entries.clear()
+          cache.version += 1
+          if (removed) GROUP_DIAGNOSTICS.providerProjectionChangedEntries += removed
+        }
+        cache.valid = false
+        return EMPTY_PROVIDER_SELECTIONS
+      }
+      const previous = cache.map
+      const entries = cache.entries
+      const ids = list?.ids
+      const byId = list?.byId
+      const projectionsBySession = list?.projectionsBySession
+      const observedSessionId = observed?.sessionId
+      const observedProvider = observed?.provider
+      const observedModel = observed ? observed.model || '' : ''
+      if (cache.valid
+        && cache.map === previous
+        && cache.ids === ids
+        && cache.byId === byId
+        && cache.projectionsBySession === projectionsBySession
+        && cache.observedSessionId === observedSessionId
+        && cache.observedProvider === observedProvider
+        && cache.observedModel === observedModel) return previous
+      const version = cache.version + 1
+      cache.version = version
+      const scratch = cache.scratch
+      let hasProjections = false
+      if (projectionsBySession && typeof projectionsBySession === 'object') {
+        for (const _key in projectionsBySession) {
+          hasProjections = true
+          break
+        }
+      }
+      let presentCount = 0
+      let changed = 0
+      let next = null
+      if (ids) {
+        for (const id of ids) {
+          const summary = byId?.[id]
+          if (!summary) continue
+          let has = false
+          let provider
+          let model
+          let projections
+          let summaryNext
+          let known
+          if (observedSessionId === id && observedProvider) {
+            has = true
+            provider = observedProvider
+            model = observedModel
+            if (entries.size > 0) {
+              known = entries.get(id)
+              if (known && known.mark === version) continue
+            }
+          } else {
+            if (hasProjections) {
+              const values = projectionsBySession[id]?.values
+              projections = values && typeof values === 'object' ? values : summary.projectionValues
+            } else {
+              projections = summary.projectionValues
+            }
+            summaryNext = summary.modelSelection?.next
+            if (!projections && !summaryNext) continue
+            if (entries.size > 0) {
+              known = entries.get(id)
+              if (known && known.mark === version) continue
+            }
+            if (known && !known.observed && known.projections === projections && known.summaryNext === summaryNext) {
+              known.mark = version
+              presentCount += 1
+              continue
+            }
+            GROUP_DIAGNOSTICS.providerProjectionRowsVisited += 1
+            if (fillDurableProviderSelection(projections, summaryNext, scratch)) {
+              has = true
+              provider = scratch.provider
+              model = scratch.model
+            }
+          }
+          if (!has) continue
+          presentCount += 1
+          if (known) {
+            if (known.provider === provider && known.model === model) {
+              known.mark = version
+              known.observed = observedSessionId === id && Boolean(observedProvider)
+              known.projections = projections
+              known.summaryNext = summaryNext
+            } else {
+              if (!next) {
+                next = new Map(previous)
+                GROUP_DIAGNOSTICS.providerProjectionMapAllocations += 1
+              }
+              const selection = { provider, model }
+              GROUP_DIAGNOSTICS.providerSelectionObjects += 1
+              known.provider = provider
+              known.model = model
+              known.selection = selection
+              known.mark = version
+              known.observed = observedSessionId === id && Boolean(observedProvider)
+              known.projections = projections
+              known.summaryNext = summaryNext
+              next.set(id, selection)
+              changed += 1
+            }
+          } else {
+            if (!next) {
+              next = new Map(previous)
+              GROUP_DIAGNOSTICS.providerProjectionMapAllocations += 1
+            }
+            const selection = { provider, model }
+            GROUP_DIAGNOSTICS.providerSelectionObjects += 1
+            entries.set(id, {
+              provider, model, selection, mark: version,
+              observed: observedSessionId === id && Boolean(observedProvider),
+              projections, summaryNext,
+            })
+            next.set(id, selection)
+            changed += 1
+          }
+        }
+      }
+      if (!next && presentCount === previous.size) {
+        cache.ids = ids
+        cache.byId = byId
+        cache.projectionsBySession = projectionsBySession
+        cache.observedSessionId = observedSessionId
+        cache.observedProvider = observedProvider
+        cache.observedModel = observedModel
+        cache.valid = true
+        return previous
+      }
+      if (!next) {
+        next = new Map(previous)
+        GROUP_DIAGNOSTICS.providerProjectionMapAllocations += 1
+      }
+      for (const [id, entry] of entries) {
+        if (entry.mark === version) continue
+        entries.delete(id)
+        next.delete(id)
+        changed += 1
+      }
+      if (changed) GROUP_DIAGNOSTICS.providerProjectionChangedEntries += changed
+      cache.map = next
+      cache.ids = ids
+      cache.byId = byId
+      cache.projectionsBySession = projectionsBySession
+      cache.observedSessionId = observedSessionId
+      cache.observedProvider = observedProvider
+      cache.observedModel = observedModel
+      cache.valid = true
+      return next
     }
     let dayMonthFormatter = null
     const UNDO_TOAST_MS = 8000
@@ -889,7 +1092,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         'setting.dockPersistCollapsed': '记住会话坞折叠状态',
         'setting.dockPersistCollapsedDesc': '刷新后保持会话坞的展开或折叠状态。',
         'setting.stopSession': '右键停止操作',
-        'setting.stopSessionDesc': '在会话右键菜单中提供停止会话的操作；停止会话会同时停止主会话及其全部子智能体。',
+        'setting.stopSessionDesc': '在会话右键菜单中提供一个“停止运行”操作：停止主会话当前运行，并中断该会话及其运行中的全部后代子智能体。',
         'setting.confirmStop': '停止前二次确认',
         'setting.confirmStopDesc': '执行任何停止操作前显示确认对话框，明确目标会话和停止范围。',
         'setting.hideUnavailableStop': '隐藏不可用的停止项',
@@ -1052,34 +1255,32 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         'archive.empty': '没有已归档会话',
         'archive.restore': '恢复',
         'archive.close': '关闭',
-        'stop.session': '停止会话',
-        'stop.sessionUnavailable': '停止会话（没有可停止的任务）',
-        'stop.children': '停止所有子智能体',
-        'stop.childrenUnavailable': '停止所有子智能体（没有运行中的子智能体）',
+        'stop.running': '停止运行',
+        'stop.runningUnavailable': '停止运行（没有运行中的任务）',
         'stop.none': '没有可停止的运行任务。',
-        'stop.noChildren': '该会话没有运行中的子智能体。',
-        'stop.failure': '停止操作失败',
+        'stop.failure': '停止运行失败',
         'stop.mainLabel': '主会话',
-        'stop.queueLabel': '排队消息',
         'stop.subagentLabel': '子智能体',
         'stop.unknown': '未知错误',
         'stop.stopping': '正在停止…',
-        'toast.stopping': '正在停止会话及其运行中的任务…',
-        'toast.stoppingChildren': '正在停止该会话的子智能体…',
-        'confirm.sessionTitle': '停止会话？',
-        'confirm.sessionDesc': '将停止「{title}」的主会话当前运行、清除该会话待处理的排队消息，并停止其 {n} 个子智能体。',
-        'confirm.sessionDescNoSubagents': '将停止「{title}」的主会话当前运行，并清除该会话待处理的排队消息。',
-        'confirm.sessionDescChildrenOnly': '「{title}」的主会话当前未运行；将停止其 {n} 个子智能体。',
-        'confirm.stoppedSession': '已请求停止会话及其 {n} 个子智能体。',
-        'confirm.stoppedSessionNoSubagents': '已请求停止会话并清除待处理队列。',
-        'confirm.stoppedSessionChildrenOnly': '已请求停止该会话的 {n} 个子智能体。',
+        'toast.stopping': '正在停止运行中的任务…',
+        'confirm.sessionTitle': '停止运行？',
+        'confirm.sessionDesc': '将停止「{title}」的主会话当前运行，并停止其 {n} 个运行中的子智能体。',
+        'confirm.sessionDescNoSubagents': '将停止「{title}」的主会话当前运行。',
+        'confirm.sessionDescChildrenOnly': '「{title}」的主会话当前未运行；将停止其 {n} 个运行中的子智能体。',
+        'confirm.sessionDescSubagent': '将中断子智能体「{title}」当前运行。',
+        'confirm.sessionDescSubagentWithDescendants': '将中断子智能体「{title}」当前运行，并停止其 {n} 个运行中的后代子智能体。',
+        'confirm.sessionDescSubagentChildrenOnly': '子智能体「{title}」当前未运行；将停止其 {n} 个运行中的后代子智能体。',
+        'confirm.stoppedSession': '已请求停止主会话及其 {n} 个子智能体。',
+        'confirm.stoppedSessionNoSubagents': '已请求停止主会话。',
+        'confirm.stoppedSessionChildrenOnly': '已请求停止该会话的 {n} 个子智能体（主会话未运行）。',
+        'confirm.stoppedSubagent': '已请求停止子智能体「{title}」。',
+        'confirm.stoppedSubagentWithDescendants': '已请求停止子智能体「{title}」及其 {n} 个后代子智能体。',
+        'confirm.stoppedSubagentChildrenOnly': '已请求停止子智能体「{title}」的 {n} 个后代子智能体。',
         'confirm.partialReasons': '停止完成，但有部分失败：{reasons}',
         'confirm.failedReasons': '停止失败：{reasons}',
         'confirm.cancel': '取消',
-        'confirm.stop': '停止',
-        'confirm.childrenTitle': '停止所有子智能体？',
-        'confirm.childrenDesc': '只中断「{title}」的 {n} 个运行中子智能体；主会话和其他会话不受影响。',
-        'confirm.stopChildren': '停止子智能体',
+        'confirm.stop': '停止运行',
         'toast.pinFailed': '置顶失败，请重试。',
         'toast.unpinFailed': '取消置顶失败，请重试。',
         'toast.archiveFailed': '归档失败；运行中的会话需要先停止或等待完成。',
@@ -1437,7 +1638,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         'setting.dockPersistCollapsed': 'Remember dock fold',
         'setting.dockPersistCollapsedDesc': 'Keep the dock expanded or collapsed across reloads.',
         'setting.stopSession': 'Right-click stop action',
-        'setting.stopSessionDesc': 'Offer stopping a session in the session context menu; stopping a session also stops its main task and all of its subagents.',
+        'setting.stopSessionDesc': 'Offer one Stop running action in the session context menu: stop the main session\'s active turn and interrupt all running descendant subagents of that session and target.',
         'setting.confirmStop': 'Confirm before stopping',
         'setting.confirmStopDesc': 'Show a confirmation dialog naming the target session and stop scope before any stop action.',
         'setting.hideUnavailableStop': 'Hide unavailable stop items',
@@ -1602,34 +1803,32 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         'archive.empty': 'No archived sessions',
         'archive.restore': 'Restore',
         'archive.close': 'Close',
-        'stop.session': 'Stop session',
-        'stop.sessionUnavailable': 'Stop session (nothing to stop)',
-        'stop.children': 'Stop all subagents',
-        'stop.childrenUnavailable': 'Stop all subagents (nothing running)',
+        'stop.running': 'Stop running',
+        'stop.runningUnavailable': 'Stop running (nothing running)',
         'stop.none': 'Nothing is running to stop.',
-        'stop.noChildren': 'This session has no running subagents.',
-        'stop.failure': 'Stop action failed',
+        'stop.failure': 'Stop running failed',
         'stop.mainLabel': 'Main session',
-        'stop.queueLabel': 'Queued messages',
         'stop.subagentLabel': 'Subagent',
         'stop.unknown': 'Unknown error',
         'stop.stopping': 'Stopping…',
-        'toast.stopping': 'Stopping the session and its running tasks…',
-        'toast.stoppingChildren': 'Stopping this session’s subagents…',
-        'confirm.sessionTitle': 'Stop session?',
-        'confirm.sessionDesc': 'Stops the main session\'s active turn for “{title}”, clears its pending queued messages, and stops its {n} subagents.',
-        'confirm.sessionDescNoSubagents': 'Stops the main session\'s active turn for “{title}” and clears its pending queued messages.',
-        'confirm.sessionDescChildrenOnly': 'The main session of “{title}” is not running; stops its {n} subagents.',
-        'confirm.stoppedSession': 'Requested stopping the session and its {n} subagents.',
-        'confirm.stoppedSessionNoSubagents': 'Requested stopping the session and clearing pending queued work.',
-        'confirm.stoppedSessionChildrenOnly': 'Requested stopping the {n} subagents of this session.',
+        'toast.stopping': 'Stopping running tasks…',
+        'confirm.sessionTitle': 'Stop running?',
+        'confirm.sessionDesc': 'Stops the main session\'s active turn for “{title}” and stops its {n} running subagents.',
+        'confirm.sessionDescNoSubagents': 'Stops the main session\'s active turn for “{title}”.',
+        'confirm.sessionDescChildrenOnly': 'The main session of “{title}” is not running; stops its {n} running subagents.',
+        'confirm.sessionDescSubagent': 'Interrupts the active turn of subagent “{title}”.',
+        'confirm.sessionDescSubagentWithDescendants': 'Interrupts the active turn of subagent “{title}” and stops its {n} running descendant subagents.',
+        'confirm.sessionDescSubagentChildrenOnly': 'Subagent “{title}” is not running; stops its {n} running descendant subagents.',
+        'confirm.stoppedSession': 'Requested stopping the main session and its {n} subagents.',
+        'confirm.stoppedSessionNoSubagents': 'Requested stopping the main session.',
+        'confirm.stoppedSessionChildrenOnly': 'Requested stopping the {n} subagents of this session (the main session was not running).',
+        'confirm.stoppedSubagent': 'Requested stopping subagent “{title}”.',
+        'confirm.stoppedSubagentWithDescendants': 'Requested stopping subagent “{title}” and its {n} descendant subagents.',
+        'confirm.stoppedSubagentChildrenOnly': 'Requested stopping the {n} descendant subagents of “{title}”.',
         'confirm.partialReasons': 'Stop completed with partial failures: {reasons}',
         'confirm.failedReasons': 'Stop failed: {reasons}',
         'confirm.cancel': 'Cancel',
-        'confirm.stop': 'Stop',
-        'confirm.childrenTitle': 'Stop all subagents?',
-        'confirm.childrenDesc': 'Interrupt only the {n} running subagents of “{title}”; the main session and other sessions are not affected.',
-        'confirm.stopChildren': 'Stop subagents',
+        'confirm.stop': 'Stop running',
         'toast.pinFailed': 'Could not pin. Try again.',
         'toast.unpinFailed': 'Could not unpin. Try again.',
         'toast.archiveFailed': 'Could not archive; running sessions must stop or finish first.',
@@ -2227,6 +2426,130 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return source
     }
 
+    // Content-stable projections let a memoized tab area keep its props when
+    // an immutable host publication only replaces an unrelated summary.
+    // The comparison is shallow on purpose: callers pass already-normalized
+    // scalar fields or content-stable collections, and a real value change
+    // must always produce a new reference.
+    function useStableArrayContent(next) {
+      const ref = useRef(next)
+      const previous = ref.current
+      if (previous === next) return next
+      if (Array.isArray(previous) && Array.isArray(next) && previous.length === next.length) {
+        let same = true
+        for (let index = 0; index < next.length; index++) {
+          if (previous[index] !== next[index]) { same = false; break }
+        }
+        if (same) return previous
+      }
+      ref.current = next
+      return next
+    }
+
+    function useStableShallowRecord(next) {
+      const ref = useRef(next)
+      const previous = ref.current
+      if (previous === next) return next
+      if (previous && next && typeof previous === 'object' && typeof next === 'object') {
+        const previousKeys = Object.keys(previous)
+        const nextKeys = Object.keys(next)
+        if (previousKeys.length === nextKeys.length) {
+          let same = true
+          for (const key of nextKeys) {
+            if (!Object.prototype.hasOwnProperty.call(previous, key) || previous[key] !== next[key]) {
+              same = false
+              break
+            }
+          }
+          if (same) return previous
+        }
+      }
+      ref.current = next
+      return next
+    }
+
+    // A tab entry only renders its title, primary state, archived flag,
+    // workspace label and pin/rename affordances, and sorts by updatedAt.
+    // Keep that contract in one compact projection so an unchanged tab row
+    // survives host publications that replace every summary object.
+    const TAB_ROW_STATES = {
+      idle: Object.freeze({ primary: 'idle' }),
+      running: Object.freeze({ primary: 'running' }),
+      pending: Object.freeze({ primary: 'pending' }),
+      unread: Object.freeze({ primary: 'unread' }),
+    }
+    // Closed-only entries are probed for existence by the restore menu item;
+    // their content is never rendered through rowsById.
+    const TAB_ROW_EXISTS = Object.freeze({})
+
+    function tabRowStateProjection(state) {
+      const primary = primaryState(state)
+      return TAB_ROW_STATES[primary] || (TAB_ROW_STATES[primary] = Object.freeze({ primary }))
+    }
+
+    function sameTabRowProjection(previous, row) {
+      return previous.title === row.title
+        && previous.updatedAt === row.updatedAt
+        && previous.archived === row.archived
+        && previous.workspaceName === row.workspaceName
+        && previous.pinnedSession === row.pinnedSession
+        && previous.blank === row.blank
+        && previous.state.primary === primaryState(row.state)
+    }
+
+    function projectTabRow(row) {
+      TAB_DIAGNOSTICS.tabRowProjections += 1
+      return {
+        title: row.title,
+        updatedAt: row.updatedAt,
+        state: tabRowStateProjection(row.state),
+        archived: row.archived,
+        workspaceName: row.workspaceName,
+        pinnedSession: row.pinnedSession,
+        blank: row.blank,
+      }
+    }
+
+    // Tab consumers only need a bounded set of row ids. buildAllRows owns and
+    // synchronizes this cache in the same memo pass before tabRowsById reads
+    // it: entries are refreshed or deleted alongside allRows, so a missing
+    // entry means the id is not in the current allRows snapshot. Fall back to
+    // a scan only for direct callers that do not provide a usable cache.
+    function resolveTabRows(allRows, rowCache, fullIds, existenceIds) {
+      const matched = []
+      let presentExistenceIds = existenceIds.size > 0 ? new Set() : null
+      const cache = rowCache && typeof rowCache.get === 'function' ? rowCache : null
+      if (cache) {
+        TAB_DIAGNOSTICS.tabRowRowsScanned += fullIds.size + existenceIds.size
+        for (const id of fullIds) {
+          const row = cache.get(id)?.row
+          if (row) matched.push(row)
+        }
+        if (presentExistenceIds) {
+          for (const id of existenceIds) {
+            if (cache.get(id)?.row) presentExistenceIds.add(id)
+          }
+        }
+        return { matched, presentExistenceIds }
+      }
+      TAB_DIAGNOSTICS.tabRowRowsScanned += (allRows || []).length
+      const seen = new Set()
+      for (const row of allRows || []) {
+        const id = row?.id
+        if (id === undefined || id === null) continue
+        if (fullIds.has(id)) {
+          // Keep the first row for a duplicate id, matching Map(allRows).
+          if (seen.has(id)) continue
+          seen.add(id)
+          matched.push(row)
+        }
+        else if (presentExistenceIds && existenceIds.has(id)) {
+          presentExistenceIds.add(id)
+        }
+      }
+      return { matched, presentExistenceIds }
+    }
+
     // Vertical tabs are a projection over the same two facts the rest of the
     // sidebar uses: device/global pins and the open-tab list. Nothing is copied.
     function buildVerticalTabModel({ openIds, pinnedIds, presentation = 'merged', sort = 'open', rowsById, mruOrder, maxVisible = TAB_MAX_VISIBLE_DEFAULT }) {
@@ -2820,6 +3143,19 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       visibilityLookups: 0,
       verticalModels: 0,
       keyboardIndexScans: 0,
+      // Actual component/member render calls on the horizontal (top) strip.
+      // Memoized bails do not reach these increments, so zero means the React
+      // component itself never ran for that update.
+      topTabsBarRenders: 0,
+      topTabsItemsRendered: 0,
+      topTabsOverlayRenders: 0,
+      // Work units for the tab-row projection. Tests use these deterministic
+      // counters instead of timings to prove that unrelated session updates
+      // neither allocate a full-session map nor invalidate the tab memo.
+      tabRowMapAllocations: 0,
+      tabRowMapEntries: 0,
+      tabRowProjections: 0,
+      tabRowRowsScanned: 0,
     }
     // Diagnostics for the workspace tree. The counters are deliberately tiny
     // and allocation-free so they can stay enabled in production: the
@@ -2847,12 +3183,31 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       dockRenders: 0,
       enabledRuntimeRenders: 0,
       sidebarRenders: 0,
+      sessionRowRenders: 0,
+      relativeTimeRenders: 0,
+      sidebarMounts: 0,
+      sidebarSuspends: 0,
+      sidebarResumes: 0,
       groupCacheHits: 0,
       groupCacheMisses: 0,
+      buildAllRowsRuns: 0,
       rowCacheFastPaths: 0,
       rowCacheFullRows: 0,
       rowCacheStateRebuilds: 0,
+      activeRowsFilters: 0,
       stableOrderRebuilds: 0,
+      // Entries materialized/sorted by sortRows vs. entries served from the
+      // validated natural-order cache in selectRows. Both are real work units,
+      // not timings, so cache regressions stay deterministic in tests.
+      sortRowsVisited: 0,
+      sortRowsReuses: 0,
+      // Provider-selection projection: real rows that took the deep durable
+      // lookup, newly allocated Maps/selection objects, and entries whose
+      // published value was added, changed or removed.
+      providerProjectionRowsVisited: 0,
+      providerProjectionMapAllocations: 0,
+      providerSelectionObjects: 0,
+      providerProjectionChangedEntries: 0,
     }
 
     function isSubagentTab(id, byId, services) {
@@ -3429,6 +3784,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
     }
 
     function sortRows(rows, sortBy, config, manualOrder) {
+      GROUP_DIAGNOSTICS.sortRowsVisited += (rows || []).length
       const manualRanks = sortBy === 'manual' ? new Map() : null
       if (manualRanks) {
         for (const [index, id] of (Array.isArray(manualOrder) ? manualOrder : []).entries()) {
@@ -3451,6 +3807,14 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return entries.map(entry => entry.row)
     }
 
+    function deriveDockRows(allRows, view, config) {
+      const displayMode = DOCK_DISPLAY_MODES.includes(config.dockDisplayMode) ? config.dockDisplayMode : 'auto'
+      if (config.dockEnabled === false || displayMode === 'hidden') return EMPTY_DOCK_ROWS
+      const active = allRows.filter(row => row.archived !== true && primaryState(row.state) !== 'idle')
+      const sortBy = SORT_MODES.includes(view.sortBy) ? view.sortBy : 'updated'
+      return sortRows(active, sortBy, config, view.manualSessionOrder)
+    }
+
     function reconcilePinnedOrder(currentOrder, pinnedIds) {
       const pinned = [...new Set(Array.isArray(pinnedIds) ? pinnedIds : [])]
       const pinnedSet = new Set(pinned)
@@ -3470,19 +3834,23 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       for (const [index, id] of (Array.isArray(pinnedOrder) ? pinnedOrder : []).entries()) {
         if (!rank.has(id)) rank.set(id, index)
       }
-      return rows
-        .map((row, index) => ({ row, index }))
-        .filter(entry => entry.row.pinnedSession === true)
-        .sort((left, right) => {
-          const leftRank = rank.has(left.row.id) ? rank.get(left.row.id) : Number.MAX_SAFE_INTEGER
-          const rightRank = rank.has(right.row.id) ? rank.get(right.row.id) : Number.MAX_SAFE_INTEGER
-          if (leftRank !== rightRank) return leftRank - rightRank
-          const leftNative = Number.isFinite(left.row.pinRank) ? left.row.pinRank : Number.MAX_SAFE_INTEGER
-          const rightNative = Number.isFinite(right.row.pinRank) ? right.row.pinRank : Number.MAX_SAFE_INTEGER
-          if (leftNative !== rightNative) return leftNative - rightNative
-          return left.index - right.index
-        })
-        .map(entry => entry.row)
+      // Collect only pinned entries. Mapping every ordinary row to an
+      // intermediate object first made pinned partitioning O(all sessions)
+      // allocations even for a handful of pins.
+      const entries = []
+      for (const [index, row] of (rows || []).entries()) {
+        if (row?.pinnedSession === true) entries.push({ row, index })
+      }
+      entries.sort((left, right) => {
+        const leftRank = rank.has(left.row.id) ? rank.get(left.row.id) : Number.MAX_SAFE_INTEGER
+        const rightRank = rank.has(right.row.id) ? rank.get(right.row.id) : Number.MAX_SAFE_INTEGER
+        if (leftRank !== rightRank) return leftRank - rightRank
+        const leftNative = Number.isFinite(left.row.pinRank) ? left.row.pinRank : Number.MAX_SAFE_INTEGER
+        const rightNative = Number.isFinite(right.row.pinRank) ? right.row.pinRank : Number.MAX_SAFE_INTEGER
+        if (leftNative !== rightNative) return leftNative - rightNative
+        return left.index - right.index
+      })
+      return entries.map(entry => entry.row)
     }
 
     function reorderPinnedOrder(order, sourceId, targetId, after) {
@@ -3954,6 +4322,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
     }
 
     function buildPinView(allRows, derived, view, config, options = {}) {
+      const listOnly = options.listOnly === true
       const defaultScope = defaultPinScopeFor(config, view)
       const uniqueAllRows = options.unique === true ? allRows : uniqueRowsById(allRows)
       const uniqueDerivedRows = options.unique === true ? derived.rows : uniqueRowsById(derived.rows)
@@ -3971,33 +4340,45 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }
       const scopes = view.pinScopes || {}
       const scopeOf = row => pinStateForScope(scopes[row.id], defaultScope)
-      const globalPinnedRows = orderPinnedRows(
-        uniqueAllRows.filter(row => row.pinnedSession === true && scopeOf(row).global),
-        view.pinnedOrder,
-      )
-      const workspacePinnedRows = orderPinnedRows(
-        uniqueDerivedRows.filter(row => row.pinnedSession === true && scopeOf(row).workspace),
-        view.pinnedOrder,
-      )
+      const grouped = view.viewMode === 'grouped'
+      const globalPinnedRows = listOnly
+        ? EMPTY_PINNED_IDS
+        : orderPinnedRows(
+          uniqueAllRows.filter(row => row.pinnedSession === true && scopeOf(row).global),
+          view.pinnedOrder,
+        )
+      const workspacePinnedRows = listOnly && !grouped
+        ? EMPTY_PINNED_IDS
+        : orderPinnedRows(
+          uniqueDerivedRows.filter(row => row.pinnedSession === true && scopeOf(row).workspace),
+          view.pinnedOrder,
+        )
       const keepGlobalPinnedDuplicates = config.pinKeepGlobalDuplicates === true
         || (config.pinKeepGlobalDuplicates === undefined && config.pinHideDuplicates === false)
       const hidePinnedDuplicates = !keepGlobalPinnedDuplicates
       // A workspace pin keeps a dual-pinned session in the workspace area even
       // when its global copy is deduplicated from ordinary lists.
-      const flatRows = uniqueDerivedRows.filter(row => !(row.pinnedSession === true
-        && scopeOf(row).global && !scopeOf(row).workspace && hidePinnedDuplicates))
-      const groupedOrdinaryRows = uniqueDerivedRows.filter(row => {
-        if (row.pinnedSession !== true) return true
-        if (scopeOf(row).workspace) return false
-        return keepGlobalPinnedDuplicates
-      })
-      const groupedListRows = uniqueRowsById([...workspacePinnedRows, ...groupedOrdinaryRows])
+      const flatRows = listOnly && grouped
+        ? EMPTY_PINNED_IDS
+        : uniqueDerivedRows.filter(row => !(row.pinnedSession === true
+          && scopeOf(row).global && !scopeOf(row).workspace && hidePinnedDuplicates))
+      const groupedOrdinaryRows = listOnly && !grouped
+        ? EMPTY_PINNED_IDS
+        : uniqueDerivedRows.filter(row => {
+          if (row.pinnedSession !== true) return true
+          if (scopeOf(row).workspace) return false
+          return keepGlobalPinnedDuplicates
+        })
+      const groupedListRows = listOnly && !grouped
+        ? EMPTY_PINNED_IDS
+        : uniqueRowsById([...workspacePinnedRows, ...groupedOrdinaryRows])
+      const listRows = grouped ? groupedListRows : flatRows
       return {
         active: true,
         defaultScope,
         globalPinnedRows,
         workspacePinnedRows,
-        listRows: view.viewMode === 'grouped' ? groupedListRows : flatRows,
+        listRows,
         flatRows,
         groupedListRows,
         hidePinnedDuplicates,
@@ -4057,6 +4438,17 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         || normalizeBranchLabel(workspace?.git?.currentBranch)
     }
 
+    // The host replaces summary objects on publications that change nothing a
+    // row renders (retain/release counters, for example). Compare only the
+    // fields buildAllRows and sessionState consume plus the provider/model
+    // fields other row consumers read. Each helper reads the consumed nested
+    // subfields directly instead of stringifying or deep-scanning summaries.
+    function sameSummarySelection(left, right) {
+      if (left === right) return true
+      if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+      return left.provider === right.provider && left.model === right.model
+    }
+
     function buildAllRows({ list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived = false, annotations = null, cache = null, trackVisitedAt = true }) {
       const tracked = cache && typeof cache.rows?.get === 'function' && typeof cache.rows?.set === 'function' ? cache : null
       const annotationItems = annotations?.items && typeof annotations.items === 'object' && !Array.isArray(annotations.items) ? annotations.items : null
@@ -4070,6 +4462,8 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           return tracked.result
         }
       }
+      // Count real rebuilds (a cache hit above returns before touching a row).
+      GROUP_DIAGNOSTICS.buildAllRowsRuns += 1
       let meta = tracked?.meta
       if (!meta || meta.workspaces !== workspaces || meta.folders !== folders) {
         const nativePinned = Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
@@ -4109,11 +4503,51 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         // row's structural inputs stay identical. Rows without subagent
         // children only need their own status signature recomputed; reuse the
         // rest of the cached row metadata instead of rebuilding every field.
-        if (tracked && prior && prior.catalogEmpty === true && catalogEmpty
-          && prior.summary === summary && prior.workspaces === workspaces && prior.folders === folders
+        // A publication that replaces summary objects with equal content also
+        // lands here: the row presentation inputs, timestamps, running flag,
+        // branch, origin/cwd and provider/model projections are compared at
+        // the field level, then the cached summary reference is refreshed so a
+        // later real change is still detected and the old object is released.
+        const fastInputs = Boolean(prior) && prior.catalogEmpty === true && catalogEmpty
+          && prior.workspaces === workspaces && prior.folders === folders
           && prior.firstSeen === firstSeen && prior.t === t && prior.config === config
           && prior.includeArchived === includeArchived && prior.annotations === annotations
-          && (prior.visited === visited || !trackVisitedAt)) {
+          && (prior.visited === visited || !trackVisitedAt)
+        let reusableSummary = false
+        if (fastInputs) {
+          if (prior.summary === summary) reusableSummary = true
+          else {
+            const previousSummary = prior.summary
+            const nextBlank = summary.blank === true
+            const nextTitle = nextBlank ? t('session.new') : (summary.displayTitle || summary.title || id)
+            const nextBranch = sessionBranchLabel(summary, prior.workspace)
+            const previousProjections = previousSummary.projectionValues
+            const nextProjections = summary.projectionValues
+            const previousSelection = previousSummary.modelSelection
+            const nextSelection = summary.modelSelection
+            const sameProjections = previousProjections === nextProjections
+              || (Boolean(previousProjections) && Boolean(nextProjections)
+                && typeof previousProjections === 'object' && typeof nextProjections === 'object'
+                && sameSummarySelection(previousProjections.provider, nextProjections.provider)
+                && sameSummarySelection(
+                  previousProjections.modelSelection && previousProjections.modelSelection.next,
+                  nextProjections.modelSelection && nextProjections.modelSelection.next,
+                ))
+            const sameSelection = previousSelection === nextSelection
+              || (Boolean(previousSelection) && Boolean(nextSelection)
+                && typeof previousSelection === 'object' && typeof nextSelection === 'object'
+                && sameSummarySelection(previousSelection.next, nextSelection.next))
+            reusableSummary = prior.blank === nextBlank && prior.title === nextTitle && prior.branch === nextBranch
+              && prior.updatedAt === (Number(summary.updatedAt) || 0)
+              && (previousSummary?.running === true) === (summary.running === true)
+              && previousSummary?.origin === summary.origin
+              && previousSummary?.cwd === summary.cwd
+              && sameProjections
+              && sameSelection
+            if (reusableSummary) prior.summary = summary
+          }
+        }
+        if (reusableSummary) {
           GROUP_DIAGNOSTICS.rowCacheFastPaths += 1
           if (prior.status === status && prior.rememberedUnread === rememberedUnread) {
             if (trackVisitedAt) prior.visited = visited
@@ -4275,6 +4709,25 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return rows
     }
 
+    function activeRowsFor(rows, includeArchived) {
+      if (!includeArchived) return rows
+      GROUP_DIAGNOSTICS.activeRowsFilters += 1
+      return rows.filter(row => row.archived !== true)
+    }
+
+    function activeRowById(allRows, rowCache, id) {
+      if (!id) return null
+      const cache = rowCache && typeof rowCache.get === 'function' ? rowCache : null
+      if (cache) {
+        const row = cache.get(id)?.row
+        return row && row.archived !== true ? row : null
+      }
+      for (const row of allRows || []) {
+        if (row?.id === id && row.archived !== true) return row
+      }
+      return null
+    }
+
     function uniqueRowsById(rows) {
       const seen = new Set()
       const unique = []
@@ -4289,11 +4742,38 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return unique
     }
 
+    // Direct callers (deriveRows, benchmarks and tests) get the same small
+    // one-entry order memo. The mounted sidebar passes its own holder so its
+    // natural order is isolated from locate/base projections. Only sorted IDs
+    // and scalar sort keys are retained; rows are always mapped from the new
+    // input, so no stale row or timestamp can survive a publication.
+    const SELECT_ORDER_CACHE = { selectOrder: null }
+    function sameOrderedValues(left, right) {
+      if (left === right) return true
+      const a = Array.isArray(left) ? left : []
+      const b = Array.isArray(right) ? right : []
+      if (a.length !== b.length) return false
+      for (let index = 0; index < a.length; index++) {
+        if (a[index] !== b[index]) return false
+      }
+      return true
+    }
+    function normalizedManualOrder(order) {
+      const ranks = []
+      const seen = new Set()
+      for (const id of Array.isArray(order) ? order : []) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        ranks.push(id)
+      }
+      return ranks
+    }
+
     function selectRows(rows, view, config, pinnedOrder, options = {}) {
       const workspaceId = effectiveWorkspaceId(view)
       const archivedFilter = archivedFilterForView(view)
       const scoped = []
-      const scopedIds = new Set()
+      const scopedIds = options.unique === true ? null : new Set()
       for (const row of rows || []) {
         const id = row?.id
         if (id !== undefined && id !== null) {
@@ -4321,9 +4801,106 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       if (config.showFilters !== false && view.filter && view.filter !== 'all') {
         filtered = scoped.filter(row => rowMatchesStatusFilter(row, view.filter, config))
       }
-      const sorted = sortRows(filtered, sortByForView(view), config, view?.manualSessionOrder)
-      const pinnedRows = orderPinnedRows(filtered, pinnedOrder)
-      const rest = sorted.filter(row => !row.pinnedSession)
+      const sortBy = sortByForView(view)
+      const unique = options.unique === true
+      const activeFilter = config.showFilters !== false ? (view.filter || '') : ''
+      const viewMode = view.viewMode || ''
+      const rawWorkspaceId = view.workspaceId ?? null
+      const manualOrder = sortBy === 'manual' ? normalizedManualOrder(view?.manualSessionOrder) : null
+      const cache = options.cache === false
+        ? null
+        : (options.cache && typeof options.cache === 'object' ? options.cache : SELECT_ORDER_CACHE)
+      const previous = cache?.selectOrder || null
+      const sameInputs = Boolean(previous)
+        && previous.sortBy === sortBy
+        && previous.unique === unique
+        && previous.filter === activeFilter
+        && previous.showFilters === (config.showFilters !== false)
+        && previous.viewMode === viewMode
+        && previous.workspaceId === rawWorkspaceId
+        && previous.effectiveWorkspaceId === workspaceId
+        && previous.archivedFilter === archivedFilter
+        && sameOrderedValues(previous.pinnedOrder, pinnedOrder)
+        && sameOrderedValues(previous.manualOrder, manualOrder)
+        && previous.inputIds.length === filtered.length
+      let sorted = null
+      if (sameInputs) {
+        // Check the exact member ID sequence and each active sort key before
+        // trusting the old permutation. A direct permutation places the new
+        // row at its sorted output slot: no Map, lookup, or second pass.
+        const outputIndexByInput = previous.outputIndexByInput
+        const sortedRows = new Array(filtered.length)
+        let matched = Array.isArray(outputIndexByInput) && outputIndexByInput.length === filtered.length
+        for (let index = 0; matched && index < filtered.length; index++) {
+          const row = filtered[index]
+          const id = row?.id
+          if (id === undefined || id === null) {
+            matched = false
+            break
+          }
+          if (previous.inputIds[index] !== String(id)) {
+            matched = false
+            break
+          }
+          if (sortBy !== 'manual' && !Object.is(previous.sortKeys[index], rowSortTime(row, sortBy))) {
+            matched = false
+            break
+          }
+          sortedRows[outputIndexByInput[index]] = row
+        }
+        if (matched) {
+          sorted = sortedRows
+          GROUP_DIAGNOSTICS.sortRowsReuses += filtered.length
+        }
+      }
+      if (!sorted) {
+        sorted = sortRows(filtered, sortBy, config, view?.manualSessionOrder)
+        if (cache) {
+          const inputIds = new Array(filtered.length)
+          const sortKeys = sortBy === 'manual' ? null : new Array(filtered.length)
+          const inputIndexById = new Map()
+          let cacheable = true
+          for (let index = 0; index < filtered.length; index++) {
+            const row = filtered[index]
+            const id = row?.id
+            if (id === undefined || id === null) {
+              cacheable = false
+              break
+            }
+            const text = String(id)
+            if (inputIndexById.has(text)) {
+              cacheable = false
+              break
+            }
+            inputIndexById.set(text, index)
+            inputIds[index] = text
+            if (sortKeys) sortKeys[index] = rowSortTime(row, sortBy)
+          }
+          let outputIndexByInput = null
+          if (cacheable) {
+            outputIndexByInput = new Array(filtered.length)
+            for (let index = 0; index < sorted.length; index++) {
+              const inputIndex = inputIndexById.get(String(sorted[index]?.id))
+              if (inputIndex === undefined || outputIndexByInput[inputIndex] !== undefined) {
+                cacheable = false
+                break
+              }
+              outputIndexByInput[inputIndex] = index
+            }
+          }
+          cache.selectOrder = cacheable
+            ? {
+              sortBy, unique, filter: activeFilter, showFilters: config.showFilters !== false,
+              viewMode, workspaceId: rawWorkspaceId, effectiveWorkspaceId: workspaceId, archivedFilter,
+              pinnedOrder, manualOrder, inputIds, sortKeys,
+              outputIndexByInput,
+            }
+            : null
+        }
+      }
+      const includeRowLists = options.omitRowLists !== true
+      const pinnedRows = includeRowLists ? orderPinnedRows(filtered, pinnedOrder) : EMPTY_PINNED_IDS
+      const rest = includeRowLists ? sorted.filter(row => !row.pinnedSession) : EMPTY_PINNED_IDS
       return { rows: sorted, pinnedRows, rest, counts, markCounts }
     }
 
@@ -4378,6 +4955,21 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
     }
 
     function groupRows(rows, workspaces, view, config, folders, t, options = {}) {
+      // Reuse is opt-in through a caller-owned, single-previous-result cache.
+      // Without options.cache this function remains pure and always returns
+      // fresh group objects. With it, equal member arrays and group fields keep
+      // the previous group/rows references while changed members, titles,
+      // pins, nesting, sort values, or ancestors produce new objects.
+      const previousCache = options.cache && typeof options.cache === 'object' ? options.cache.last : null
+      const previousGroups = previousCache && previousCache.sortBy === view?.sortBy ? previousCache.byKey : null
+      const sameMembers = (left, right) => {
+        if (left === right) return true
+        if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+        for (let index = 0; index < left.length; index++) {
+          if (left[index] !== right[index]) return false
+        }
+        return true
+      }
       const groups = []
       const folderList = folders?.folders || []
       const manualWorkspaceOrder = Array.isArray(view?.manualWorkspaceOrder) ? view.manualWorkspaceOrder : []
@@ -4403,23 +4995,37 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         }
       }
       const folderGroups = []
+      const reusedFolderCandidates = new Set()
       for (const [folderIndex, folder] of folderList.entries()) {
         const members = folderBuckets.get(folder.id) || []
-        folderGroups.push({
-          key: `folder:${folder.id}`,
+        const key = `folder:${folder.id}`
+        const createdAt = Number(folder.createdAt) || 0
+        const candidate = previousGroups?.get(key)
+        if (candidate && !reusedFolderCandidates.has(candidate) && candidate.type === 'folder' && candidate.title === folder.name
+          && candidate.folderId === folder.id && candidate.workspaceId === null && candidate.pinned === false
+          && candidate.createdAt === createdAt && candidate.sourceIndex === folderIndex
+          && candidate.manualRank === Number.MAX_SAFE_INTEGER
+          && Number.isFinite(candidate.sortValue) && sameMembers(candidate.rows, members)) {
+          reusedFolderCandidates.add(candidate)
+          folderGroups.push(candidate)
+          continue
+        }
+        const group = {
+          key,
           type: 'folder',
           title: folder.name,
           folderId: folder.id,
           workspaceId: null,
           pinned: false,
-          createdAt: Number(folder.createdAt) || 0,
+          createdAt,
           rows: members,
           count: members.length,
           sourceIndex: folderIndex,
           manualRank: Number.MAX_SAFE_INTEGER,
-        })
+        }
+        group.sortValue = groupSortValue(group, view.sortBy)
+        folderGroups.push(group)
       }
-      for (const group of folderGroups) group.sortValue = groupSortValue(group, view.sortBy)
       folderGroups.sort((left, right) => compareGroupOrder(left, right, view.sortBy))
       const pinnedWorkspaces = config.pinSessions !== false && config.pinWorkspaces !== false ? (view.pinnedWorkspaces || []) : []
       const pinnedWorkspaceSet = new Set(pinnedWorkspaces)
@@ -4431,24 +5037,41 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       for (const [workspaceIndex, workspace] of workspaceList.entries()) {
         if (!workspace?.workspaceId || workspaceGroups.has(workspace.workspaceId)) continue
         const members = workspaceBuckets.get(workspace.workspaceId) || []
-        workspaceGroups.set(workspace.workspaceId, {
-          key: `workspace:${workspace.workspaceId}`,
+        const key = `workspace:${workspace.workspaceId}`
+        const title = workspaceTitle(workspace, t)
+        const pinned = pinnedWorkspaceSet.has(workspace.workspaceId)
+        const manualRank = manualWorkspaceRanks.has(workspace.workspaceId)
+          ? manualWorkspaceRanks.get(workspace.workspaceId)
+          : Number.MAX_SAFE_INTEGER
+        const candidate = previousGroups?.get(key)
+        const reusable = Boolean(candidate) && candidate.type === 'workspace'
+          && candidate.title === title && candidate.workspaceId === workspace.workspaceId
+          && candidate.folderId === null && candidate.pinned === pinned
+          && candidate.sourceIndex === workspaceIndex && candidate.manualRank === manualRank
+          && Number.isFinite(candidate.sortValue) && sameMembers(candidate.rows, members)
+        const rowsForGroup = reusable ? candidate.rows : members
+        const entry = {
+          key,
           type: 'workspace',
-          title: workspaceTitle(workspace, t),
+          title,
           folderId: null,
           workspaceId: workspace.workspaceId,
-          pinned: pinnedWorkspaceSet.has(workspace.workspaceId),
+          pinned,
           parentWorkspaceId: null,
           children: [],
-          rows: members,
-          count: members.length,
+          rows: rowsForGroup,
+          count: rowsForGroup.length,
           sourceIndex: workspaceIndex,
-          manualRank: manualWorkspaceRanks.has(workspace.workspaceId)
-            ? manualWorkspaceRanks.get(workspace.workspaceId)
-            : Number.MAX_SAFE_INTEGER,
-        })
+          manualRank,
+          candidate: reusable ? candidate : null,
+          // An empty workspace starts at zero; a reusable previous object may
+          // currently carry an ancestor-derived value from last render.
+          sortValue: reusable
+            ? (rowsForGroup.length > 0 ? candidate.sortValue : groupSortValue({ ...candidate, sortValue: undefined }, view.sortBy))
+            : groupSortValue({ type: 'workspace', title, rows: rowsForGroup, workspaceId: workspace.workspaceId }, view.sortBy),
+        }
+        workspaceGroups.set(workspace.workspaceId, entry)
       }
-      for (const group of workspaceGroups.values()) group.sortValue = groupSortValue(group, view.sortBy)
       for (const [id, parentId] of [...parents.entries()]) {
         if (!workspaceGroups.has(id) || !workspaceGroups.has(parentId)) parents.delete(id)
       }
@@ -4519,14 +5142,59 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         return group.pinned === true || group.rows.length > 0 || group.children.length > 0
       }
       const ordinaryRootGroups = rootGroups.sort(compareSiblings).filter(pruneEmptyWorkspace)
+      const materializeWorkspace = entry => {
+        const children = entry.children.map(materializeWorkspace)
+        const candidate = entry.candidate
+        if (candidate && candidate.parentWorkspaceId === entry.parentWorkspaceId
+          && candidate.sortValue === entry.sortValue
+          && candidate.rows === entry.rows
+          && candidate.children.length === children.length
+          && candidate.children.every((child, index) => child === children[index])) {
+          return candidate
+        }
+        if (candidate) {
+          return {
+            ...candidate,
+            parentWorkspaceId: entry.parentWorkspaceId,
+            children,
+            sortValue: entry.sortValue,
+          }
+        }
+        return {
+          key: entry.key,
+          type: entry.type,
+          title: entry.title,
+          folderId: entry.folderId,
+          workspaceId: entry.workspaceId,
+          pinned: entry.pinned,
+          parentWorkspaceId: entry.parentWorkspaceId,
+          children,
+          rows: entry.rows,
+          count: entry.count,
+          sourceIndex: entry.sourceIndex,
+          manualRank: entry.manualRank,
+          sortValue: entry.sortValue,
+        }
+      }
+      const finalPinnedGroups = pinnedRootGroups.map(materializeWorkspace)
+      const finalOrdinaryGroups = ordinaryRootGroups.map(materializeWorkspace)
       // Pinned workspace folders lead every ordinary folder / time-grouped
       // workspace. They keep the exact same group object and renderer.
-      groups.push(...pinnedRootGroups, ...folderGroups, ...ordinaryRootGroups)
+      groups.push(...finalPinnedGroups, ...folderGroups, ...finalOrdinaryGroups)
+      let ungroupedGroup = null
       if (ungroupedRows.length > 0) {
-        groups.push({
+        const candidate = previousGroups?.get('ungrouped')
+        const title = t('workspace.ungrouped')
+        if (candidate && candidate.type === 'ungrouped' && candidate.title === title
+          && candidate.workspaceId === null && candidate.folderId === null && candidate.pinned === false
+          && candidate.sourceIndex === Number.MAX_SAFE_INTEGER && candidate.manualRank === Number.MAX_SAFE_INTEGER
+          && sameMembers(candidate.rows, ungroupedRows)) {
+          ungroupedGroup = candidate
+        }
+        else ungroupedGroup = {
           key: 'ungrouped',
           type: 'ungrouped',
-          title: t('workspace.ungrouped'),
+          title,
           folderId: null,
           workspaceId: null,
           pinned: false,
@@ -4534,7 +5202,20 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           count: ungroupedRows.length,
           sourceIndex: Number.MAX_SAFE_INTEGER,
           manualRank: Number.MAX_SAFE_INTEGER,
-        })
+        }
+        groups.push(ungroupedGroup)
+      }
+      if (options.cache && typeof options.cache === 'object') {
+        const byKey = new Map()
+        const indexGroup = group => {
+          byKey.set(group.key, group)
+          for (const child of group.children || []) indexGroup(child)
+        }
+        for (const group of finalPinnedGroups) indexGroup(group)
+        for (const group of folderGroups) indexGroup(group)
+        for (const group of finalOrdinaryGroups) indexGroup(group)
+        if (ungroupedGroup) indexGroup(ungroupedGroup)
+        options.cache.last = { sortBy: view?.sortBy, byKey }
       }
       return groups
     }
@@ -4897,24 +5578,24 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
     }
 
     async function interruptChildrenDetailed(remote, childIds) {
-      const result = { attempted: childIds.length, succeeded: 0, failed: 0, reasons: [] }
+      const ids = [...new Set((Array.isArray(childIds) ? childIds : []).filter(Boolean))]
+      const result = { attempted: ids.length, succeeded: 0, failed: 0, reasons: [] }
       const subagents = remote?.subagents
       if (!subagents || typeof subagents.interruptByUser !== 'function') {
-        result.failed = childIds.length
-        if (childIds.length > 0) result.reasons.push('subagents.interruptByUser unavailable')
+        result.failed = ids.length
+        for (const id of ids) result.reasons.push(`${id}: subagents.interruptByUser unavailable`)
         return result
       }
-      for (const id of childIds) {
-        try {
-          const response = remoteResult(await subagents.interruptByUser(id))
-          if (!response.ok) {
-            result.failed++
-            result.reasons.push(`${id}: ${errorMessage(response.error)}`)
-          }
-          else result.succeeded++
-        } catch (error) {
+      const settled = await Promise.allSettled(ids.map(async (id) => {
+        const response = remoteResult(await subagents.interruptByUser(id))
+        if (!response.ok) throw new Error(errorMessage(response.error))
+      }))
+      for (let index = 0; index < settled.length; index++) {
+        const outcome = settled[index]
+        if (outcome.status === 'fulfilled') result.succeeded++
+        else {
           result.failed++
-          result.reasons.push(`${id}: ${errorMessage(error)}`)
+          result.reasons.push(`${ids[index]}: ${errorMessage(outcome.reason)}`)
         }
       }
       return result
@@ -4924,14 +5605,77 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return (await interruptChildrenDetailed(remote, childIds)).failed
     }
 
-    function createStopSignal() {
+    function stopRequestSubagentIds(state) {
+      const ids = Array.isArray(state?.subagentIds)
+        ? state.subagentIds
+        : (Array.isArray(state?.childIds) ? state.childIds : [])
+      return [...new Set(ids.filter(Boolean))]
+    }
+
+    function isSessionRunning(sessionId, list, statuses) {
+      const status = statuses && typeof statuses.get === 'function' ? statuses.get(sessionId) : undefined
+      if (status && status.running !== undefined) return status.running === true
+      return list?.byId?.[sessionId]?.running === true
+    }
+
+    function isSubagentSession(list, sessionId) {
+      const summary = list?.byId?.[sessionId]
+      // The session summary is authoritative when present. Catalog scanning is
+      // only a fallback for a target whose summary is temporarily unavailable;
+      // it must not let a corrupted/cyclic catalog turn a main session into a child.
+      if (summary) return summary.origin === 'subagent' || Boolean(summary.parentSessionId)
+      const projections = list?.projectionsBySession
+      if (!projections || typeof projections !== 'object') return false
+      return Object.entries(projections).some(([parentId, projection]) => parentId !== sessionId
+        && Array.isArray(projection?.values?.subagentCatalog)
+        && projection.values.subagentCatalog.some(entry => entry && entry.mode !== 'external'
+          && (entry.id || entry.sessionId) === sessionId))
+    }
+
+    function collectStopTargets(list, statuses, sessionId) {
+      const targetIsSubagent = isSubagentSession(list, sessionId)
+      const targetRunning = isSessionRunning(sessionId, list, statuses)
+      const mainRunning = !targetIsSubagent && targetRunning
+      const descendantIds = []
+      const seen = new Set([sessionId])
+      const queue = [sessionId]
+      while (queue.length > 0) {
+        const parentId = queue.shift()
+        const catalog = list?.projectionsBySession?.[parentId]?.values?.subagentCatalog
+        if (!Array.isArray(catalog)) continue
+        for (const entry of catalog) {
+          // External catalog nodes are not hosted here: they can never be
+          // running locally and expose no local descendants to interrupt.
+          if (!entry || entry.mode === 'external') continue
+          const id = entry.id || entry.sessionId
+          if (!id || seen.has(id)) continue
+          seen.add(id)
+          if (isSessionRunning(id, list, statuses)) descendantIds.push(id)
+          queue.push(id)
+        }
+      }
+      const subagentIds = targetIsSubagent && targetRunning
+        ? [sessionId, ...descendantIds]
+        : descendantIds
+      return {
+        targetId: sessionId,
+        targetIsSubagent,
+        targetRunning,
+        mainRunning,
+        descendantIds,
+        subagentIds,
+      }
+    }
+
+    function stopAccessAllowed(remoteAccess, sessionId, action) {
+      if (!remoteAccess || typeof remoteAccess.source !== 'function') return true
       try {
-        if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(5000)
-      } catch {}
-      try {
-        if (typeof AbortController !== 'undefined') return new AbortController().signal
-      } catch {}
-      return undefined
+        const source = remoteAccess.source('session', sessionId, action)
+        if (!source || typeof source.getSnapshot !== 'function') return true
+        return source.getSnapshot() === true
+      } catch {
+        return true
+      }
     }
 
     async function cancelMain(remote, sessionId) {
@@ -4945,99 +5689,43 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }
     }
 
-    async function clearPendingQueue(remote, sessionId) {
-      const result = { attempted: 0, removed: 0, failed: 0, errors: [] }
-      const session = remote?.session
-      if (!session || typeof session.state !== 'function' || typeof session.updateQueue !== 'function') {
-        result.errors.push('session.state/updateQueue unavailable')
-        return result
-      }
-      let state
-      try {
-        const response = remoteResult(await session.state({ sessionId }, createStopSignal()))
-        if (!response.ok) {
-          result.errors.push(errorMessage(response.error))
-          return result
-        }
-        state = response.value
-      } catch (error) {
-        result.errors.push(errorMessage(error))
-        return result
-      }
-      const queue = Array.isArray(state?.queue) ? state.queue : []
-      const removable = queue.filter(item => item && (item.placement === 'queued' || item.placement === 'steering'))
-      result.attempted = removable.length
-      for (const item of removable) {
-        try {
-          const response = remoteResult(await session.updateQueue({
-            sessionId,
-            itemId: item.id,
-            action: { kind: 'remove' },
-          }))
-          if (!response.ok) {
-            if (response.error?.code === 'session/queue-item-not-found') {
-              result.removed++
-              continue
-            }
-            result.failed++
-            result.errors.push(errorMessage(response.error))
-          }
-          else result.removed++
-        } catch (error) {
-          result.failed++
-          result.errors.push(errorMessage(error))
-        }
-      }
-      return result
-    }
-
     async function executeStop(sessionId, state, remote) {
       const result = {
         main: { attempted: false, ok: true, error: null },
-        queue: { attempted: 0, removed: 0, failed: 0, errors: [] },
         subagents: { attempted: 0, succeeded: 0, failed: 0, reasons: [] },
       }
-      if (state.mainRunning) {
+      const mainTask = (async () => {
+        if (state?.mainRunning !== true) return
         result.main.attempted = true
-        result.queue = await clearPendingQueue(remote, sessionId)
         const cancel = await cancelMain(remote, sessionId)
         result.main.ok = cancel.ok
         result.main.error = cancel.error
+      })()
+      const ids = stopRequestSubagentIds(state)
+      const childrenTask = (async () => {
+        if (ids.length === 0) return
+        result.subagents = await interruptChildrenDetailed(remote, ids)
+      })()
+      const outcomes = await Promise.allSettled([mainTask, childrenTask])
+      if (outcomes[0]?.status === 'rejected' && result.main.attempted) {
+        result.main.ok = false
+        result.main.error = errorMessage(outcomes[0].reason)
       }
-      if (state.childIds.length > 0) {
-        result.subagents = await interruptChildrenDetailed(remote, state.childIds)
+      if (outcomes[1]?.status === 'rejected') {
+        const reason = errorMessage(outcomes[1].reason)
+        result.subagents = {
+          attempted: ids.length,
+          succeeded: 0,
+          failed: ids.length,
+          reasons: ids.map(id => `${id}: ${reason}`),
+        }
       }
       return result
     }
 
     function stopSessionAvailable(state, config) {
-      return config.stopSession !== false && (state.mainRunning === true || state.childIds.length > 0)
-    }
-
-    function stopChildrenAvailable(state, config) {
-      return config.stopSession !== false && Array.isArray(state?.childIds) && state.childIds.length > 0
-    }
-
-    function buildStopChildrenMenuAction(state, config, t, busy = false) {
-      if (config.stopSession === false) return null
-      if (busy) return { available: false, busy: true, label: t('stop.stopping') }
-      const available = Array.isArray(state?.childIds) && state.childIds.length > 0
-      if (!available && config.hideUnavailableStop !== false) return null
-      return {
-        available,
-        busy: false,
-        label: t(available ? 'stop.children' : 'stop.childrenUnavailable'),
-        count: available ? state.childIds.length : 0,
-      }
-    }
-
-    async function executeStopChildren(sessionId, childIds, remote) {
-      const ids = [...new Set(Array.isArray(childIds) ? childIds : [])].filter(Boolean)
-      return {
-        main: { attempted: false, ok: true, error: null },
-        queue: { attempted: 0, removed: 0, failed: 0, errors: [] },
-        subagents: await interruptChildrenDetailed(remote, ids),
-      }
+      return config.stopSession !== false && state?.allowed !== false
+        && (state?.mainRunning === true || stopRequestSubagentIds(state).length > 0)
     }
 
     function buildStopMenuAction(state, config, t, busy = false) {
@@ -5049,12 +5737,13 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           label: t('stop.stopping'),
         }
       }
-      const available = state.mainRunning === true || state.childIds.length > 0
+      const available = state.allowed !== false
+        && (state.mainRunning === true || stopRequestSubagentIds(state).length > 0)
       if (!available && config.hideUnavailableStop !== false) return null
       return {
         available,
         busy: false,
-        label: t(available ? 'stop.session' : 'stop.sessionUnavailable'),
+        label: t(available ? 'stop.running' : 'stop.runningUnavailable'),
       }
     }
 
@@ -5079,21 +5768,30 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }
     }
 
-    function formatStopResult(result, t) {
+    function formatStopResult(result, t, context) {
       const reasons = []
       if (result.main.attempted && !result.main.ok) {
         reasons.push(`${t('stop.mainLabel')}: ${result.main.error || t('stop.unknown')}`)
       }
-      for (const error of result.queue.errors) reasons.push(`${t('stop.queueLabel')}: ${error}`)
       for (const reason of result.subagents.reasons) reasons.push(`${t('stop.subagentLabel')}: ${reason}`)
       const mainOk = !result.main.attempted || result.main.ok
-      const queueOk = result.queue.failed === 0 && result.queue.errors.length === 0
       const subOk = result.subagents.failed === 0 && result.subagents.reasons.length === 0
-      const allOk = mainOk && queueOk && subOk
+      const allOk = mainOk && subOk
       const successCount = (result.main.attempted && result.main.ok ? 1 : 0)
-        + (result.queue.removed > 0 ? 1 : 0)
-        + (result.subagents.succeeded > 0 ? 1 : 0)
+        + result.subagents.succeeded
       if (allOk) {
+        if (context?.targetIsSubagent === true) {
+          const title = context.title || context.sessionId || ''
+          const targetStopped = context.targetRunning === true
+          const descendants = Array.isArray(context.descendantIds)
+            ? context.descendantIds.length
+            : Math.max(0, result.subagents.succeeded - (targetStopped ? 1 : 0))
+          if (targetStopped && descendants > 0) {
+            return { message: t('confirm.stoppedSubagentWithDescendants', { title, n: descendants }), ok: true }
+          }
+          if (targetStopped) return { message: t('confirm.stoppedSubagent', { title }), ok: true }
+          if (descendants > 0) return { message: t('confirm.stoppedSubagentChildrenOnly', { title, n: descendants }), ok: true }
+        }
         if (result.main.attempted && result.subagents.attempted) {
           return { message: t('confirm.stoppedSession', { n: result.subagents.succeeded }), ok: true }
         }
@@ -5227,11 +5925,57 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       'write-recovered': 'toast.storageWriteRecovered',
     })
 
+    // Visited timestamps are written on every navigation. Keep the in-memory
+    // snapshot and subscribers synchronous, but coalesce the localStorage
+    // snapshot into one deferred write; page lifecycle events, store disposal
+    // and plugin unload flush it synchronously so no pending visit is dropped
+    // on a normal close. A hard crash can still lose visits not yet flushed.
+    const VISITED_PERSIST_DELAY_MS = 300
+    const VISITED_PERSIST_DIAGNOSTICS = {
+      visitedPersistWrites: 0,
+      visitedPersistScheduled: 0,
+      visitedPersistFlushes: 0,
+    }
+    // Deferred stores can overlap while a plugin is hot-reloaded: the new
+    // instance is constructed before the old instance's effects are disposed.
+    // Keep one current owner per storage key. A new owner synchronously
+    // flushes the previous owner's pending snapshot before reading storage,
+    // and a superseded owner may only clean up its own timer/listeners later.
+    // The registry lives on the page because HMR may evaluate this module
+    // again before the previous instance's effects are disposed.
+    const DEFERRED_STORE_REGISTRY_KEY = Symbol.for('dsh-session-sidebar.deferred-store-registry')
+    const deferredStoreHost = typeof window !== 'undefined' ? window : globalThis
+    let deferredStoreRegistry
+    try { deferredStoreRegistry = deferredStoreHost[DEFERRED_STORE_REGISTRY_KEY] } catch {}
+    if (!deferredStoreRegistry
+      || typeof deferredStoreRegistry.get !== 'function'
+      || typeof deferredStoreRegistry.set !== 'function'
+      || typeof deferredStoreRegistry.delete !== 'function') {
+      deferredStoreRegistry = new Map()
+      try {
+        Object.defineProperty(deferredStoreHost, DEFERRED_STORE_REGISTRY_KEY, {
+          value: deferredStoreRegistry,
+          configurable: true,
+        })
+      } catch {
+        try { deferredStoreHost[DEFERRED_STORE_REGISTRY_KEY] = deferredStoreRegistry } catch {}
+      }
+    }
+
     function createStore(key, initial, options = {}) {
       let state = initial
       let loadBlocked = false
       let writeFailed = false
+      const deferMs = Number.isFinite(options.deferMs) && options.deferMs > 0 ? options.deferMs : 0
+      const persistDiagnostics = options.persistDiagnostics && typeof options.persistDiagnostics === 'object'
+        ? options.persistDiagnostics
+        : null
       const deserialize = typeof options.deserialize === 'function' ? options.deserialize : value => value
+      const tracksDeferredOwnership = Boolean(key && deferMs)
+      if (tracksDeferredOwnership) {
+        const previousOwner = deferredStoreRegistry.get(key)
+        if (previousOwner) previousOwner.retireForHandoff()
+      }
       if (key) {
         const stored = readStoredState(key)
         if (stored.status === 'ok') {
@@ -5249,8 +5993,18 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }
       const listeners = new Set()
       const serialize = typeof options.serialize === 'function' ? options.serialize : value => value
+      const deferredHandle = tracksDeferredOwnership ? {} : null
+      let deferPending = false
+      let deferTimer = null
+      let deferFlushing = false
+      let deferDisposed = false
+      let deferCleaned = false
+      let deferOwned = false
+      let detachLifecycle = null
+      const persistsDeferred = () => !deferredHandle || deferOwned
       const persist = () => {
         if (!key || loadBlocked) return
+        if (!persistsDeferred()) return
         const env = localStorageState()
         if (!env.available) return
         if (!env.storage) {
@@ -5264,6 +6018,10 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const storage = env.storage
         try {
           const written = serialize(state)
+          // Taking over ownership while serializing must never let the old
+          // store write its superseded snapshot over the new owner's state.
+          if (!persistsDeferred()) return
+          if (persistDiagnostics) persistDiagnostics.visitedPersistWrites += 1
           if (written === undefined || written === null) storage.removeItem(key)
           else storage.setItem(key, JSON.stringify(written))
           if (writeFailed) {
@@ -5277,7 +6035,106 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           }
         }
       }
-      return {
+      const clearDeferTimer = () => {
+        if (deferTimer !== null) {
+          clearTimeout(deferTimer)
+          deferTimer = null
+        }
+      }
+      const unregisterDeferredOwner = () => {
+        if (!deferredHandle || !deferOwned) return
+        deferOwned = false
+        if (deferredStoreRegistry.get(key) === deferredHandle) deferredStoreRegistry.delete(key)
+      }
+      const finishDispose = () => {
+        if (!deferDisposed || deferCleaned || deferFlushing) return
+        deferCleaned = true
+        clearDeferTimer()
+        if (detachLifecycle) {
+          const detach = detachLifecycle
+          detachLifecycle = null
+          detach()
+        }
+        unregisterDeferredOwner()
+      }
+      const scheduleDeferredPersist = () => {
+        if (deferDisposed || deferTimer !== null || deferFlushing || !persistsDeferred()) return
+        if (persistDiagnostics) persistDiagnostics.visitedPersistScheduled += 1
+        deferTimer = setTimeout(() => {
+          deferTimer = null
+          flushDeferred()
+        }, deferMs)
+      }
+      const flushDeferred = () => {
+        if (!deferPending || deferFlushing) return false
+        if (!persistsDeferred()) {
+          deferPending = false
+          clearDeferTimer()
+          return false
+        }
+        clearDeferTimer()
+        deferFlushing = true
+        let wrote = false
+        try {
+          // A reentrant set while serializing/storing must not be dropped:
+          // loop until the latest full snapshot has been written.
+          let passes = 0
+          while (deferPending && passes < 32) {
+            if (!persistsDeferred()) {
+              deferPending = false
+              break
+            }
+            deferPending = false
+            if (persistDiagnostics) persistDiagnostics.visitedPersistFlushes += 1
+            persist()
+            wrote = true
+            passes += 1
+          }
+        } finally {
+          deferFlushing = false
+        }
+        if (deferPending && !deferDisposed && persistsDeferred()) scheduleDeferredPersist()
+        // A dispose requested from inside a reentrant write completes only
+        // after the flush loop has written the last accepted snapshot.
+        if (deferDisposed) finishDispose()
+        return wrote
+      }
+      const retireForHandoff = () => {
+        if (!deferredHandle || deferredHandle.retired) return
+        deferredHandle.retired = true
+        if (deferOwned && !deferDisposed) flushDeferred()
+        deferPending = false
+        clearDeferTimer()
+        unregisterDeferredOwner()
+      }
+      if (deferMs && key) {
+        const onPageHide = () => { flushDeferred() }
+        const onVisibilityChange = () => {
+          let hidden = false
+          try { hidden = document.visibilityState === 'hidden' || document.hidden === true } catch {}
+          if (hidden) flushDeferred()
+        }
+        const win = typeof window !== 'undefined' ? window : null
+        const doc = typeof document !== 'undefined' ? document : null
+        const pageTarget = win && typeof win.addEventListener === 'function'
+          ? win
+          : (doc && typeof doc.addEventListener === 'function' ? doc : null)
+        const visibilityTarget = doc && typeof doc.addEventListener === 'function'
+          ? doc
+          : (win && typeof win.addEventListener === 'function' ? win : null)
+        if (pageTarget) pageTarget.addEventListener('pagehide', onPageHide)
+        if (visibilityTarget) visibilityTarget.addEventListener('visibilitychange', onVisibilityChange)
+        detachLifecycle = () => {
+          try { pageTarget?.removeEventListener?.('pagehide', onPageHide) } catch {}
+          try { visibilityTarget?.removeEventListener?.('visibilitychange', onVisibilityChange) } catch {}
+        }
+      }
+      if (deferredHandle) {
+        deferredHandle.retireForHandoff = retireForHandoff
+        deferredStoreRegistry.set(key, deferredHandle)
+        deferOwned = true
+      }
+      const store = {
         getSnapshot: () => state,
         subscribe: (listener) => {
           listeners.add(listener)
@@ -5287,16 +6144,209 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           const value = typeof next === 'function' ? next(state) : next
           if (Object.is(value, state)) return
           state = value
-          persist()
+          if (deferMs) {
+            if (persistsDeferred() && (!deferDisposed || deferFlushing)) {
+              deferPending = true
+              scheduleDeferredPersist()
+            }
+          } else {
+            persist()
+          }
           for (const listener of [...listeners]) {
             try { listener() } catch {}
           }
         },
       }
+      if (deferMs) {
+        store.flush = () => flushDeferred()
+        store.dispose = () => {
+          if (deferDisposed) {
+            finishDispose()
+            return
+          }
+          deferDisposed = true
+          clearDeferTimer()
+          if (deferFlushing) return
+          try {
+            flushDeferred()
+          } finally {
+            finishDispose()
+          }
+        }
+      }
+      return store
     }
 
     function useStore(store) {
       return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+    }
+
+    // A tiny id-indexed external store for the current session. Only listeners
+    // for the previous and next ids wake up, so an ordinary navigation does not
+    // rerender the sidebar or the other rows/tabs.
+    function createCurrentSessionStore(initialId = null) {
+      let currentId = typeof initialId === 'string' && initialId ? initialId : null
+      const currentListeners = new Set()
+      const idListeners = new Map()
+      const normalize = id => (typeof id === 'string' && id ? id : null)
+      const notify = listeners => {
+        for (const listener of [...listeners]) {
+          try { listener() } catch {}
+        }
+      }
+      return {
+        getCurrent: () => currentId,
+        getSnapshotFor: id => Boolean(typeof id === 'string' && id && id === currentId),
+        hasSubscribers: () => currentListeners.size > 0 || idListeners.size > 0,
+        subscribe(listener) {
+          if (typeof listener !== 'function') return () => {}
+          currentListeners.add(listener)
+          return () => { currentListeners.delete(listener) }
+        },
+        subscribeId(id, listener) {
+          const key = normalize(id)
+          if (!key || typeof listener !== 'function') return () => {}
+          let listeners = idListeners.get(key)
+          if (!listeners) {
+            listeners = new Set()
+            idListeners.set(key, listeners)
+          }
+          listeners.add(listener)
+          return () => {
+            listeners.delete(listener)
+            if (listeners.size === 0) idListeners.delete(key)
+          }
+        },
+        setCurrent(next) {
+          const normalized = normalize(next)
+          if (normalized === currentId) return
+          const previous = currentId
+          currentId = normalized
+          notify(currentListeners)
+          for (const id of new Set([previous, normalized])) {
+            if (!id) continue
+            const listeners = idListeners.get(id)
+            if (listeners) notify(listeners)
+          }
+        },
+      }
+    }
+
+    // Read-only projection of the host's ObservableSnapshot list. The host
+    // remains the single owner: the snapshot reference caches the first
+    // retained main-view id, so every subscriber compares a cached primitive
+    // instead of rescanning the catalog. One host subscription multiplexes to
+    // the previous/next id listeners and current-id listeners, so a host
+    // publication reaches only the affected leaves in the same React batch,
+    // without a second pre-paint publication from a layout effect.
+    function createHostCurrentSessionStore(list) {
+      let observedSnapshot
+      let currentId = null
+      let notifiedCurrent
+      let hostSubscribed = false
+      let unsubscribeHost = null
+      const currentListeners = new Set()
+      const idListeners = new Map()
+      const deriveCurrent = snapshot => {
+        const ids = snapshot && Array.isArray(snapshot.ids) ? snapshot.ids : null
+        if (!ids) return null
+        const byId = snapshot.byId
+        for (const id of ids) {
+          if (typeof id !== 'string' || !id) continue
+          const summary = byId?.[id]
+          if (summary && summary.retainedBy && (summary.retainedBy.mainView || 0) > 0) return id
+        }
+        return null
+      }
+      const getCurrent = () => {
+        const snapshot = list.getSnapshot()
+        if (snapshot !== observedSnapshot) {
+          observedSnapshot = snapshot
+          currentId = deriveCurrent(snapshot)
+        }
+        return currentId
+      }
+      const notify = listeners => {
+        for (const listener of [...listeners]) {
+          try { listener() } catch {}
+        }
+      }
+      const publish = () => {
+        const next = getCurrent()
+        if (next === notifiedCurrent) return
+        const previous = notifiedCurrent
+        notifiedCurrent = next
+        notify(currentListeners)
+        for (const id of new Set([previous, next])) {
+          if (!id) continue
+          const listeners = idListeners.get(id)
+          if (listeners) notify(listeners)
+        }
+      }
+      const subscribeHost = () => {
+        if (hostSubscribed) return
+        hostSubscribed = true
+        notifiedCurrent = getCurrent()
+        const unsubscribe = list.subscribe(publish)
+        unsubscribeHost = typeof unsubscribe === 'function' ? unsubscribe : null
+      }
+      const releaseHost = () => {
+        if (!hostSubscribed || currentListeners.size > 0 || idListeners.size > 0) return
+        hostSubscribed = false
+        const unsubscribe = unsubscribeHost
+        unsubscribeHost = null
+        try { unsubscribe?.() } catch {}
+      }
+      return {
+        getCurrent,
+        getSnapshotFor: id => Boolean(typeof id === 'string' && id && getCurrent() === id),
+        subscribe(listener) {
+          if (typeof listener !== 'function') return () => {}
+          currentListeners.add(listener)
+          subscribeHost()
+          return () => {
+            currentListeners.delete(listener)
+            releaseHost()
+          }
+        },
+        subscribeId(id, listener) {
+          if (typeof id !== 'string' || !id || typeof listener !== 'function') return () => {}
+          let listeners = idListeners.get(id)
+          if (!listeners) {
+            listeners = new Set()
+            idListeners.set(id, listeners)
+          }
+          listeners.add(listener)
+          subscribeHost()
+          return () => {
+            listeners.delete(listener)
+            if (listeners.size === 0) idListeners.delete(id)
+            releaseHost()
+          }
+        },
+      }
+    }
+
+    function useCurrentSessionId(store, enabled = true) {
+      const subscribe = useCallback(listener => (
+        enabled && store && typeof store.subscribe === 'function'
+          ? store.subscribe(listener)
+          : () => {}
+      ), [store, enabled])
+      const getSnapshot = useCallback(() => (
+        store && typeof store.getCurrent === 'function' ? store.getCurrent() : null
+      ), [store])
+      return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+    }
+
+    function useIsCurrentSession(store, id) {
+      const subscribe = useCallback(listener => (
+        store && typeof store.subscribeId === 'function' ? store.subscribeId(id, listener) : () => {}
+      ), [store, id])
+      const getSnapshot = useCallback(() => (
+        Boolean(store && typeof store.getSnapshotFor === 'function' && store.getSnapshotFor(id))
+      ), [store, id])
+      return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
     }
 
     function useStableCallback(callback) {
@@ -5548,75 +6598,241 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
     }
 
-    function useNativeSidebarMount(active, rendered) {
+    function suspendPortalRoot(root) {
+      if (!root) return
+      root.setAttribute('hidden', '')
+      root.setAttribute('inert', '')
+      root.setAttribute('aria-hidden', 'true')
+      try {
+        const active = root.ownerDocument?.activeElement
+        if (active && root.contains(active)) active.blur?.()
+      } catch {}
+    }
+
+    function resumePortalRoot(root) {
+      if (!root) return
+      root.removeAttribute('hidden')
+      root.removeAttribute('inert')
+      root.removeAttribute('aria-hidden')
+    }
+
+    // Keep one React portal root alive across layout collapses. The root is
+    // detached only after being hidden/inert, while the React subtree stays
+    // mounted so the next expanded layout reuses its exact DOM and state.
+    function useNativeSidebarMount(keepMounted, active, rendered, beforeDetach) {
       const [mount, setMount] = useState(null)
       const renderedRef = useRef(false)
       renderedRef.current = Boolean(rendered)
-      useEffect(() => {
-        if (!active || typeof document === 'undefined') {
+      const beforeDetachRef = useRef(beforeDetach)
+      beforeDetachRef.current = beforeDetach
+      const rootRef = useRef(null)
+      const slotRef = useRef(null)
+      const retiredSlotsRef = useRef([])
+      const epochRef = useRef(0)
+      const HIDDEN_SLOT_ATTR = 'data-dsh-session-control-hidden'
+      const clearRetiredSlots = () => {
+        for (const slot of retiredSlotsRef.current) {
+          if (slot) slot.removeAttribute(HIDDEN_SLOT_ATTR)
+        }
+        retiredSlotsRef.current = []
+      }
+      useLayoutEffect(() => {
+        if (!keepMounted || typeof document === 'undefined') {
+          if (slotRef.current) slotRef.current.removeAttribute(HIDDEN_SLOT_ATTR)
+          slotRef.current = null
+          clearRetiredSlots()
+          const existing = rootRef.current
+          if (existing) {
+            suspendPortalRoot(existing)
+            if (existing.parentElement) existing.parentElement.removeChild(existing)
+            rootRef.current = null
+          }
           setMount(null)
           return undefined
         }
+        let root = rootRef.current
+        if (!root) {
+          root = document.createElement('div')
+          root.className = 'dsh-sc-portal-root'
+          root.setAttribute('data-dsh-session-control-root', '')
+          suspendPortalRoot(root)
+          rootRef.current = root
+          GROUP_DIAGNOSTICS.sidebarMounts += 1
+        }
+        // Publish the root even while inactive so the portal can render into a
+        // detached, hidden container and be ready before the first resume.
+        setMount(current => (current && current.root === root
+          ? current : { root, slot: null, attached: false, epoch: epochRef.current }))
+        return () => {
+          if (slotRef.current) slotRef.current.removeAttribute(HIDDEN_SLOT_ATTR)
+          slotRef.current = null
+          clearRetiredSlots()
+          const existing = rootRef.current
+          if (existing) {
+            suspendPortalRoot(existing)
+            if (existing.parentElement) existing.parentElement.removeChild(existing)
+          }
+          rootRef.current = null
+          setMount(null)
+        }
+      }, [keepMounted])
+
+      useLayoutEffect(() => {
+        const root = rootRef.current
+        if (!root || !keepMounted) return undefined
+        const detach = () => {
+          const slot = slotRef.current
+          if (slot) slot.removeAttribute(HIDDEN_SLOT_ATTR)
+          slotRef.current = null
+          clearRetiredSlots()
+          if (slot || root.isConnected) {
+            try { beforeDetachRef.current?.() } catch {}
+          }
+          suspendPortalRoot(root)
+          if (root.parentElement) root.parentElement.removeChild(root)
+          setMount(current => (current && current.root === root && (current.attached || current.slot)
+            ? { ...current, slot: null, attached: false } : current))
+        }
+        if (typeof document === 'undefined' || !active) {
+          detach()
+          return undefined
+        }
         let disposed = false
-        let root = null
-        let slot = null
         let frame = 0
-        let observer = null
-        let observedParent = null
-        const observeParent = () => {
-          if (!observer || !slot || !slot.parentElement) return
-          if (observedParent === slot.parentElement) return
+        const raf = typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame : callback => setTimeout(callback, 0)
+        const caf = typeof cancelAnimationFrame === 'function'
+          ? cancelAnimationFrame : clearTimeout
+        const observe = (slot) => {
           observer.disconnect()
-          observedParent = slot.parentElement
-          observer.observe(observedParent, { childList: true })
+          if (!slot) {
+            const scope = document.documentElement || document.body
+            if (scope) observer.observe(scope, { childList: true, subtree: true })
+            return
+          }
+          observer.observe(slot, { childList: true })
+          // Direct childList on each ancestor catches replacement of the
+          // host slot's parent chain without observing the whole sidebar.
+          for (let node = slot.parentElement; node; node = node.parentElement) {
+            observer.observe(node, { childList: true })
+          }
         }
         const attach = () => {
           if (disposed) return
-          const candidates = Array.from(document.querySelectorAll('[data-slot="sidebar.workspaces"]'))
-          const next = candidates.find(element => element.getClientRects().length > 0) || candidates[0]
-          if (!next || !next.parentElement) return
-          if (slot && slot !== next) slot.removeAttribute('data-dsh-session-control-hidden')
-          slot = next
-          if (!root) {
-            root = document.createElement('div')
-            root.className = 'dsh-sc-portal-root'
-            root.setAttribute('data-dsh-session-control-root', '')
+          // Retired slots stay hidden while they are still connected so a later
+          // mutation cannot make attach ping-pong back to a slot we already
+          // superseded. Disconnected retired slots are safe to restore.
+          const retired = retiredSlotsRef.current
+          for (let index = retired.length - 1; index >= 0; index -= 1) {
+            if (!retired[index].isConnected) {
+              retired[index].removeAttribute(HIDDEN_SLOT_ATTR)
+              retired.splice(index, 1)
+            }
           }
-          if (root.parentElement !== slot.parentElement) slot.parentElement.appendChild(root)
-          if (!root.isConnected) slot.parentElement.appendChild(root)
+          const candidates = Array.from(document.querySelectorAll('[data-slot="sidebar.workspaces"]'))
+            .filter(element => element.parentElement
+              && !root.contains(element)
+              && !element.closest?.('[data-dsh-session-control-root]'))
+          const current = slotRef.current
+          // A slot carrying our own hidden marker is only a last-resort
+          // fallback (for example a host replacement cloned from the hidden
+          // node). Fresh host slots always win, even if an old hidden slot
+          // still reports layout boxes.
+          const fresh = candidates.filter(element => !element.hasAttribute(HIDDEN_SLOT_ATTR))
+          const next = fresh.find(element => element.getClientRects().length > 0)
+            || fresh[0]
+            || (current && candidates.includes(current) ? current : null)
+            || candidates[0]
+            || null
+          if (!next || !next.parentElement) {
+            const previous = slotRef.current
+            if (previous) previous.removeAttribute(HIDDEN_SLOT_ATTR)
+            slotRef.current = null
+            clearRetiredSlots()
+            if (previous || root.isConnected) {
+              try { beforeDetachRef.current?.() } catch {}
+            }
+            suspendPortalRoot(root)
+            if (root.parentElement) root.parentElement.removeChild(root)
+            observe(null)
+            setMount(current => (current && current.root === root && (current.attached || current.slot)
+              ? { ...current, slot: null, attached: false } : current))
+            return
+          }
+          const parent = next.parentElement
+          const previous = slotRef.current
+          if (previous && previous !== next) {
+            if (previous.isConnected) {
+              if (!retired.includes(previous)) retired.push(previous)
+            } else {
+              previous.removeAttribute(HIDDEN_SLOT_ATTR)
+            }
+          }
+          const retiredIndex = retired.indexOf(next)
+          if (retiredIndex >= 0) retired.splice(retiredIndex, 1)
+          slotRef.current = next
+          // appendChild moves the same node when its host parent changed.
+          if (root.parentElement !== parent || !root.isConnected) parent.appendChild(root)
+          resumePortalRoot(root)
           // Only hide the native region after the enhanced sidebar has actually
           // committed. Before that, or if rendering failed, the host stays visible.
-          if (renderedRef.current) slot.setAttribute('data-dsh-session-control-hidden', '')
-          else slot.removeAttribute('data-dsh-session-control-hidden')
-          observeParent()
-          setMount(current => (current && current.root === root && current.slot === slot ? current : { root, slot }))
+          if (renderedRef.current) next.setAttribute(HIDDEN_SLOT_ATTR, '')
+          else next.removeAttribute(HIDDEN_SLOT_ATTR)
+          observe(next)
+          setMount(current => {
+            if (current && current.root === root && current.slot === next && current.attached) return current
+            epochRef.current += 1
+            return { root, slot: next, attached: true, epoch: epochRef.current }
+          })
         }
-        attach()
-        observer = new MutationObserver(() => {
+        const schedule = () => {
+          if (disposed || frame) return
+          frame = raf(() => {
+            frame = 0
+            attach()
+          })
+        }
+        const observer = new MutationObserver(records => {
           if (disposed) return
-          if (slot && slot.parentElement && slot.parentElement !== observedParent) observeParent()
-          if (!root || !root.isConnected || !slot || !slot.isConnected) {
-            cancelAnimationFrame(frame)
-            frame = requestAnimationFrame(attach)
+          const slot = slotRef.current
+          if (!slot || !root.isConnected || !slot.isConnected || root.parentElement !== slot.parentElement) {
+            schedule()
+            return
+          }
+          for (const record of records) {
+            if (record.target === slot) {
+              schedule()
+              return
+            }
+            for (const node of record.addedNodes || []) {
+              if (node.nodeType !== 1) continue
+              if (node.matches?.('[data-slot="sidebar.workspaces"]')
+                || node.querySelector?.('[data-slot="sidebar.workspaces"]')) {
+                schedule()
+                return
+              }
+            }
           }
         })
-        observeParent()
+        attach()
         return () => {
           disposed = true
           observer.disconnect()
-          cancelAnimationFrame(frame)
-          if (slot) slot.removeAttribute('data-dsh-session-control-hidden')
-          if (root && root.parentElement) root.parentElement.removeChild(root)
-          setMount(null)
+          if (frame) caf(frame)
+          detach()
         }
-      }, [active])
-      useEffect(() => {
-        if (!active || !mount?.slot) return undefined
-        if (rendered && mount.root) mount.slot.setAttribute('data-dsh-session-control-hidden', '')
-        else mount.slot.removeAttribute('data-dsh-session-control-hidden')
-        return () => { mount.slot.removeAttribute('data-dsh-session-control-hidden') }
-      }, [active, rendered, mount])
-      return mount?.root || null
+      }, [keepMounted, active])
+      useLayoutEffect(() => {
+        const slot = slotRef.current
+        if (!slot || !active || !mount?.attached) return
+        if (rendered && mount.root) slot.setAttribute(HIDDEN_SLOT_ATTR, '')
+        else slot.removeAttribute(HIDDEN_SLOT_ATTR)
+      }, [active, rendered, mount?.attached, mount?.slot])
+      return {
+        root: mount?.root || null,
+        attached: Boolean(active && mount?.attached),
+        epoch: mount?.epoch || 0,
+      }
     }
 
     function findVisibleElement(selector) {
@@ -6342,12 +7558,48 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       )
     }
 
+    // The portal keeps its React tree while collapsed. Components with local
+    // transient UI read this context so suspension also closes their menus,
+    // rename editors and hover previews without rebuilding the whole subtree.
+    const SidebarSuspendContext = React.createContext(false)
+    // Relative time is the only clock-dependent presentation inside a cached
+    // group subtree. A dedicated clock context lets a minute tick repaint just
+    // the time leaves: group elements and memoized SessionRow props stay put.
+    // The fallback keeps standalone row mounts (outside DailySidebar) working.
+    const SidebarNowContext = React.createContext(null)
+    function SidebarRelativeTime({ timestamp, t, className, title }) {
+      GROUP_DIAGNOSTICS.relativeTimeRenders += 1
+      const contextNow = React.useContext(SidebarNowContext)
+      const now = contextNow == null ? Date.now() : contextNow
+      return h('span', { className, title }, formatRelativeTime(timestamp, now, t))
+    }
+    function createSidebarSuspendSignal() {
+      let suspended = false
+      const listeners = new Set()
+      return {
+        isSuspended: () => suspended,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        set(next) {
+          const value = Boolean(next)
+          if (suspended === value) return
+          suspended = value
+          for (const listener of [...listeners]) {
+            try { listener(value) } catch {}
+          }
+        },
+      }
+    }
+
     // Each visible row owns only its own cache subscription. The store emits
     // per session id, so an arriving answer updates just this preview and its
     // duplicates instead of re-rendering the row parent or the whole sidebar.
     function ReplyPreviewSlot({ cache, id, updatedAt, mode }) {
+      const suspended = React.useContext(SidebarSuspendContext)
       const stamp = Number(updatedAt) || 0
-      const enabled = Boolean(cache) && (mode === 'hover' || (mode === 'inline' && Boolean(updatedAt)))
+      const enabled = !suspended && Boolean(cache) && (mode === 'hover' || (mode === 'inline' && Boolean(updatedAt)))
       const subscribe = useCallback(listener => {
         if (!enabled) return () => {}
         return cache.subscribe(id, listener)
@@ -6358,6 +7610,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         if (!enabled) return
         cache.request(id, stamp)
       }, [cache, id, stamp, enabled])
+      if (suspended) return null
       if (!entry || entry.status !== 'ready' || !entry.text) return null
       return mode === 'inline'
         ? h('span', {
@@ -6373,9 +7626,10 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
     }
 
     function SessionRowView(props) {
+      GROUP_DIAGNOSTICS.sessionRowRenders += 1
       const {
         row, config, t, current, selection, onToggleSelect, onOpen, onPin,
-        onArchive, onUnarchive, onArchivedOpen, onMove, useContextMenu, showWorkspace, folders, now,
+        onArchive, onUnarchive, onArchivedOpen, onMove, useContextMenu, showWorkspace, folders,
         pinScope, pinNav, onPinScope, onMovePin, allowPin = true, located = false, inTimeGroup = false, hidePinAction = false,
         manualDragEnabled = false, manualDragging = false, manualDropBefore = null,
         onManualDragStart, onManualDragOver, onManualDrop, onManualDragEnd,
@@ -6393,6 +7647,17 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const input = renameInputRef.current
         try { input?.focus?.(); input?.select?.() } catch {}
       }, [renaming])
+      const suspendSignal = props.suspendSignal || null
+      useEffect(() => {
+        if (!suspendSignal || !(menuOpen || renaming || previewHovered)) return undefined
+        return suspendSignal.subscribe(nextSuspended => {
+          if (!nextSuspended) return
+          renameActiveRef.current = false
+          setMenuOpen(false)
+          setRenaming(false)
+          setPreviewHovered(false)
+        })
+      }, [suspendSignal, menuOpen, renaming, previewHovered])
       const canRename = typeof onRename === 'function' && row.archived !== true && row.blank !== true && !selection.active
       const beginRename = () => {
         if (!canRename) return
@@ -6401,6 +7666,11 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         setRenaming(true)
       }
       const finishRename = (commit) => {
+        if (suspendSignal?.isSuspended?.()) {
+          renameActiveRef.current = false
+          setRenaming(false)
+          return
+        }
         if (!renameActiveRef.current) return
         renameActiveRef.current = false
         setRenaming(false)
@@ -6579,11 +7849,13 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         className: 'dsh-sc-row-branch',
         title: t('row.branchHint', { branch: branchLabel }),
       }, h(BranchGlyph, { size: 12 }), h('span', { className: 'dsh-sc-row-branch-name' }, branchLabel)))
-      if (showRowTime) auxParts.push(h('span', {
+      if (showRowTime) auxParts.push(h(SidebarRelativeTime, {
         key: 'time',
         className: 'dsh-sc-row-time',
         title: row.updatedAt ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : undefined,
-      }, formatRelativeTime(row.updatedAt, now, t)))
+        timestamp: row.updatedAt,
+        t,
+      }))
       if (row.folderName) auxParts.push(h('span', { key: 'folder', className: 'dsh-sc-row-folder', title: row.folderName }, row.folderName))
       if (stateLabel && !globalPinLayout) auxParts.push(h('span', {
         key: 'state-icon',
@@ -6780,15 +8052,18 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const rightNav = next.pinNav || {}
       if (leftNav.scope !== rightNav.scope || leftNav.up !== rightNav.up || leftNav.down !== rightNav.down
         || leftNav.prevId !== rightNav.prevId || leftNav.nextId !== rightNav.nextId) return false
-      if (prev.now !== next.now) {
-        const inGroup = prev.inTimeGroup || prev.row.pinnedSession === true
-        const show = prev.row.updatedAt && rowTimeDisplayFor(prev.config, inGroup) === 'show'
-        if (show && formatRelativeTime(prev.row.updatedAt, prev.now, prev.t) !== formatRelativeTime(next.row.updatedAt, next.now, next.t)) return false
-      }
       return true
     }
 
     const SessionRow = React.memo(SessionRowView, areSessionRowPropsEqual)
+
+    // Cached group elements carry only this stable store and a row id. A
+    // navigation wakes the old/new row leaves, while SessionRow's existing
+    // prop comparator decides whether its presentation actually changed.
+    function CurrentSessionRowLive({ currentStore, sessionId, suppressCurrent = false, ...props }) {
+      const isCurrent = useIsCurrentSession(currentStore, sessionId)
+      return h(SessionRow, { ...props, current: suppressCurrent ? false : isCurrent })
+    }
 
     function countUniqueRowStates(rows) {
       const counts = { running: 0, pending: 0, unread: 0 }
@@ -6934,15 +8209,28 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       )
     }
 
+    // One semantic icon per activity tone, shared by rows, the dock, filters,
+    // hints, narrow badges and tabs. The host sprite owns the artwork; this
+    // plugin only sizes and rotates it (never redraws it with CSS borders).
+    const STATUS_ICONS = Object.freeze({
+      // Loading is the host's real spinner. Older hosts without it fall back
+      // to the real play glyph instead of a CSS-drawn ring.
+      running: IconLoadingOutlineRegular || IconPlayOutlineRegular,
+      pending: IconClockOutlineRegular,
+      unread: IconMailUnreadOutlineRegular,
+    })
+
+    function statusIconComponent(tone) {
+      return Object.prototype.hasOwnProperty.call(STATUS_ICONS, tone) ? STATUS_ICONS[tone] : null
+    }
+
     function StatusGlyph({ tone, size = 12, className = '' }) {
-      const Glyph = tone === 'running' ? IconPlayOutlineRegular
-        : tone === 'pending' ? IconCheckCircleOutlineRegular
-          : tone === 'unread' ? IconMailUnreadOutlineRegular
-            : null
+      const Glyph = statusIconComponent(tone)
       if (!Glyph) return null
       return h('span', {
-        className: 'dsh-sc-status-glyph ' + className,
+        className: 'dsh-sc-status-glyph' + (className ? ' ' + className : ''),
         'data-dsh-sc-status-icon': tone,
+        style: { width: size, height: size },
         'aria-hidden': true,
       }, h(Glyph, { size }))
     }
@@ -7076,7 +8364,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           className: `dsh-sc-scope-hint dsh-sc-scope-hint--${hint.tone}`,
           title: fullLabel,
         },
-          h('span', { className: `dsh-sc-dot dsh-sc-dot--${hint.tone}`, 'aria-hidden': true }),
+          h(StatusGlyph, { tone: hint.tone, size: 12 }),
           renderCountNumber(hint.count, `dsh-sc-scope-hint-count dsh-sc-scope-hint-count--${hint.tone}`, fullLabel),
         )
       }))
@@ -7173,10 +8461,14 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           .join(' · ')
         : ''
       const toggleLabel = `${t(isCollapsed ? 'dock.expand' : 'dock.collapse')}${countSummary ? ` · ${countSummary}` : ''}`
+      // A non-collapsible header is still a labelled group: its visible counts
+      // are decorative, so the status summary must not disappear with them.
+      const headLabel = collapseEnabled ? toggleLabel : `${t('dock.title')}${countSummary ? ` · ${countSummary}` : ''}`
       const headTone = counts.pending > 0 ? 'pending' : counts.running > 0 ? 'running' : counts.unread > 0 ? 'unread' : 'idle'
       const head = h(SectionHeader, {
         as: collapseEnabled ? 'button' : 'div',
         className: 'dsh-sc-dock-head' + (collapseEnabled ? ' dsh-sc-dock-toggle' : ''),
+        role: collapseEnabled ? undefined : 'group',
         collapsible: collapseEnabled,
         collapsed: isCollapsed,
         onToggle: collapseEnabled ? onToggle : undefined,
@@ -7184,8 +8476,8 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           ? h('span', { className: 'dsh-sc-dock-dot dsh-sc-dock-dot--idle' })
           : h(StatusGlyph, { tone: headTone, size: 14 }),
         title: t('dock.title'),
-        titleText: collapseEnabled ? toggleLabel : undefined,
-        ariaLabel: collapseEnabled ? toggleLabel : undefined,
+        titleText: headLabel,
+        ariaLabel: headLabel,
         right: detailed ? h('span', { className: 'dsh-sc-dock-counts', 'data-dsh-sc-primary': headTone },
           counts.running > 0 ? dockCount('running', 'running', counts.running) : null,
           counts.pending > 0 ? dockCount('pending', 'pending', counts.pending) : null,
@@ -7203,12 +8495,13 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             const dockTimeDisplay = rowTimeDisplayFor(config, false)
             const dockStateLabel = row.state.labelKey ? t(row.state.labelKey) : ''
             const dockWorkspaceLabel = row.workspaceName || ''
-            const dockTooltip = [
+            const dockTooltipParts = [
               row.title,
               dockStateLabel,
               dockWorkspaceLabel,
               row.updatedAt ? t('row.updatedHint', { time: formatExactTime(row.updatedAt) }) : '',
-            ].filter(Boolean).join('\n')
+            ].filter(Boolean)
+            const dockTooltip = dockTooltipParts.join('\n')
             const dockWorkspaceEmoji = config.workspaceIcons === false || config.showWorkspaceName === false
               ? '' : workspaceEmojiFor(workspaceIcons, row.workspaceId)
             return h('button', {
@@ -7216,6 +8509,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
               type: 'button',
               className: 'dsh-sc-dock-row',
               title: dockTooltip || undefined,
+              'aria-label': dockTooltipParts.join(' · ') || undefined,
               'data-session-id': row.id,
               'data-dsh-sc-time-display': dockTimeDisplay,
               onClick: () => onOpen(row.id),
@@ -7264,7 +8558,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         title: label,
         'data-dsh-sc-activity-badge': '',
       },
-        h('span', { className: `dsh-sc-dot dsh-sc-dot--${tone}`, 'aria-hidden': true }),
+        h(StatusGlyph, { tone, size: 12 }),
         h('span', { className: 'dsh-sc-activity-badge-count', 'aria-hidden': true }, formatCompactCount(total)),
       )
     }
@@ -7479,29 +8773,40 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
     function ConfirmDialog({ request, t, onConfirm, onCancel }) {
       let description = ''
       if (request) {
-        if (request.childrenOnly) {
-          description = t('confirm.childrenDesc', { title: request.title, n: request.childIds.length })
+        const descendants = Array.isArray(request.descendantIds)
+          ? request.descendantIds.length
+          : (Array.isArray(request.childIds) ? request.childIds.length : 0)
+        if (request.targetIsSubagent === true) {
+          if (request.targetRunning === true && descendants > 0) {
+            description = t('confirm.sessionDescSubagentWithDescendants', { title: request.title, n: descendants })
+          }
+          else if (request.targetRunning === true) {
+            description = t('confirm.sessionDescSubagent', { title: request.title })
+          }
+          else {
+            description = t('confirm.sessionDescSubagentChildrenOnly', { title: request.title, n: descendants })
+          }
         }
-        else if (request.mainRunning && request.childIds.length > 0) {
-          description = t('confirm.sessionDesc', { title: request.title, n: request.childIds.length })
+        else if (request.mainRunning && descendants > 0) {
+          description = t('confirm.sessionDesc', { title: request.title, n: descendants })
         }
         else if (request.mainRunning) {
           description = t('confirm.sessionDescNoSubagents', { title: request.title })
         }
         else {
-          description = t('confirm.sessionDescChildrenOnly', { title: request.title, n: request.childIds.length })
+          description = t('confirm.sessionDescChildrenOnly', { title: request.title, n: descendants })
         }
       }
       return h(Modal, {
         open: Boolean(request),
         onClose: onCancel,
-        title: t(request?.childrenOnly ? 'confirm.childrenTitle' : 'confirm.sessionTitle'),
+        title: t('confirm.sessionTitle'),
         closeLabel: t('common.close'),
         tone: 'warning',
         description,
         footer: h(Fragment, null,
           h(Button, { variant: 'ghost', onClick: onCancel, 'data-modal-autofocus': true }, t('confirm.cancel')),
-          h(Button, { variant: 'primary', onClick: onConfirm }, t(request?.childrenOnly ? 'confirm.stopChildren' : 'confirm.stop')),
+          h(Button, { variant: 'primary', onClick: onConfirm }, t('confirm.stop')),
         ),
       })
     }
@@ -7809,7 +9114,8 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }
     }
 
-    function SessionTabsBar(props) {
+    function SessionTabsBarView(props) {
+      TAB_DIAGNOSTICS.topTabsBarRenders += 1
       const {
         ids, rowsById, summaries, archivedIds, runningIds, currentSessionId, canAddCurrent,
         onOpen, onClose, onAddCurrent, onContextMenu, t,
@@ -7822,6 +9128,12 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const focusAfterClose = useRef(null)
       const [expanded, setExpanded] = useState(false)
       const tabList = Array.isArray(ids) ? ids : []
+      // Keep unchanged entry objects across bar renders. The memoized item
+      // compares props shallowly, so an active switch or one changed title
+      // must not hand fresh entry objects to every other visible tab.
+      const entryCacheRef = useRef(null)
+      if (!entryCacheRef.current) entryCacheRef.current = new Map()
+      const entryCache = new Map()
       const entries = tabList.map(id => {
         const row = rowsById?.get(id)
         // Archived rows may be absent from the sidebar while their summary is still available.
@@ -7832,8 +9144,17 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const state = row?.state ? primaryState(row.state) : runningIds?.has(id) ? 'running' : 'idle'
         const status = archived ? t('toast.archivedNotOpenable')
           : state === 'pending' ? t('dock.pending') : state === 'running' ? t('state.running') : ''
-        return { id, title, archived, state, status, active: id === currentSessionId }
+        const active = id === currentSessionId
+        const previous = entryCacheRef.current.get(id)
+        const entry = previous
+          && previous.title === title && previous.archived === archived
+          && previous.state === state && previous.status === status
+          && previous.active === active
+          ? previous : { id, title, archived, state, status, active }
+        entryCache.set(id, entry)
+        return entry
       })
+      entryCacheRef.current = entryCache
       // Only the measured outer width and fixed tool slots determine capacity.
       // Hiding tabs cannot change either input or trigger a resize feedback loop.
       const tools = 2 + Number(entries.length > 1) + Number(Boolean(canAddCurrent))
@@ -7847,6 +9168,25 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         setExpanded(false)
         toggleRef.current?.focus({ preventScroll: true })
       }
+      const handleOpenEntry = useStableCallback((entry, inPopup) => {
+        if (inPopup) dismiss()
+        onOpen?.(entry.id)
+      })
+      const handleCloseEntry = useStableCallback((entry, inPopup, nativeClick) => {
+        if (inPopup) {
+          focusAfterClose.current = 'popup'
+          setExpanded(false)
+        } else if (nativeClick) {
+          // Native Enter/Space clicks have no pointer click count. Record the
+          // position against the latest visible list, not the closure from
+          // the render that first created this handler.
+          focusAfterClose.current = visible.indexOf(entry)
+        }
+        onClose?.(entry.id)
+      })
+      const handleEntryContextMenu = useStableCallback((entry, event) => {
+        onContextMenu?.(entry, event)
+      })
       useLayoutEffect(() => {
         setExpanded(false)
         const target = focusAfterClose.current
@@ -7908,57 +9248,6 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         if (!inPopup && dest === buttons.length && overflow) toggleRef.current?.focus()
         else buttons[Math.max(0, Math.min(dest, buttons.length - 1))].focus()
       }
-      const renderEntry = (entry, inPopup) => {
-        const { id, title, active, archived, state, status } = entry
-        const label = status ? `${title} · ${status}` : title
-        const close = event => {
-          event.preventDefault()
-          event.stopPropagation()
-          if (inPopup) {
-            focusAfterClose.current = 'popup'
-            setExpanded(false)
-          } else if (event.type === 'click' && event.detail === 0 && event.currentTarget === document.activeElement) {
-            // Native Enter/Space clicks have no pointer click count.
-            focusAfterClose.current = visible.indexOf(entry)
-          }
-          onClose?.(id)
-        }
-        return h('div', {
-          key: id,
-          className: (inPopup ? 'dsh-sc-tabs-option' : 'dsh-sc-strip-tab')
-            + (active ? ' is-active' : '') + (archived ? ' is-archived' : ''),
-          [inPopup ? 'data-dsh-sc-option' : 'data-dsh-sc-tab']: id,
-          onMouseDown: event => { if (event.button === 1) event.preventDefault() },
-          onAuxClick: event => { if (event.button === 1) close(event) },
-          onContextMenu: event => { event.preventDefault(); event.stopPropagation(); onContextMenu?.(entry, event) },
-          onKeyDown: event => {
-            if (!isTabMenuInvocationKey(event)) return
-            event.preventDefault()
-            event.stopPropagation()
-            onContextMenu?.(entry, event)
-          },
-        },
-          h('button', {
-            type: 'button', className: 'dsh-sc-tab-btn', disabled: archived,
-            'aria-current': active ? 'true' : undefined, 'aria-label': label, title: label,
-            [inPopup ? 'data-dsh-sc-option-open' : 'data-dsh-sc-tab-open']: id,
-            onClick: () => {
-              if (archived) return
-              if (inPopup) dismiss()
-              onOpen?.(id)
-            },
-          },
-            inPopup && active ? tabGlyph('check') : null,
-            !archived && status ? h('span', { className: `dsh-sc-tab-dot is-${state}`, 'aria-hidden': true }) : null,
-            h('span', { className: 'dsh-sc-tab-title' }, title),
-          ),
-          h('button', {
-            type: 'button', className: 'dsh-sc-tab-close', 'aria-label': `${t('tabs.close')}: ${title}`,
-            title: t('tabs.close'), [inPopup ? 'data-dsh-sc-option-close' : 'data-dsh-sc-tab-close']: id,
-            onClick: close,
-          }, tabGlyph('close')),
-        )
-      }
       return h('nav', {
         className: 'dsh-sc-tabsnav' + (floating ? ' is-floating' : ''),
         'aria-label': t('tabs.label'),
@@ -7966,7 +9255,10 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         style: { '--tab-tool-width': `${TAB_TOOL_WIDTH}px`, '--tab-min-width': `${TAB_MIN_WIDTH}px` },
         onKeyDown: navigate,
       },
-        h('div', { ref: listRef, className: 'dsh-sc-strip-tabs' }, visible.map(entry => renderEntry(entry, false))),
+        h('div', { ref: listRef, className: 'dsh-sc-strip-tabs' }, visible.map(entry => h(SessionTabsBarItem, {
+          key: entry.id, entry, inPopup: false,
+          onOpen: handleOpenEntry, onClose: handleCloseEntry, onContextMenu: handleEntryContextMenu, t,
+        }))),
         h('div', { className: 'dsh-sc-tabs-tools' },
           canAddCurrent ? h('button', {
             type: 'button',
@@ -7988,7 +9280,10 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             ref: popupRef, role: 'dialog', 'aria-label': t('tabs.all'), className: 'dsh-sc-tabs-popup',
             style: tabPopupStyle(box || listRef.current.parentElement.getBoundingClientRect(), viewport),
             'data-dsh-sc-tabs-popup': '',
-          }, entries.map(entry => renderEntry(entry, true))) : null,
+          }, entries.map(entry => h(SessionTabsBarItem, {
+            key: entry.id, entry, inPopup: true,
+            onOpen: handleOpenEntry, onClose: handleCloseEntry, onContextMenu: handleEntryContextMenu, t,
+          }))) : null,
           h('button', {
             type: 'button',
             className: 'dsh-sc-tab-pin' + (pinned ? ' is-pinned' : ''),
@@ -8011,7 +9306,59 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       )
     }
 
-    function SessionTabsOverlayLayer(props) {
+    // Items only receive value-stable entries and stable handlers. A current
+    // switch changes `active` on two entries, so only those two item
+    // components run; unrelated parent renders never reach them at all.
+    function SessionTabsBarItemView({ entry, inPopup, onOpen, onClose, onContextMenu, t }) {
+      TAB_DIAGNOSTICS.topTabsItemsRendered += 1
+      const { id, title, active, archived, state, status } = entry
+      const label = status ? `${title} · ${status}` : title
+      const close = event => {
+        event.preventDefault()
+        event.stopPropagation()
+        const nativeClick = event.type === 'click' && event.detail === 0 && event.currentTarget === document.activeElement
+        onClose?.(entry, inPopup, nativeClick)
+      }
+      return h('div', {
+        className: (inPopup ? 'dsh-sc-tabs-option' : 'dsh-sc-strip-tab')
+          + (active ? ' is-active' : '') + (archived ? ' is-archived' : ''),
+        [inPopup ? 'data-dsh-sc-option' : 'data-dsh-sc-tab']: id,
+        onMouseDown: event => { if (event.button === 1) event.preventDefault() },
+        onAuxClick: event => { if (event.button === 1) close(event) },
+        onContextMenu: event => { event.preventDefault(); event.stopPropagation(); onContextMenu?.(entry, event) },
+        onKeyDown: event => {
+          if (!isTabMenuInvocationKey(event)) return
+          event.preventDefault()
+          event.stopPropagation()
+          onContextMenu?.(entry, event)
+        },
+      },
+        h('button', {
+          type: 'button', className: 'dsh-sc-tab-btn', disabled: archived,
+          'aria-current': active ? 'true' : undefined, 'aria-label': label, title: label,
+          [inPopup ? 'data-dsh-sc-option-open' : 'data-dsh-sc-tab-open']: id,
+          onClick: () => {
+            if (archived) return
+            onOpen?.(entry, inPopup)
+          },
+        },
+          inPopup && active ? tabGlyph('check') : null,
+          !archived && status ? h(StatusGlyph, { tone: state, size: 12 }) : null,
+          h('span', { className: 'dsh-sc-tab-title' }, title),
+        ),
+        h('button', {
+          type: 'button', className: 'dsh-sc-tab-close', 'aria-label': `${t('tabs.close')}: ${title}`,
+          title: t('tabs.close'), [inPopup ? 'data-dsh-sc-option-close' : 'data-dsh-sc-tab-close']: id,
+          onClick: close,
+        }, tabGlyph('close')),
+      )
+    }
+
+    const SessionTabsBarItem = React.memo(SessionTabsBarItemView)
+    const SessionTabsBar = React.memo(SessionTabsBarView)
+
+    function SessionTabsOverlayLayerView(props) {
+      TAB_DIAGNOSTICS.topTabsOverlayRenders += 1
       const {
         tabs, onOpen, onClose, onAddCurrent, onCloseTabs, onTogglePinTab, onLocateTab, onRenameTab,
         onRestoreTab, t, layoutStore, density = 'compact', config = null, pinAllowed = null,
@@ -8275,8 +9622,6 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const next = floatingPosition()
         layoutStore.set({ pinned: false, x: next.x, y: next.y })
       }
-
-      if (!visible) return null
       function floatingPosition() {
         const right = column?.right || viewport.width
         const top = Math.max(env.headerRect?.bottom || 0, env.scrollRect?.top || 0, viewport.clearance)
@@ -8287,8 +9632,28 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           floatWidth, height, viewport,
         )
       }
-      const box = floating ? { ...floatingPosition(), width: floatWidth, height }
-        : { x: env.headerRect.left, y: env.headerRect.bottom, width: env.headerRect.width, height }
+      const openTabContextMenu = (entry, event) => {
+        const trigger = tabMenuButtonFromEvent(event, event.currentTarget, '[data-dsh-sc-tab-open],[data-dsh-sc-option-open]')
+        const point = tabMenuAnchorPoint(event, trigger, event.currentTarget)
+        setContextMenu({
+          x: point.x, y: point.y, id: entry.id, kind: 'ordinary', title: entry.title,
+          surface: backgroundSurfaceOf(config || DEFAULTS).color,
+          trigger, orderIds: Array.isArray(tabs.ids) ? tabs.ids.slice() : [],
+        })
+      }
+      // Overlay-local state (measurement scans, context menu, drag preview)
+      // rerenders this view. Keep the callbacks handed to the memoized bar
+      // stable and read the latest closures through refs.
+      const stableTogglePinned = useStableCallback(togglePinned)
+      const stableGripPointerDown = useStableCallback(beginDrag)
+      const stableGripKeyDown = useStableCallback(onGripKeyDown)
+      const stableTabContextMenu = useStableCallback(openTabContextMenu)
+      const boxCandidate = visible
+        ? (floating ? { ...floatingPosition(), width: floatWidth, height }
+          : { x: env.headerRect.left, y: env.headerRect.bottom, width: env.headerRect.width, height })
+        : null
+      const box = useStableShallowRecord(boxCandidate)
+      if (!visible) return null
       const style = {
         position: 'absolute',
         left: Math.max(0, box.x - (env.overlayRect?.left || 0)),
@@ -8319,21 +9684,13 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             onOpen,
             onClose,
             onAddCurrent,
-            onContextMenu: (entry, event) => {
-              const trigger = tabMenuButtonFromEvent(event, event.currentTarget, '[data-dsh-sc-tab-open],[data-dsh-sc-option-open]')
-              const point = tabMenuAnchorPoint(event, trigger, event.currentTarget)
-              setContextMenu({
-                x: point.x, y: point.y, id: entry.id, kind: 'ordinary', title: entry.title,
-                surface: backgroundSurfaceOf(config || DEFAULTS).color,
-                trigger, orderIds: Array.isArray(tabs.ids) ? tabs.ids.slice() : [],
-              })
-            },
+            onContextMenu: stableTabContextMenu,
             t,
             pinned: effectiveLayout.pinned !== false,
             floating,
-            onTogglePin: togglePinned,
-            onGripPointerDown: beginDrag,
-            onGripKeyDown,
+            onTogglePin: stableTogglePinned,
+            onGripPointerDown: stableGripPointerDown,
+            onGripKeyDown: stableGripKeyDown,
           }),
         ),
         env.overlay,
@@ -8375,6 +9732,8 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }
       return h(Fragment, null, layer, menuNode)
     }
+
+    const SessionTabsOverlayLayer = React.memo(SessionTabsOverlayLayerView)
 
     const TAB_MENU_BUTTON_SELECTOR = '[data-dsh-sc-vtab-open],[data-dsh-sc-tab-open],[data-dsh-sc-option-open]'
 
@@ -8521,22 +9880,23 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const inputRef = useRef(null)
       const closedRef = useRef(false)
       const seenMenuRef = useRef(null)
+      const suspended = React.useContext(SidebarSuspendContext)
       if (seenMenuRef.current !== menu) {
         seenMenuRef.current = menu
         closedRef.current = false
       }
       const [renaming, setRenaming] = useState(false)
       const [value, setValue] = useState('')
-      const active = Boolean(menu && Array.isArray(items) && items.some(item => item.type !== 'separator'))
+      const active = !suspended && Boolean(menu && Array.isArray(items) && items.some(item => item.type !== 'separator'))
       useEffect(() => {
         setRenaming(false)
         setValue(menu?.title || '')
       }, [menu])
       useLayoutEffect(() => {
-        if (!active) return
+        if (!active || suspended) return
         const first = rootRef.current?.querySelector('[role="menuitem"]:not([disabled]):not([aria-disabled="true"])')
         if (first) safeFocusElement(first)
-      }, [active, menu])
+      }, [active, menu, suspended])
       useLayoutEffect(() => {
         if (!renaming) return
         try {
@@ -8750,7 +10110,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         }, h(IconPinFillRegular, { size: 12 })) : h('span', {
           className: 'dsh-sc-vtab-leading is-state' + (showState ? ' is-' + stateValue : ' is-idle'),
           'data-vtab-state': stateValue, 'aria-hidden': true, title: stateLabel || undefined,
-        }, showState ? h('span', { className: 'dsh-sc-vtab-state-dot' }) : null),
+        }, showState ? h(StatusGlyph, { tone: stateValue, size: 12 }) : null),
         h('button', {
           type: 'button', className: 'dsh-sc-vtab-main', disabled: isArchived,
           'aria-current': active ? 'true' : undefined, 'aria-label': tooltip || title, title: tooltip || title,
@@ -8774,12 +10134,54 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
     // A row owns only scalar presentation props and a stable controller.
     // Switching current therefore rerenders the old/new rows, not all tabs.
     const VerticalTabItem = React.memo(VerticalTabItemView)
+    // The active highlight is intentionally kept out of the tab area's props.
+    // A current-session switch must not rebuild the 100-entry parent, model or
+    // controller. The provider carries the stable id-indexed store; only the
+    // old/new row leaves and the active scroller wake up.
+    const VerticalTabsCurrentContext = React.createContext(null)
+
+    function VerticalTabRowLive(props) {
+      const currentStore = React.useContext(VerticalTabsCurrentContext)
+      const active = useIsCurrentSession(currentStore, props.id)
+      return h(VerticalTabItem, { ...props, active })
+    }
+
+    function VerticalTabsActiveScroller({ rootRef, orderSignature, collapsed }) {
+      const currentStore = React.useContext(VerticalTabsCurrentContext)
+      const currentId = useCurrentSessionId(currentStore)
+      const suspended = React.useContext(SidebarSuspendContext)
+      useEffect(() => {
+        if (collapsed || suspended) return
+        // The host publishes current in a layout effect before passive effects
+        // flush. A resume render can therefore still carry the pre-suspension
+        // currentId; wait for the subscribed render of the published value so
+        // only the final active tab is scrolled.
+        const latestCurrentId = typeof currentStore?.getCurrent === 'function'
+          ? currentStore.getCurrent()
+          : currentId
+        if (latestCurrentId !== currentId) return
+        const node = rootRef.current?.querySelector('.dsh-sc-vtab.is-active')
+        try { node?.scrollIntoView?.({ block: 'nearest' }) } catch {}
+        // Only a real displayed/active change may scroll; background updates do not.
+      }, [collapsed, currentId, currentStore, orderSignature, suspended])
+      return null
+    }
+
+    function CurrentAddTabButton({ canAddCurrentFor, onAddCurrent, t }) {
+      const currentStore = React.useContext(VerticalTabsCurrentContext)
+      const currentId = useCurrentSessionId(currentStore)
+      if (!currentId || typeof canAddCurrentFor !== 'function' || !canAddCurrentFor(currentId)) return null
+      return h('button', {
+        type: 'button', className: 'dsh-sc-vtabs-add', 'data-dsh-sc-tab-add': '', 'data-dsh-sc-vtab-add': '',
+        'aria-label': t('tabs.addCurrent'), title: t('tabs.addCurrent'), onClick: () => onAddCurrent?.(),
+      }, tabGlyph('add'))
+    }
 
     function VerticalTabsSection(props) {
       GROUP_DIAGNOSTICS.verticalTabsRenders += 1
       const {
-        config, tabs, rowsById, summaries, archivedIds, runningIds, providerSelections, pinnedIds,
-        currentId, mruOrder, closed, collapsed, canAddCurrent, t,
+        config, openIds, rowsById, summaries, archivedIds, runningIds, providerSelections, pinnedIds,
+        mruOrder, closed, collapsed, canAddCurrentFor, t,
         onOpen, onClose, onAddCurrent, onTogglePin, onLocate, onRename, onDrop, onToggleCollapsed, onRestore, pinAllowed,
       } = props
       const rootRef = useRef(null)
@@ -8788,6 +10190,9 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const [menu, setMenu] = useState(null)
       const [drag, setDrag] = useState(null)
       const [drop, setDrop] = useState(null)
+      const suspended = React.useContext(SidebarSuspendContext)
+      const suspendedRef = useRef(suspended)
+      suspendedRef.current = suspended
       const latestPropsRef = useRef(props)
       latestPropsRef.current = props
       const controllerRef = useRef(null)
@@ -8800,6 +10205,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           togglePin: id => latest().onTogglePin?.(id),
           drop: payload => latest().onDrop?.(payload),
           openMenu: (event, id, kind, title) => {
+            if (suspendedRef.current) return
             event.preventDefault()
             event.stopPropagation()
             const trigger = tabMenuButtonFromEvent(event, event.currentTarget, '[data-dsh-sc-vtab-open]')
@@ -8826,25 +10232,26 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const tabSort = tabSortOf(config)
       const mruForModel = tabSort === 'mru' ? mruOrder : null
       const model = useMemo(() => buildVerticalTabModel({
-        openIds: tabs?.ids || [], pinnedIds: pinnedList, presentation,
+        openIds: openIds || [], pinnedIds: pinnedList, presentation,
         sort: tabSort, rowsById, mruOrder: mruForModel, maxVisible: config.tabsMaxVisible,
-      }), [tabs?.ids, pinnedList, presentation, tabSort, rowsById, mruForModel, config.tabsMaxVisible])
+      }), [openIds, pinnedList, presentation, tabSort, rowsById, mruForModel, config.tabsMaxVisible])
       modelRef.current = model
       const ordinaryReorder = tabSort === 'open'
+      const lastTabSortRef = useRef(tabSort)
+      useLayoutEffect(() => {
+        if (!suspended) return
+        removedMenuRef.current = null
+        setMenu(null)
+        setDrag(null)
+        setDrop(null)
+      }, [suspended])
       useEffect(() => {
+        if (lastTabSortRef.current === tabSort) return
+        lastTabSortRef.current = tabSort
         setDrag(null)
         setDrop(null)
       }, [tabSort])
-      const activeOrdinary = model.ordinary.some(entry => entry.id === currentId)
-      const activePinned = model.pins.some(entry => entry.id === currentId)
-      const displaySignature = [...model.pins, ...model.ordinary].map(entry => `${entry.kind}:${entry.id}:${entry.id === currentId ? '1' : '0'}`).join(',')
-      useEffect(() => {
-        if (collapsed) return
-        const node = rootRef.current?.querySelector('.dsh-sc-vtab.is-active')
-        try { node?.scrollIntoView?.({ block: 'nearest' }) } catch {}
-        // Only a real displayed/active change may scroll; background updates do not.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [collapsed, currentId, displaySignature])
+      const orderSignature = [...model.pins, ...model.ordinary].map(entry => `${entry.kind}:${entry.id}`).join(',')
       const entriesById = new Map([...model.pins, ...model.ordinary].map(entry => [`${entry.kind}:${entry.id}`, entry]))
       const menuPresent = Boolean(menu && entriesById.has(`${menu.kind}:${menu.id}`))
       if (menu && !menuPresent && !removedMenuRef.current) {
@@ -8858,12 +10265,16 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           removedMenuRef.current = null
           return
         }
+        if (suspended) {
+          removedMenuRef.current = null
+          return
+        }
         if (menuPresent) return
         const removed = removedMenuRef.current
         removedMenuRef.current = null
         if (removed?.focused) focusAfterTabMenu(removed.menu, { expectId: false })
         setMenu(null)
-      }, [menu, menuPresent])
+      }, [menu, menuPresent, suspended])
       const visibleDrop = drop && !(drop.kind === 'ordinary' && drag?.sourceKind === 'ordinary' && !ordinaryReorder)
         ? drop : null
       const renderEntry = entry => {
@@ -8876,23 +10287,22 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const title = rawTitle || (id.length > 14 ? `${id.slice(0, 14)}…` : id)
         const isArchived = archived.has(id) || row?.archived === true
         const stateValue = row?.state ? primaryState(row.state) : runningIds?.has(id) ? 'running' : 'idle'
-        const stateLabel = isArchived ? t('toast.archivedNotOpenable') : stateValue === 'pending' ? t('dock.pending') : stateValue === 'running' ? t('state.running') : stateValue === 'unread' ? t('state.unread') : ''
-        const active = id === currentId
+        const stateLabel = isArchived ? t('toast.archivedNotOpenable') : stateValue === 'pending' ? t('dock.pending') : stateValue === 'running' ? t('state.running') : stateValue === 'unread' ? t('dock.unread') : ''
         const workspaceLabel = row?.workspaceName || ''
         const providerInfo = providerSelections && typeof providerSelections.get === 'function' ? providerSelections.get(id) : null
         const showState = config.tabsShowRunning !== false && !pinnedEntry && !isArchived && stateValue !== 'idle'
         const showWorkspace = config.tabsShowWorkspace !== false && Boolean(workspaceLabel)
         const showModel = config.tabsShowModel === true && Boolean(providerInfo && (providerInfo.provider || providerInfo.model))
         const tooltip = [title, workspaceLabel, stateLabel].filter(Boolean).join(' · ')
-        return h(VerticalTabItem, {
-          key: `${kind}:${id}`, id, kind, title, active, isArchived, stateValue, stateLabel,
+        return h(VerticalTabRowLive, {
+          key: `${kind}:${id}`, id, kind, title, isArchived, stateValue, stateLabel,
           showState, showWorkspace, showModel,
           providerId: providerInfo?.provider || '', modelId: providerInfo?.model || '',
           workspaceLabel, tooltip, t, drag, drop: visibleDrop, controller, canReorderOrdinary: ordinaryReorder,
         })
       }
       let menuNode = null
-      if (menu) {
+      if (menu && !suspended) {
         const target = entriesById.get(`${menu.kind}:${menu.id}`)
         if (target) {
           const id = menu.id
@@ -8933,6 +10343,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         'data-dsh-sc-vtabs': '', 'data-presentation': presentation, 'data-layout': 'left',
         'aria-label': t('tabs.label'),
       },
+        h(VerticalTabsActiveScroller, { rootRef, orderSignature, collapsed }),
         h('div', { className: 'dsh-sc-vtabs-head' },
           h('button', {
             type: 'button', className: 'dsh-sc-vtabs-toggle', 'data-dsh-sc-vtabs-toggle': '',
@@ -8943,10 +10354,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             h('span', { className: 'dsh-sc-vtabs-title' }, t('tabs.vertical')),
             totalCount > 0 ? h('span', { className: 'dsh-sc-vtabs-count' }, String(totalCount)) : null,
           ),
-          canAddCurrent ? h('button', {
-            type: 'button', className: 'dsh-sc-vtabs-add', 'data-dsh-sc-tab-add': '', 'data-dsh-sc-vtab-add': '',
-            'aria-label': t('tabs.addCurrent'), title: t('tabs.addCurrent'), onClick: () => onAddCurrent?.(),
-          }, tabGlyph('add')) : null,
+          h(CurrentAddTabButton, { canAddCurrentFor, onAddCurrent, t }),
         ),
         collapsed ? null : h(Fragment, null,
           model.pins.length > 0 ? h('div', {
@@ -9124,17 +10532,51 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       return switcher
     }
 
+    function CurrentLocateButton({ currentStore, canLocateCurrentFor, onLocate, t }) {
+      const currentId = useCurrentSessionId(currentStore)
+      const disabled = typeof canLocateCurrentFor === 'function' ? !canLocateCurrentFor(currentId) : true
+      return h('button', {
+        type: 'button',
+        className: 'dsh-sc-icon-btn dsh-sc-locate-btn',
+        'aria-label': t('locate.label'),
+        title: t('locate.label'),
+        disabled,
+        onClick: () => onLocate?.(),
+      }, h(LocateGlyph, { size: 14 }))
+    }
+
+    // Keep the More menu in a light consumer so an open menu reflects current
+    // changes without waking DailySidebar or rescanning workspace groups.
+    function CurrentMoreMenu({
+      open, onClose, anchor, items, selectedIds, onSelect, portal, align, minWidthFromAnchor,
+      currentStore, canLocateCurrentFor,
+    }) {
+      const currentId = useCurrentSessionId(currentStore, open)
+      const currentItems = useMemo(() => items.map(item => (
+        item && item.id === 'locate-current'
+          ? {
+            ...item,
+            disabled: !(typeof canLocateCurrentFor === 'function' && canLocateCurrentFor(currentId)),
+          }
+          : item
+      )), [items, currentId, canLocateCurrentFor])
+      return h(Menu, {
+        open, onClose, anchor, items: currentItems, selectedIds, onSelect, portal, align, minWidthFromAnchor,
+      })
+    }
+
     function DailySidebar(props) {
       GROUP_DIAGNOSTICS.sidebarRenders += 1
       const {
-        config, view, folders, selection, derived, groups, currentSessionId, t,
+        config, view, folders, selection, derived, groups, t,
+        currentStore, canLocateCurrentFor, canAddCurrentFor,
         actions: currentActions, useContextMenu, now, compact, animations, workspaces,
         globalPinnedRows, globalPinnedEntries, ordinaryGroups, workspaceIcons, colors, providerSelections, pinnedCollapsed: pinnedCollapsedProp, visibleRows,
         search, hasAnyRows, pinAllowed, sessionCreateAllowed, scrollRef, onScroll,
-        canLocateCurrent, locateHighlightId, locateHighlight, scopeCounts,
+        locateHighlightId, locateHighlight, scopeCounts,
         tabs, onOpenTab, onCloseTab, onAddCurrentTab,
         expandedGroupRows: expandedGroupRowsProp, setExpandedGroupRows: setExpandedGroupRowsProp,
-        previewMode = 'none', previewCache = null, locateRequest,
+        previewMode = 'none', previewCache = null, locateRequest, suspended = false, suspendSignal = null,
       } = props
       const colorState = colors || EMPTY_COLOR_STATE
       const activeColorFilter = normalizeColorFilter(view.colorFilter)
@@ -9230,9 +10672,39 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const [localExpandedGroupRows, setLocalExpandedGroupRows] = useState({})
       const expandedGroupRows = expandedGroupRowsProp || localExpandedGroupRows
       const setExpandedGroupRows = setExpandedGroupRowsProp || setLocalExpandedGroupRows
+      const suspendedRef = useRef(false)
+      useLayoutEffect(() => {
+        suspendSignal?.set(suspended)
+        const sidebarNode = scrollRef?.current
+        const portalRoot = sidebarNode?.closest?.('[data-dsh-session-control-root]') || sidebarNode?.parentElement
+        if (suspended) {
+          try {
+            const active = document.activeElement
+            if (portalRoot && active && portalRoot.contains(active)) active.blur?.()
+          } catch {}
+          if (workspaceMenuOpen) setWorkspaceMenuOpen(false)
+          if (workspaceSearchQuery) setWorkspaceSearchQuery('')
+          if (moreOpen) setMoreOpen(false)
+          if (advancedFilterOpen) setAdvancedFilterOpen(false)
+          if (colorMenuOpen) setColorMenuOpen(false)
+          if (moveMenuOpen) setMoveMenuOpen(false)
+          if (pinnedDrag) setPinnedDrag(null)
+          if (pinnedDrop) setPinnedDrop(null)
+          if (manualDrag) setManualDrag(null)
+          if (manualDrop) setManualDrop(null)
+          if (manualGroupDrag) setManualGroupDrag(null)
+          if (manualGroupDrop) setManualGroupDrop(null)
+        }
+        if (suspendedRef.current !== suspended) {
+          suspendedRef.current = suspended
+          if (suspended) GROUP_DIAGNOSTICS.sidebarSuspends += 1
+          else GROUP_DIAGNOSTICS.sidebarResumes += 1
+        }
+      }, [suspended, suspendSignal])
       const groupRenderCacheRef = useRef({ inputs: null, entries: new Map() })
       const rowTokensRef = useRef({ map: new WeakMap(), next: 1 })
       const groupMetaRef = useRef(new WeakMap())
+      const folderTimeCacheRef = useRef({ signature: null, byRoot: new Map(), buckets: new Map(), ids: new WeakMap() })
       const workspaceMenuCacheRef = useRef({ workspaceList: null, t: null, workspaceIcons: null, iconsDisabled: null, data: null })
       const moreButtonRef = useRef(null)
       useEffect(() => {
@@ -9334,42 +10806,103 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         [needsGroupedTimeRows, ordinaryListedRows, activeSortBy, groupTimeBoundsKey, config.timeGroupsMode, config.timeGroupYesterday, config.timeGroupMonth,
           config.timeGroupToday, config.timeGroupWeek, config.timeGroupEarlier],
       )
-      // All-workspaces time grouping is derived from stable group objects,
-      // not from the fold state. Keep the bucket assignment and its unique
-      // session totals across expand/collapse renders; only an actual group,
-      // sort, day-boundary, or time-dimension change recomputes them.
-      const countFolderTimeBucketSessions = groupsInBucket => {
-        const ids = new Set()
-        const collect = group => {
-            GROUP_DIAGNOSTICS.folderTimeGroupRowVisits += (group.rows || []).length
-            for (const row of group.rows || []) {
-              if (row?.id !== undefined && row?.id !== null) ids.add(row.id)
-            }
-            for (const child of group.children || []) collect(child)
-        }
-        for (const group of groupsInBucket) collect(group)
-        return ids.size
-      }
       const folderTimeGroups = useMemo(() => {
         if (!folderTimeGroupingEnabled) return null
         GROUP_DIAGNOSTICS.folderTimeGroupBuilds += 1
+        const cache = folderTimeCacheRef.current
+        const signature = [
+          activeSortBy, groupTimeBoundsKey,
+          config.timeGroupToday, config.timeGroupYesterday, config.timeGroupWeek,
+          config.timeGroupMonth, config.timeGroupEarlier,
+        ].map(value => value === undefined ? '' : String(value)).join('|')
+        const previous = cache.signature === signature ? cache : null
+        const previousByRoot = previous?.byRoot || null
+        const previousBuckets = previous?.buckets || null
+        // The unique IDs belonging to one immutable group object never change.
+        // A new parent can union its own rows with already-cached child sets;
+        // only genuinely new/changed group nodes scan their own rows.
+        const sessionIdsFor = group => {
+          const known = cache.ids.get(group)
+          if (known) return known
+          const rows = group.rows || []
+          GROUP_DIAGNOSTICS.folderTimeGroupRowVisits += rows.length
+          const ids = new Set()
+          for (const row of rows) {
+            if (row?.id !== undefined && row?.id !== null) ids.add(row.id)
+          }
+          for (const child of group.children || []) {
+            for (const id of sessionIdsFor(child)) ids.add(id)
+          }
+          cache.ids.set(group, ids)
+          return ids
+        }
         const pinnedGroups = []
-        const bucketMap = new Map()
+        const bucketRoots = new Map()
+        const nextByRoot = new Map()
         for (const group of renderedGroups || []) {
           if (group.pinned === true) {
             pinnedGroups.push(group)
             continue
           }
-          const bucket = timeGroupForGroup(group, activeSortBy, now, groupTimeBounds, config)
-          if (!isTimeDimensionEnabled(bucket, config)) continue
-          const list = bucketMap.get(bucket)
+          let assignment = previousByRoot?.get(group)
+          if (!assignment) {
+            const bucket = timeGroupForGroup(group, activeSortBy, now, groupTimeBounds, config)
+            if (!isTimeDimensionEnabled(bucket, config)) continue
+            assignment = { bucket }
+          }
+          nextByRoot.set(group, assignment)
+          // Ensure root IDs exist before an affected bucket performs its
+          // incremental add/remove; unchanged roots return their cached Set.
+          sessionIdsFor(group)
+          const list = bucketRoots.get(assignment.bucket)
           if (list) list.push(group)
-          else bucketMap.set(bucket, [group])
+          else bucketRoots.set(assignment.bucket, [group])
         }
-        const buckets = TIME_GROUP_BUCKETS.map(bucket => {
-          const groups = bucketMap.get(bucket) || []
-          return { bucket, groups, count: groups.length > 0 ? countFolderTimeBucketSessions(groups) : 0 }
-        }).filter(entry => entry.groups.length > 0)
+        const nextBuckets = new Map()
+        const buckets = []
+        for (const bucket of TIME_GROUP_BUCKETS) {
+          const roots = bucketRoots.get(bucket)
+          if (!roots || roots.length === 0) continue
+          const previousEntry = previousBuckets?.get(bucket)
+          let entry = null
+          if (previousEntry && previousEntry.groups.length === roots.length
+            && previousEntry.groups.every((group, index) => group === roots[index])) {
+            // Same root objects, same order: both the groups list and the
+            // unique-session count are still exact, so reuse the bucket too.
+            entry = previousEntry
+          }
+          else {
+            const counts = new Map(previousEntry?.counts || [])
+            if (previousEntry) {
+              const currentRoots = new Set(roots)
+              for (const oldGroup of previousEntry.groups) {
+                if (currentRoots.has(oldGroup)) continue
+                for (const id of sessionIdsFor(oldGroup)) {
+                  const occurrences = counts.get(id)
+                  if (occurrences === undefined) continue
+                  if (occurrences <= 1) counts.delete(id)
+                  else counts.set(id, occurrences - 1)
+                }
+              }
+              const oldRoots = new Set(previousEntry.groups)
+              for (const group of roots) {
+                if (oldRoots.has(group)) continue
+                for (const id of sessionIdsFor(group)) counts.set(id, (counts.get(id) || 0) + 1)
+              }
+            }
+            else {
+              for (const group of roots) {
+                for (const id of sessionIdsFor(group)) counts.set(id, (counts.get(id) || 0) + 1)
+              }
+            }
+            entry = { bucket, groups: roots, count: counts.size, counts }
+          }
+          nextBuckets.set(bucket, entry)
+          buckets.push(entry)
+        }
+        cache.signature = signature
+        cache.byRoot = nextByRoot
+        cache.buckets = nextBuckets
         return { pinnedGroups, buckets }
       }, [folderTimeGroupingEnabled, renderedGroups, activeSortBy, groupTimeBoundsKey,
         config.timeGroupToday, config.timeGroupYesterday, config.timeGroupWeek, config.timeGroupMonth, config.timeGroupEarlier])
@@ -9496,7 +11029,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         moreItems.push({ id: 'workspace-manage', label: t('workspace.manage') })
       }
       if (config.locateCurrentSession !== false) {
-        moreItems.push({ id: 'locate-current', label: t('locate.label'), disabled: !canLocateCurrent })
+        moreItems.push({ id: 'locate-current', label: t('locate.label'), disabled: true })
       }
       if (search) moreItems.push({ id: 'search-toggle', label: t(search.open ? 'search.close' : 'search.open') })
       if (moreItems.length > 0) moreItems.push({ type: 'separator', id: 'more-sep-1' })
@@ -9565,10 +11098,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const compact = formatCompactCount(count)
         const zero = count === 0
         const emphasis = count > 0 && value !== 'all'
-        const filterIcon = value === 'running' ? IconPlayOutlineRegular
-          : value === 'pending' ? IconCheckCircleOutlineRegular
-            : value === 'unread' ? IconMailUnreadOutlineRegular
-              : null
+        const filterIcon = statusIconComponent(value)
         return {
           value,
           ariaLabel: config.showCounts ? `${labelText} ${count}` : labelText,
@@ -9735,12 +11265,14 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             ? locateHighlight.workspaceTitle == null && pinContextScope !== 'global'
             : !suppressCurrent && (!locateRequest?.globalTarget || pinContextScope === 'global')
         )
-        return h(SessionRow, {
+        return h(CurrentSessionRowLive, {
         key: row.id,
+        currentStore,
+        sessionId: row.id,
+        suppressCurrent,
         row,
         config,
         t,
-        current: !suppressCurrent && currentSessionId === row.id,
         selection,
         onToggleSelect: actions.toggleSelect,
         onOpen: actions.openSession,
@@ -9756,7 +11288,6 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         useContextMenu,
         showWorkspace,
         folders: folderList,
-        now,
         pinState,
         colorKey,
         providerId: providerInfo?.provider || '',
@@ -9780,6 +11311,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         onManualDragEnd: endManualRowDrag,
         manualDragActive: Boolean(manualDrag),
         variant,
+        suspendSignal,
       })
       }
       const startPinDrag = (event, row) => {
@@ -9991,13 +11523,15 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         }
         return token
       }
-      // Stable per-group metadata: row identity, member counts, pin
-      // partition, and status summaries are computed when a group object or
-      // its member array changes. Steady fold updates reuse it in O(1).
+      // Stable per-group metadata keyed by the member array itself. Unchanged
+      // member arrays keep their metadata even when an ancestor workspace is
+      // cloned to carry a changed child. Only a group that received new row
+      // objects (a new members array) scans its own members again.
       const groupMetaFor = (group) => {
         const rows = Array.isArray(group.rows) ? group.rows : EMPTY_GROUP_ROWS
         const cache = groupMetaRef.current
-        const cached = cache.get(group)
+        const cacheKey = Array.isArray(group.rows) ? rows : group
+        const cached = cache.get(cacheKey)
         if (cached && cached.rows === rows && cached.pinScopes === view.pinScopes
           && cached.pinMode === config.pinMode && cached.viewMode === view.viewMode
           && cached.workspaceId === view.workspaceId) return cached
@@ -10040,7 +11574,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           viewMode: view.viewMode,
           workspaceId: view.workspaceId,
         }
-        cache.set(group, meta)
+        cache.set(cacheKey, meta)
         return meta
       }
       const renderGroupSection = group => {
@@ -10239,7 +11773,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       // the signature covers each rendered row and any state that changes it.
       const groupCache = groupRenderCacheRef.current
       const groupCacheInputs = [
-        config, folders, t, workspaces, workspaceIcons, colors, providerSelections, selection, now,
+        config, folders, t, workspaces, workspaceIcons, colors, providerSelections, selection, currentStore,
         locateHighlightId, locateHighlight, locateRequest, previewMode, previewCache,
         pinnedDrag, pinnedDrop, manualDrag, manualDrop, manualGroupDrag, manualGroupDrop,
         pinAllowed, sessionCreateAllowed, pinScopes, view.pinnedOrder, view.pinnedWorkspaces,
@@ -10260,7 +11794,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const canCreate = group.type === 'workspace' && createAllowedFor(group.workspaceId) ? '1' : '0'
         let members = ''
         for (const row of group.rows || []) {
-          members += `${rowTokenFor(row)}${currentSessionId === row.id ? 'c' : '-'},`
+          members += `${rowTokenFor(row)},`
         }
         const metadata = [group.type, group.title, group.folderId, group.workspaceId, group.parentWorkspaceId, group.pinned === true, group.count, colorKeyForGroup(group, colorState)]
         return JSON.stringify([metadata, collapsed, expanded, canCreate, members, children])
@@ -10289,13 +11823,13 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           let ordinaryCount = 0
           for (const row of meta.pinnedRows) {
             GROUP_DIAGNOSTICS.signatureRowVisits += 1
-            visibleState += `${rowTokenFor(row)}${currentSessionId === row.id ? 'c' : '-'}${pinAllowedFor(row) ? '1' : '0'},`
+            visibleState += `${rowTokenFor(row)}${pinAllowedFor(row) ? '1' : '0'},`
           }
           for (const row of meta.ordinaryRows) {
             if (expanded === '0' && ordinaryCount >= previewLimit) break
             ordinaryCount += 1
             GROUP_DIAGNOSTICS.signatureRowVisits += 1
-            visibleState += `${rowTokenFor(row)}${currentSessionId === row.id ? 'c' : '-'}${pinAllowedFor(row) ? '1' : '0'},`
+            visibleState += `${rowTokenFor(row)}${pinAllowedFor(row) ? '1' : '0'},`
           }
         }
         const metadata = [group.type, group.title, group.folderId, group.workspaceId, group.parentWorkspaceId, group.pinned === true, group.count, colorKeyForGroup(group, colorState)]
@@ -10366,7 +11900,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           })) : null,
         ]
       }
-      return h('div', {
+      return h(SidebarSuspendContext.Provider, { value: suspended }, h(SidebarNowContext.Provider, { value: now }, h('div', {
         ref: scrollRef,
         onScroll,
         className: 'dsh-sc-sidebar dsh-sc-density-' + density + (density === 'compact' ? ' dsh-sc-compact' : '') + (animations ? '' : ' dsh-sc-no-anim')
@@ -10414,18 +11948,17 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         ) : null,
         verticalTabsEnabled ? h(VerticalTabsSectionMemo, {
           config,
-          tabs,
+          openIds: tabs.ids,
           rowsById: tabs.rowsById,
           summaries: tabs.summaries,
           archivedIds: tabs.archivedIds,
           runningIds: tabs.runningIds,
           providerSelections: tabs.providerSelections,
           pinnedIds: tabs.pinnedIds || EMPTY_PINNED_IDS,
-          currentId: tabs.currentId,
           mruOrder: tabs.mruOrder || EMPTY_PINNED_IDS,
           closed: tabs.closed || EMPTY_PINNED_IDS,
           collapsed: Boolean(tabs.collapsed),
-          canAddCurrent: Boolean(tabs.canAddCurrent),
+          canAddCurrentFor,
           t,
           onOpen: stableTabCallbacks.open,
           onClose: stableTabCallbacks.close,
@@ -10526,14 +12059,9 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             }, h('span', { className: 'dsh-sc-tab-icon', 'aria-hidden': true },
               h(toRecent ? IconWorkspaceTreeOutlineRegular : IconClockOutlineRegular, { size: 16 })))
           })() : null,
-          config.locateCurrentSession !== false ? h('button', {
-            type: 'button',
-            className: 'dsh-sc-icon-btn dsh-sc-locate-btn',
-            'aria-label': t('locate.label'),
-            title: t('locate.label'),
-            disabled: !canLocateCurrent,
-            onClick: () => actions.locateCurrentSession?.(),
-          }, h(LocateGlyph, { size: 14 })) : null,
+          config.locateCurrentSession !== false ? h(CurrentLocateButton, {
+            currentStore, canLocateCurrentFor, onLocate: actions.locateCurrentSession, t,
+          }) : null,
           search ? h('button', {
             ref: search.toggleRef,
             type: 'button',
@@ -10544,7 +12072,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             'aria-controls': 'dsh-sc-search-row',
             onClick: search.onToggle,
           }, h(SearchGlyph, { size: 14 })) : null,
-          h(Menu, {
+          h(CurrentMoreMenu, {
             open: moreOpen,
             onClose: () => setMoreOpen(false),
             anchor: h('button', {
@@ -10563,6 +12091,8 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             portal: true,
             align: 'end',
             minWidthFromAnchor: true,
+            currentStore,
+            canLocateCurrentFor,
           }),
           ),
         ),
@@ -10763,8 +12293,23 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             h(Button, { size: 'sm', variant: 'ghost', onClick: actions.exitSelection }, t('selection.done')),
           ),
         ) : null,
-      )
+      )))
     }
+
+    const DailySidebarMemo = React.memo(DailySidebar, (previous, next) => {
+      if (previous.suspended && next.suspended) return true
+      if (previous.suspended !== next.suspended) return false
+      const previousKeys = Object.keys(previous)
+      const nextKeys = Object.keys(next)
+      if (previousKeys.length !== nextKeys.length) return false
+      for (const key of nextKeys) {
+        // An attach/slot-replacement epoch update alone does not change
+        // visible subtree data; every real prop keeps shallow equality.
+        if (key === 'sidebarMountEpoch') continue
+        if (!Object.prototype.hasOwnProperty.call(previous, key) || previous[key] !== next[key]) return false
+      }
+      return true
+    })
 
     function EnabledRuntime(props) {
       GROUP_DIAGNOSTICS.enabledRuntimeRenders += 1
@@ -10773,7 +12318,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         useSessions, useSessionStatus, useWorkspaces, useContextMenu,
       } = props
       const t = useTranslator(locale)
-      const list = useSessions(state => state)
+      const rawList = useSessions(state => state)
       const statuses = useSessionStatus(state => state)
       const workspaces = useWorkspaces(state => state)
       const view = useStore(stores.view)
@@ -10809,6 +12354,85 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const [searchOpen, setSearchOpen] = useState(false)
       const [searchQuery, setSearchQuery] = useState('')
       const [expandedGroupRows, setExpandedGroupRows] = useState({})
+      const sidebarScrollRef = useRef(null)
+      const scrollPositionsRef = useRef(new Map())
+      const rememberScrollRef = useRef(config.rememberScroll !== false)
+      rememberScrollRef.current = config.rememberScroll !== false
+      const sidebarSuspendSignalRef = useRef(null)
+      if (!sidebarSuspendSignalRef.current) sidebarSuspendSignalRef.current = createSidebarSuspendSignal()
+      // Lifecycle model: online is the plugin owning the enhanced sidebar at
+      // all (independent of width). keepMounted adds native-search exclusion;
+      // active adds the expanded/wide layout; visible additionally waits for
+      // the first committed sidebar render. The kept tree is suspended by a
+      // true collapse (active false) or when its host slot is not actually
+      // attached; the transient host-slot loss must publish true and resume
+      // false through the same prop/context/signal path as a real collapse.
+      const mode = view.sidebarMode === 'native' ? 'native' : 'enhanced'
+      const online = Boolean(config.enabled && mode !== 'native' && !crashed)
+      const baseEnhanced = Boolean(wide && online)
+      const searchOverride = useNativeSearchOverride(baseEnhanced)
+      const keepMounted = Boolean(online && !searchOverride)
+      const active = Boolean(wide && keepMounted)
+      const layoutSuspended = !active
+      const scrollScope = workspaceScrollKey(view)
+      const captureSidebarScroll = () => {
+        if (!rememberScrollRef.current) return
+        const node = sidebarScrollRef.current
+        if (!node) return
+        const root = node.closest?.('[data-dsh-session-control-root]') || node.parentElement
+        if (root && !root.isConnected) return
+        scrollPositionsRef.current.set(workspaceScrollKey(stores.view.getSnapshot()), node.scrollTop)
+      }
+      const beforeSidebarDetach = () => {
+        sidebarSuspendSignalRef.current?.set(true)
+        captureSidebarScroll()
+      }
+      const sidebarMount = useNativeSidebarMount(keepMounted, active, sidebarRendered, beforeSidebarDetach)
+      const suspended = Boolean(layoutSuspended || !sidebarMount.attached)
+      const mountNode = active && sidebarMount.attached ? sidebarMount.root : null
+      const enhancedActive = Boolean(active && mountNode)
+      const visible = Boolean(sidebarRendered && enhancedActive)
+
+      // Keep the imperative suspend signal in lockstep with the same prop that
+      // drives DailySidebar's context. This also resets it on an attach epoch
+      // change that does not otherwise need a resumed render.
+      useLayoutEffect(() => {
+        sidebarSuspendSignalRef.current?.set(suspended)
+      }, [suspended, sidebarMount.epoch])
+
+      useEffect(() => {
+        if (!keepMounted) setSidebarRendered(false)
+      }, [keepMounted])
+
+      // Restore on real attachment changes as well as scope/ready changes:
+      // sidebarRendered stays true across collapse, so it alone is not a
+      // sufficient resume trigger. A rAF pass covers layout after reattach.
+      useLayoutEffect(() => {
+        if (!visible || !sidebarMount.attached) return undefined
+        const node = sidebarScrollRef.current
+        if (!node) return undefined
+        const saved = rememberScrollRef.current ? scrollPositionsRef.current.get(scrollScope) : undefined
+        const target = typeof saved === 'number' ? saved : 0
+        const apply = () => {
+          try {
+            if (node.scrollTop !== target) node.scrollTop = target
+          } catch {}
+        }
+        apply()
+        let frame = null
+        if (typeof requestAnimationFrame === 'function') {
+          frame = requestAnimationFrame(() => {
+            frame = null
+            if (sidebarScrollRef.current === node && node.isConnected) apply()
+          })
+        }
+        return () => {
+          if (frame !== null) {
+            try { cancelAnimationFrame(frame) } catch {}
+          }
+        }
+      }, [scrollScope, sidebarMount.attached, sidebarMount.epoch, sidebarRendered, visible])
+
       const previewCacheRef = useRef(null)
       if (!previewCacheRef.current) {
         previewCacheRef.current = createReplyPreviewCache({
@@ -10836,12 +12460,14 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const searchToggleRef = useRef(null)
       const rowBuildCacheRef = useRef(null)
       if (!rowBuildCacheRef.current) rowBuildCacheRef.current = { rows: new Map(), meta: null, result: null }
+      const selectRowsCacheRef = useRef({})
+      const groupRowsCacheRef = useRef({})
       const normalizedSearchQuery = normalizeSearchQuery(searchQuery)
       const [remoteSearch, setRemoteSearch] = useState({ query: '', status: 'idle', items: [], hasMore: false })
       useEffect(() => {
-        const query = normalizedSearchQuery
+        const query = suspended ? '' : normalizedSearchQuery
         const sessionSearch = services.sessions
-        if (!searchOpen || !query || typeof sessionSearch?.search !== 'function') {
+        if (!searchOpen || suspended || !query || typeof sessionSearch?.search !== 'function') {
           setRemoteSearch(previous => previous.status === 'idle' ? previous : { query: '', status: 'idle', items: [], hasMore: false })
           return undefined
         }
@@ -10868,11 +12494,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           clearTimeout(timer)
           controller.abort()
         }
-      }, [searchOpen, normalizedSearchQuery, services.sessions])
-      const sidebarScrollRef = useRef(null)
-      const scrollPositionsRef = useRef(new Map())
-      const rememberScrollRef = useRef(config.rememberScroll !== false)
-      rememberScrollRef.current = config.rememberScroll !== false
+      }, [searchOpen, normalizedSearchQuery, services.sessions, suspended])
       const stableOrderRef = useRef(new Map())
       const stableOrderScopeRef = useRef({ key: null, current: undefined })
       const locateSeqRef = useRef(0)
@@ -10881,24 +12503,6 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const [locateHighlight, setLocateHighlight] = useState(null)
       const activeSortBy = sortByForView(view)
       const singleWorkspaceId = singleWorkspaceIdFor(view)
-      const scrollScope = workspaceScrollKey(view)
-      const mode = view.sidebarMode === 'native' ? 'native' : 'enhanced'
-      const baseEnhanced = Boolean(wide && config.enabled && mode !== 'native' && !crashed)
-      const searchOverride = useNativeSearchOverride(baseEnhanced)
-      const enhancedActive = baseEnhanced && !searchOverride
-
-      useEffect(() => {
-        if (!enhancedActive) setSidebarRendered(false)
-      }, [enhancedActive])
-
-      useLayoutEffect(() => {
-        const node = sidebarScrollRef.current
-        if (!node) return
-        const saved = rememberScrollRef.current ? scrollPositionsRef.current.get(scrollScope) : undefined
-        const target = typeof saved === 'number' ? saved : 0
-        if (node.scrollTop === target) return
-        try { node.scrollTop = target } catch {}
-      }, [scrollScope, sidebarRendered])
 
       useEffect(() => {
         if (config.rememberScroll === false) scrollPositionsRef.current.clear()
@@ -10921,8 +12525,13 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         if (runtimeFallback !== fallbackNative) stores.runtime.set({ ...stores.runtime.getSnapshot(), fallbackNative })
       }, [wide, mode, crashed, searchOverride, runtimeFallback, stores])
 
+      const searchSuspendedRef = useRef(suspended)
       useEffect(() => {
-        if (!searchOpen || config.sessionSearch === false) return undefined
+        const resumed = searchSuspendedRef.current && !suspended
+        searchSuspendedRef.current = suspended
+        // Do not pull focus back into a sidebar merely because it was
+        // reattached. A pending search-focus frame is cancelled on suspend.
+        if (resumed || suspended || !searchOpen || config.sessionSearch === false) return undefined
         let frame = 0
         try {
           frame = requestAnimationFrame(() => {
@@ -10930,7 +12539,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           })
         } catch {}
         return () => { try { cancelAnimationFrame(frame) } catch {} }
-      }, [searchOpen, config.sessionSearch])
+      }, [searchOpen, config.sessionSearch, suspended])
 
       const dismissToast = useCallback(() => {
         stores.toast.set({ message: null, tone: 'info', seq: 0 })
@@ -10944,7 +12553,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         }
         const timer = setTimeout(dismissToast, remaining)
         return () => clearTimeout(timer)
-      }, [toast, dismissToast, enhancedActive])
+      }, [toast, dismissToast])
       const markSidebarReady = useCallback(() => setSidebarRendered(true), [])
       const recoverSidebar = useCallback(() => {
         setSidebarRendered(false)
@@ -10954,18 +12563,31 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         if (locateHighlightTimerRef.current) clearTimeout(locateHighlightTimerRef.current)
       }, [])
       useEffect(() => {
+        if (!suspended) return
+        if (locateHighlightTimerRef.current) {
+          clearTimeout(locateHighlightTimerRef.current)
+          locateHighlightTimerRef.current = 0
+        }
+        setLocateHighlight(current => current ? null : current)
+      }, [suspended])
+      useEffect(() => {
+        // Refresh the relative-time clock while the frozen subtree is hidden,
+        // not after resume, so resuming does not schedule a second full render.
+        if (suspended) setNow(Date.now())
+      }, [suspended])
+      useEffect(() => {
         return () => {
           previewCacheRef.current?.clear()
         }
       }, [])
       useEffect(() => {
-        if (!list || !Array.isArray(list.ids)) return
+        if (!rawList || !Array.isArray(rawList.ids)) return
         const cache = previewCacheRef.current
         if (!cache || (cache.size === 0 && cache.pending === 0)) return
         const stamps = new Map()
-        for (const id of list.ids) stamps.set(id, Number(list.byId?.[id]?.updatedAt) || 0)
+        for (const id of rawList.ids) stamps.set(id, Number(rawList.byId?.[id]?.updatedAt) || 0)
         cache.prune(stamps)
-      }, [list])
+      }, [rawList])
 
       useEffect(() => {
         if (typeof stores.syncCollapsePrefs === 'function') stores.syncCollapsePrefs(config)
@@ -11000,53 +12622,54 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }, [])
 
       useEffect(() => {
-        if (!list || !Array.isArray(list.ids)) return
+        if (!rawList || !Array.isArray(rawList.ids)) return
         const seen = stores.firstSeen.getSnapshot().seen || {}
         let next = null
-        for (const id of list.ids) {
+        for (const id of rawList.ids) {
           if (seen[id] !== undefined) continue
-          const summary = list.byId?.[id]
+          const summary = rawList.byId?.[id]
           if (!next) next = { ...seen }
           next[id] = Number(summary?.updatedAt) || Date.now()
         }
-        if (list.phase === 'ready') {
+        if (rawList.phase === 'ready') {
           for (const id of Object.keys(next || seen)) {
-            if (!list.byId?.[id]) {
+            if (!rawList.byId?.[id]) {
               if (!next) next = { ...seen }
               delete next[id]
             }
           }
         }
         if (next) stores.firstSeen.set({ seen: next })
-      }, [list, stores.firstSeen])
+      }, [rawList, stores.firstSeen])
 
       useEffect(() => {
-        if (!stores.visited || !list || !Array.isArray(list.ids)) return
+        if (!stores.visited || !rawList || !Array.isArray(rawList.ids)) return
         const seen = stores.visited.getSnapshot().seen || {}
         let next = null
-        for (const id of list.ids) {
+        for (const id of rawList.ids) {
           if (seen[id] !== undefined) continue
-          const summary = list.byId?.[id]
+          const summary = rawList.byId?.[id]
           if (!next) next = { ...seen }
           next[id] = Number(summary?.updatedAt) || Date.now()
         }
-        if (list.phase === 'ready') {
+        if (rawList.phase === 'ready') {
           for (const id of Object.keys(next || seen)) {
-            if (!list.byId?.[id]) {
+            if (!rawList.byId?.[id]) {
               if (!next) next = { ...seen }
               delete next[id]
             }
           }
         }
         if (next) stores.visited.set({ seen: next })
-      }, [list, stores.visited])
+      }, [rawList, stores.visited])
 
       useEffect(() => {
-        if (!config.completionUnread || !list || !Array.isArray(list.ids)) return
+        // Main-view retention suppresses unread independently of row content.
+        if (!config.completionUnread || !rawList || !Array.isArray(rawList.ids)) return
         const current = new Set(stores.unread.getSnapshot().ids || [])
         let changed = false
-        for (const id of list.ids) {
-          const summary = list.byId?.[id]
+        for (const id of rawList.ids) {
+          const summary = rawList.byId?.[id]
           if (!summary) continue
           const status = statuses && typeof statuses.get === 'function' ? statuses.get(id) : undefined
           const running = status && status.running !== undefined ? status.running === true : summary.running === true
@@ -11061,22 +12684,22 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
             }
           }
         }
-        if (list.phase === 'ready') {
+        if (rawList.phase === 'ready') {
           for (const id of [...current]) {
-            if (!list.byId?.[id]) {
+            if (!rawList.byId?.[id]) {
               current.delete(id)
               changed = true
             }
           }
         }
         if (changed) stores.unread.set({ ids: [...current] })
-      }, [config.completionUnread, list, statuses, stores.unread])
+      }, [config.completionUnread, rawList, statuses, stores.unread])
 
       useEffect(() => {
         const archived = new Set(workspaces?.archivedSessionIds || [])
-        const listReady = list?.phase === 'ready'
+        const listReady = rawList?.phase === 'ready'
         const native = Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
-        const valid = native.filter(id => !archived.has(id) && (!listReady || Boolean(list?.byId?.[id])))
+        const valid = native.filter(id => !archived.has(id) && (!listReady || Boolean(rawList?.byId?.[id])))
         const snapshot = stores.view.getSnapshot()
         const currentOrder = snapshot.pinnedOrder || []
         const currentScopes = snapshot.pinScopes || {}
@@ -11089,34 +12712,79 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         if (orderChanged || scopesChanged) {
           stores.view.set({ ...snapshot, pinnedOrder: nextOrder, pinScopes: nextScopes })
         }
-      }, [workspaces?.pinnedSessionIds, workspaces?.archivedSessionIds, list?.phase, list?.byId, config.pinMode, view.workspaceId, view.viewMode, stores.view])
+      }, [workspaces?.pinnedSessionIds, workspaces?.archivedSessionIds, rawList?.phase, rawList?.byId, config.pinMode, view.workspaceId, view.viewMode, stores.view])
 
       const currentSessionId = useMemo(() => {
-        for (const id of list?.ids || []) {
-          const summary = list.byId?.[id]
+        // Current selection is the retained main-view session.
+        for (const id of rawList?.ids || []) {
+          const summary = rawList.byId?.[id]
           if (summary && summary.retainedBy && (summary.retainedBy.mainView || 0) > 0) return id
         }
         return null
-      }, [list])
-      const liveModelSelection = useLiveModelSelection(services, currentSessionId, list, config.providerIcons !== false)
-      const providerSelectionsRef = useRef(new Map())
+      }, [rawList])
+      const hostCurrentStoresRef = useRef(null)
+      if (!hostCurrentStoresRef.current) hostCurrentStoresRef.current = new WeakMap()
+      const hostList = services?.sessions?.list
+      let hostCurrentStore = null
+      if (hostList && typeof hostList.getSnapshot === 'function' && typeof hostList.subscribe === 'function') {
+        hostCurrentStore = hostCurrentStoresRef.current.get(hostList) || null
+        if (!hostCurrentStore) {
+          hostCurrentStore = createHostCurrentSessionStore(hostList)
+          hostCurrentStoresRef.current.set(hostList, hostCurrentStore)
+        }
+      }
+      const legacyCurrentSessionStoreRef = useRef(null)
+      if (!legacyCurrentSessionStoreRef.current) {
+        legacyCurrentSessionStoreRef.current = createCurrentSessionStore(currentSessionId)
+      }
+      const legacyCurrentSessionStore = legacyCurrentSessionStoreRef.current
+      const currentSessionStore = hostCurrentStore || legacyCurrentSessionStore
+      // Keep the fallback channel in lockstep with the committed current so a
+      // host list service that briefly disappears falls back to the right
+      // highlight on the very first render, including while the sidebar is
+      // suspended. While the host adapter is active the legacy store has no
+      // subscribers, so syncing during render cannot wake anyone. When the
+      // legacy channel itself is active, subscribers exist and the layout
+      // effect publishes the change after commit instead of during render.
+      if (!legacyCurrentSessionStore.hasSubscribers()) {
+        legacyCurrentSessionStore.setCurrent(currentSessionId)
+      }
+      useLayoutEffect(() => {
+        if (hostCurrentStore) return
+        legacyCurrentSessionStore.setCurrent(currentSessionId)
+      }, [currentSessionId, currentSessionStore, hostCurrentStore])
+      useEffect(() => {
+        if (!hostCurrentStore) return
+        // Child subscriptions move to the host adapter before passive effects
+        // run, so publishing the dormant fallback here cannot notify a stale
+        // subscriber left over from the previous channel.
+        legacyCurrentSessionStore.setCurrent(currentSessionId)
+      }, [currentSessionId, hostCurrentStore])
+      // The live selector effect revalidates directory availability on each
+      // host publication (availability can change without content changes).
+      const liveModelSelection = useLiveModelSelection(services, currentSessionId, rawList, config.providerIcons !== false)
+      const providerSelectionsCacheRef = useRef(null)
       const providerSelections = useMemo(() => {
-        const next = providerSelectionsForList(list, liveModelSelection)
-        const previous = providerSelectionsRef.current
-        const unchanged = previous.size === next.size && Array.from(next).every(([id, selection]) => (
-          previous.get(id)?.provider === selection.provider && previous.get(id)?.model === selection.model
-        ))
-        if (unchanged) return previous
-        providerSelectionsRef.current = next
-        return next
-      }, [list, liveModelSelection])
+        let cache = providerSelectionsCacheRef.current
+        if (!cache) {
+          cache = createProviderSelectionsCache()
+          providerSelectionsCacheRef.current = cache
+        }
+        return providerSelectionsForListCached(rawList, liveModelSelection, config.providerIcons !== false, cache)
+      }, [rawList, liveModelSelection, config.providerIcons])
       const lastMruVisitRef = useRef(null)
       // Set by openSession before the host publishes the target. The current
       // session effect consumes it, so a click writes visited/MRU once in the
       // click event's batch instead of scheduling a second React commit.
       const pendingAccessRef = useRef(null)
       const observedCurrentRef = useRef(undefined)
-      useEffect(() => {
+      // Record an access only for the current that React actually committed.
+      // Host publications may arrive in a synchronous burst (A->B->C or
+      // A->B->A); intermediate values never render and must not write visited
+      // or MRU. A plugin click already pre-recorded its visit in openSession,
+      // so the pending intent consumes this effect without a second write and
+      // the click keeps a single React commit.
+      useLayoutEffect(() => {
         if (observedCurrentRef.current === currentSessionId) return
         observedCurrentRef.current = currentSessionId
         if (!currentSessionId) {
@@ -11141,14 +12809,14 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       const includeArchived = archivedFilter !== 'hide'
       const trackVisitedAt = activeSortBy === 'visited' || view.sortBy === 'visited'
       const allRows = useMemo(() => buildAllRows({
-        list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived,
+        list: rawList, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, t, includeArchived,
         annotations,
         // A visit only changes a sort key while the active list (or the
         // independent active-session dock) is ordered by visited time.
         trackVisitedAt,
         cache: rowBuildCacheRef.current,
-      }), [list, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, trackVisitedAt, t, includeArchived, annotations])
-      const activeRows = useMemo(() => allRows.filter(row => row.archived !== true), [allRows])
+      }), [rawList, statuses, workspaces, rememberedUnread, config, folders, firstSeen, visited, trackVisitedAt, t, includeArchived, annotations])
+      const activeRows = useMemo(() => activeRowsFor(allRows, includeArchived), [allRows, includeArchived])
       const remoteContent = useMemo(() => {
         if (!normalizedSearchQuery || remoteSearch.status !== 'ready' || remoteSearch.query !== normalizedSearchQuery) return null
         return new Map(remoteSearch.items
@@ -11185,7 +12853,9 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         manualSessionOrder: view.manualSessionOrder,
       }), [view.viewMode, view.workspaceId, view.filter, activeSortBy, archivedFilter, view.manualSessionOrder])
       const selectedRows = useMemo(
-        () => selectRows(searchedRows, selectionView, config, view.pinnedOrder, { unique: true }),
+        () => selectRows(searchedRows, selectionView, config, view.pinnedOrder, {
+          unique: true, omitRowLists: true, cache: selectRowsCacheRef.current,
+        }),
         [searchedRows, selectionView, config, view.pinnedOrder],
       )
       const timeBounds = useMemo(() => localTimeGroupBounds(now), [now])
@@ -11267,7 +12937,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         pinnedOrder: view.pinnedOrder,
       }), [view.viewMode, view.workspaceId, view.pinScopes, view.pinnedOrder])
       const pinView = useMemo(
-        () => buildPinView(searchedRows, colorFilteredDerived, pinViewInput, config, { unique: true }),
+        () => buildPinView(searchedRows, colorFilteredDerived, pinViewInput, config, { unique: true, listOnly: true }),
         [searchedRows, colorFilteredDerived, pinViewInput, config],
       )
       const listRows = pinView.listRows
@@ -11297,7 +12967,9 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           : Object.keys(colors.workspaces).filter(id => colors.workspaces[id] === colorFilter),
       }), [activeSortBy, view.pinnedWorkspaces, archivedFilter, view.manualWorkspaceOrder, colors, colorFilter])
       const groups = useMemo(
-        () => (singleWorkspaceId ? [] : groupRows(listRows, workspaces, groupView, config, folders, t, { unique: true })),
+        () => (singleWorkspaceId ? [] : groupRows(listRows, workspaces, groupView, config, folders, t, {
+          unique: true, cache: groupRowsCacheRef.current,
+        })),
         [singleWorkspaceId, listRows, workspaces, groupView, config, folders, t],
       )
       const ordinaryGroups = useMemo(
@@ -11307,11 +12979,10 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       // The dock only needs active rows. Filtering before sorting avoids a
       // second full count/sort/pin pass over every idle session on each status
       // publication. It still shares the exact row/state objects with the list.
-      const dockRows = useMemo(() => {
-        const active = allRows.filter(row => row.archived !== true && primaryState(row.state) !== 'idle')
-        const sortBy = SORT_MODES.includes(view.sortBy) ? view.sortBy : 'updated'
-        return sortRows(active, sortBy, config, view.manualSessionOrder)
-      }, [allRows, view.sortBy, view.manualSessionOrder, config])
+      const dockRows = useMemo(
+        () => deriveDockRows(allRows, view, config),
+        [allRows, view.sortBy, view.manualSessionOrder, config],
+      )
       const workspaceScopeCounts = useMemo(() => {
         const scopeId = singleWorkspaceId || null
         const rows = scopeId ? activeRows.filter(row => row.workspaceId === scopeId) : activeRows
@@ -11323,9 +12994,9 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const archived = new Set(archivedIds)
         const maps = buildWorkspaceMaps(workspaces)
         const rows = []
-        for (const id of list?.ids || []) {
+        for (const id of rawList?.ids || []) {
           if (!archived.has(id)) continue
-          const summary = list.byId?.[id]
+          const summary = rawList.byId?.[id]
           if (!summary) continue
           const workspace = maps.bySession.get(id) || (summary.cwd ? maps.byPath.get(summary.cwd) : undefined)
           rows.push({
@@ -11338,12 +13009,17 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         }
         rows.sort((left, right) => right.updatedAt - left.updatedAt)
         return rows
-      }, [list, workspaces, t])
+      }, [rawList, workspaces, t])
       const locateTargetRow = useMemo(
-        () => (currentSessionId ? activeRows.find(row => row.id === currentSessionId) || null : null),
-        [activeRows, currentSessionId],
+        () => activeRowById(allRows, rowBuildCacheRef.current.rows, currentSessionId),
+        [allRows, currentSessionId],
       )
       const canLocateCurrent = config.locateCurrentSession !== false && Boolean(locateTargetRow)
+      const canLocateCurrentFor = useStableCallback((id) => {
+        const targetId = typeof id === 'string' && id ? id : currentSessionId
+        if (!targetId || config.locateCurrentSession === false) return false
+        return Boolean(activeRowById(allRows, rowBuildCacheRef.current.rows, targetId))
+      })
 
       const tabLayout = tabLayoutOf(config)
       const tabsVertical = tabLayout === 'left'
@@ -11354,19 +13030,53 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       // handlers share its per-id cache instead of asking the host to scan its
       // subagent catalogs again on every render/commit.
       const canShowTab = useMemo(
-        () => createTabVisibilityResolver(sessionTabsEnabled, showSubagentTabs, list.byId, services),
-        [sessionTabsEnabled, showSubagentTabs, list.byId, services],
+        () => createTabVisibilityResolver(sessionTabsEnabled, showSubagentTabs, rawList.byId, services),
+        [sessionTabsEnabled, showSubagentTabs, rawList.byId, services],
       )
       // Event-time checks re-ask the host once for the target: a subagent
       // catalog can change while the render snapshot (and its resolver) stays
       // the same. This is O(1) per user action, never part of a render loop.
-      const canShowTabLive = createTabVisibilityResolver(sessionTabsEnabled, showSubagentTabs, list.byId, services, false)
+      const canShowTabLive = createTabVisibilityResolver(sessionTabsEnabled, showSubagentTabs, rawList.byId, services, false)
       const tabView = useMemo(() => sessionTabView(rawTabs, canShowTab), [rawTabs, canShowTab])
-      const sessionTabs = tabView.ids
-      const tabSummaries = useMemo(
-        () => Object.fromEntries(sessionTabs.map(id => [id, list.byId?.[id]])),
-        [sessionTabs, list.byId],
-      )
+      // Visibility is re-evaluated for every host catalog snapshot, but the
+      // resulting id list stays referentially stable when no tab was added,
+      // removed or hidden. This is the base input for every tab projection.
+      const sessionTabs = useStableArrayContent(tabView.ids)
+      // Tab summaries expose only the fields owned by the tab area: title
+      // fallback and entry existence. Keep one small projection per visible
+      // tab, compare it by value against the previous tab list, and reuse both
+      // the map and unchanged entries. Retention-only host publications and
+      // updates to unrelated sessions therefore keep the exact same object.
+      const tabSummariesCacheRef = useRef(null)
+      const tabSummaries = useMemo(() => {
+        const previous = tabSummariesCacheRef.current
+        if (previous) {
+          let present = 0
+          let same = true
+          for (const id of sessionTabs) {
+            const raw = rawList.byId?.[id]
+            if (!raw) continue
+            present += 1
+            const inPrevious = Object.prototype.hasOwnProperty.call(previous.map, id)
+            const old = inPrevious ? previous.map[id] : null
+            if (!old || old.displayTitle !== raw.displayTitle || old.title !== raw.title) {
+              same = false
+              break
+            }
+          }
+          if (same && present === previous.count) return previous.map
+        }
+        const next = {}
+        let count = 0
+        for (const id of sessionTabs) {
+          const raw = rawList.byId?.[id]
+          if (!raw) continue
+          count += 1
+          next[id] = { displayTitle: raw.displayTitle, title: raw.title }
+        }
+        tabSummariesCacheRef.current = { map: next, count }
+        return next
+      }, [sessionTabs, rawList.byId])
       // Only the tab bar needs retained children absent from Host list.ids.
       // Probe the last match first; never enumerate byId on the normal path.
       const retainedTabRef = useRef(null)
@@ -11375,42 +13085,54 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         if (currentSessionId) return canShowTab(currentSessionId) ? currentSessionId : null
         if (!showSubagentTabs) return null
         const previous = retainedTabRef.current
-        if (previous && list.byId?.[previous]?.retainedBy?.mainView > 0) return previous
-        for (const id in list.byId) {
-          if (list.byId[id]?.retainedBy?.mainView > 0) return id
+        // The opted-in retained child fallback needs retainedBy from the host list.
+        if (previous && rawList.byId?.[previous]?.retainedBy?.mainView > 0) return previous
+        for (const id in rawList.byId) {
+          if (rawList.byId[id]?.retainedBy?.mainView > 0) return id
         }
         return null
-      }, [currentSessionId, sessionTabsEnabled, showSubagentTabs, canShowTab, list.byId])
+      }, [currentSessionId, sessionTabsEnabled, showSubagentTabs, canShowTab, rawList.byId])
       if (tabCurrentId && !currentSessionId) retainedTabRef.current = tabCurrentId
-      const tabRowsById = useMemo(() => new Map(allRows.map(row => [row.id, row])), [allRows])
       const tabArchivedIds = useMemo(
         () => new Set(Array.isArray(workspaces?.archivedSessionIds) ? workspaces.archivedSessionIds : []),
         [workspaces?.archivedSessionIds],
       )
+      const tabRunningIdsRef = useRef(null)
       const tabRunningIds = useMemo(() => {
-        const running = new Set()
+        const next = new Set()
         for (const id of sessionTabs) {
           const status = statuses && typeof statuses.get === 'function' ? statuses.get(id) : null
-          const summary = list.byId?.[id]
-          if ((status && status.running === true) || summary?.running === true) running.add(id)
+          const summary = rawList.byId?.[id]
+          if ((status && status.running === true) || summary?.running === true) next.add(id)
         }
-        return running
-      }, [sessionTabs, statuses, list])
+        const previous = tabRunningIdsRef.current
+        if (previous && previous.size === next.size) {
+          let same = true
+          for (const id of next) {
+            if (!previous.has(id)) { same = false; break }
+          }
+          if (same) return previous
+        }
+        tabRunningIdsRef.current = next
+        return next
+      }, [sessionTabs, statuses, rawList.byId])
       const canAddCurrentTab = Boolean(stores.tabs) && Boolean(tabCurrentId)
         && !sessionTabs.includes(tabCurrentId) && !tabArchivedIds.has(tabCurrentId)
+      const canAddCurrentFor = useStableCallback((id) => {
+        if (!sessionTabsEnabled || !stores.tabs) return false
+        const targetId = typeof id === 'string' && id ? id : tabCurrentId
+        if (!targetId || !canShowTab(targetId)) return false
+        return !sessionTabs.includes(targetId) && !tabArchivedIds.has(targetId)
+      })
       const closedCurrentTab = useRef(null)
       const autoTabNotifiedRef = useRef(null)
       const tabSort = tabSortOf(config)
       // MRU is only an input for MRU-sorted tabs; other sorts must not rebuild
       // the tab order (or the vertical model/keyboard index) on every visit.
-      const tabMruOrder = tabSort === 'mru' ? mruOrder : null
-      const tabOrderForDisplay = useMemo(
-        () => sortTabIds(sessionTabs, tabSort, tabRowsById, tabMruOrder),
-        [sessionTabs, tabSort, tabRowsById, tabMruOrder],
-      )
-      const pinnedSessionIdsForTabs = useMemo(() => {
+      const tabMruOrder = useStableArrayContent(tabSort === 'mru' ? mruOrder : null)
+      const pinnedSessionIdsForTabsCandidate = useMemo(() => {
         const valid = (Array.isArray(workspaces?.pinnedSessionIds) ? workspaces.pinnedSessionIds : [])
-          .filter(id => Boolean(list.byId?.[id]) && !tabArchivedIds.has(id))
+          .filter(id => Boolean(rawList.byId?.[id]) && !tabArchivedIds.has(id))
         const order = Array.isArray(view.pinnedOrder) ? view.pinnedOrder : []
         if (order.length === 0) return valid
         const rank = new Map()
@@ -11421,12 +13143,72 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           .map((id, index) => ({ id, index, rank: rank.has(id) ? rank.get(id) : Number.MAX_SAFE_INTEGER }))
           .sort((left, right) => (left.rank === right.rank ? left.index - right.index : left.rank - right.rank))
           .map(item => item.id)
-      }, [workspaces?.pinnedSessionIds, list.byId, tabArchivedIds, view.pinnedOrder])
+      }, [workspaces?.pinnedSessionIds, rawList.byId, tabArchivedIds, view.pinnedOrder])
+      const pinnedSessionIdsForTabs = useStableArrayContent(pinnedSessionIdsForTabsCandidate)
+      // Tab consumers need only a handful of fields, and only for ids the tab
+      // area can actually show or probe: open tabs, pinned entries, the
+      // current session (the switcher may list it before it is a tab) and the
+      // closed stack (the vertical menu checks whether an entry can restore).
+      // Project those rows by value; a new host snapshot for an unrelated
+      // session must not allocate an all-session map or replace this one.
+      const tabRowsCacheRef = useRef(null)
+      // tabsUi is replaced when the strip merely folds. Depend on the closed
+      // ids' content so that fold state never rescans allRows for tab rows.
+      const closedTabIds = useStableArrayContent(sanitizeClosedStack(tabsUi.closed).map(entry => entry.id))
+      const tabRowsById = useMemo(() => {
+        const fullIds = new Set(sessionTabs)
+        for (const id of pinnedSessionIdsForTabs) fullIds.add(id)
+        if (currentSessionId) fullIds.add(currentSessionId)
+        if (tabCurrentId) fullIds.add(tabCurrentId)
+        const existenceIds = new Set()
+        for (const id of closedTabIds) if (!fullIds.has(id)) existenceIds.add(id)
+        const { matched, presentExistenceIds } = resolveTabRows(
+          allRows, rowBuildCacheRef.current.rows, fullIds, existenceIds,
+        )
+        const previous = tabRowsCacheRef.current
+        const existenceCount = presentExistenceIds ? presentExistenceIds.size : 0
+        if (previous && previous.size === matched.length + existenceCount) {
+          let same = true
+          for (const row of matched) {
+            const previousRow = previous.get(row.id)
+            if (!previousRow || previousRow === TAB_ROW_EXISTS || !sameTabRowProjection(previousRow, row)) {
+              same = false
+              break
+            }
+          }
+          if (same && presentExistenceIds) {
+            for (const id of presentExistenceIds) {
+              if (previous.get(id) !== TAB_ROW_EXISTS) { same = false; break }
+            }
+          }
+          if (same) return previous
+        }
+        const next = new Map()
+        for (const row of matched) {
+          const previousRow = previous?.get(row.id)
+          next.set(row.id, previousRow && previousRow !== TAB_ROW_EXISTS && sameTabRowProjection(previousRow, row)
+            ? previousRow
+            : projectTabRow(row))
+        }
+        if (presentExistenceIds) {
+          for (const id of presentExistenceIds) next.set(id, TAB_ROW_EXISTS)
+        }
+        tabRowsCacheRef.current = next
+        TAB_DIAGNOSTICS.tabRowMapAllocations += 1
+        TAB_DIAGNOSTICS.tabRowMapEntries += next.size
+        return next
+      }, [allRows, sessionTabs, pinnedSessionIdsForTabs, currentSessionId, tabCurrentId, closedTabIds])
+      const tabOrderForDisplayCandidate = useMemo(
+        () => sortTabIds(sessionTabs, tabSort, tabRowsById, tabMruOrder),
+        [sessionTabs, tabSort, tabRowsById, tabMruOrder],
+      )
+      const tabOrderForDisplay = useStableArrayContent(tabOrderForDisplayCandidate)
       const tabValidId = useCallback(id => {
         if (!id || tabArchivedIds.has(id)) return false
-        if (list?.phase !== 'ready') return true
-        return Boolean(list.byId?.[id])
-      }, [list?.phase, list?.byId, tabArchivedIds])
+        // Before the host catalog is ready, saved tabs remain valid.
+        if (rawList?.phase !== 'ready') return true
+        return Boolean(rawList.byId?.[id])
+      }, [rawList?.phase, rawList.byId, tabArchivedIds])
       const closedStackRef = useRef(stores.tabsUi ? closeStackState(stores.tabsUi.getSnapshot()).closed : [])
       closedStackRef.current = tabsUi.closed
       const rememberClosedTab = (id, index) => {
@@ -11455,15 +13237,15 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       // (loading, initial hydration) saved tabs are never removed. Archived
       // sessions stay closable entries until the user closes them.
       useEffect(() => {
-        if (list?.phase !== 'ready' || !stores.tabs) return
+        if (rawList?.phase !== 'ready' || !stores.tabs) return
         const state = tabView
-        const validIds = state.ids.filter(id => Boolean(list.byId?.[id]))
-        const validParked = (state.parked || []).filter(id => Boolean(list.byId?.[id]))
+        const validIds = state.ids.filter(id => Boolean(rawList.byId?.[id]))
+        const validParked = (state.parked || []).filter(id => Boolean(rawList.byId?.[id]))
         if (validIds.length === state.ids.length && validParked.length === (state.parked || []).length) return
         const next = { ids: validIds }
         if (validParked.length > 0) next.parked = validParked
         stores.tabs.set(next)
-      }, [list?.phase, list?.byId, tabView, stores.tabs])
+      }, [rawList?.phase, rawList.byId, tabView, stores.tabs])
 
       useEffect(() => {
         if (!selection.active) return
@@ -11494,11 +13276,11 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }, [storageNotice])
       const collectTab = (id, automatic = false) => {
         if (!stores.tabs || !id || !canShowTabLive(id) || tabArchivedIds.has(id)) return false
-        if (list?.phase === 'ready' && !list.byId?.[id]) return false
+        if (rawList?.phase === 'ready' && !rawList.byId?.[id]) return false
         // Temporary blank sessions never create tabs in the background. If a
         // blank session was explicitly added, opening it still activates the
         // existing entry through the normal dedupe path.
-        if (automatic && list.byId?.[id]?.blank === true) return false
+        if (automatic && rawList.byId?.[id]?.blank === true) return false
         const snapshot = stores.tabs.getSnapshot()
         const rawIds = Array.isArray(snapshot) ? snapshot : snapshot?.ids
         // The common path (the current session already owns a tab) needs no
@@ -11545,7 +13327,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         const recordable = typeof id === 'string' && id.length > 0
           && id !== currentSessionId
           && !tabArchivedIds.has(id)
-          && Boolean(list?.byId?.[id])
+          && Boolean(rawList.byId?.[id])
         const pending = recordable ? { id, consumed: false } : null
         const previousPending = pendingAccessRef.current
         if (pending) pendingAccessRef.current = pending
@@ -11576,6 +13358,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         if (!node) return
         scrollPositionsRef.current.set(workspaceScrollKey(stores.view.getSnapshot()), node.scrollTop)
       }
+      const stableSidebarScroll = useStableCallback(handleSidebarScroll)
       const openWorkspaceMenu = (workspace, anchor) => {
         if (!workspace) return
         const contextMenus = services?.contextMenus
@@ -12301,6 +14084,12 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
       }
       const stableOpenSession = useStableCallback(openSession)
       const stableToggleDock = useStableCallback(toggleDock)
+      const stableCloseSessionTab = useStableCallback(closeSessionTab)
+      const stableAddCurrentSessionTab = useStableCallback(addCurrentSessionTab)
+      const stableToggleTabGlobalPin = useStableCallback(toggleTabGlobalPin)
+      const stableLocateSession = useStableCallback(locateSession)
+      const stableRenameSession = useStableCallback(renameSession)
+      const stableRestoreMostRecentClosedTab = useStableCallback(restoreMostRecentClosedTab)
       const findLocateRowElement = (request) => {
         const root = sidebarScrollRef.current
         if (!root || !request) return null
@@ -12382,7 +14171,7 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         }, 1800)
       }
       useEffect(() => {
-        if (!locateRequest) return undefined
+        if (!locateRequest || suspended) return undefined
         let cancelled = false
         let observer = null
         let waitTimer = 0
@@ -12426,11 +14215,11 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           clearTimeout(timer)
           finishWait()
         }
-      }, [locateRequest])
+      }, [locateRequest, suspended])
       const locateCurrentSession = (requestedId, providedRow = null, options = {}) => {
         const explicit = typeof requestedId === 'string' && requestedId
         const requestedRow = explicit
-          ? (providedRow || activeRows.find(row => row.id === requestedId) || null)
+          ? (providedRow || activeRowById(allRows, rowBuildCacheRef.current.rows, requestedId))
           : locateTargetRow
         if (!requestedRow || (!explicit && !canLocateCurrent) || config.locateCurrentSession === false) return false
         // Non-visited lists deliberately reuse cached rows across visit-only
@@ -12847,6 +14636,26 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         openFolderDialog,
         openArchivedDialog,
       }
+      // Keep a stable prop identity for the sidebar memo while every method
+      // still dispatches through the latest render's closure.
+      const sidebarActionsLatestRef = useRef(actions)
+      sidebarActionsLatestRef.current = actions
+      const sidebarActionsRef = useRef(null)
+      if (!sidebarActionsRef.current) {
+        const wrappers = new Map()
+        sidebarActionsRef.current = new Proxy({}, {
+          get(_target, key) {
+            if (!wrappers.has(key)) {
+              wrappers.set(key, (...args) => {
+                const action = sidebarActionsLatestRef.current?.[key]
+                return typeof action === 'function' ? action(...args) : undefined
+              })
+            }
+            return wrappers.get(key)
+          },
+        })
+      }
+      const sidebarActions = sidebarActionsRef.current
       const keyPlatform = detectKeyPlatform()
       // Keyboard navigation only needs the vertical projection in the left
       // layout. Memoize both models so unrelated renders and MRU updates in
@@ -12910,7 +14719,6 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         : dockPersisted ? dock.collapsed : localDockCollapsed
       const dockDisplayMode = DOCK_DISPLAY_MODES.includes(config.dockDisplayMode) ? config.dockDisplayMode : 'auto'
       const dockVisible = config.dockEnabled !== false && dockDisplayMode !== 'hidden'
-      const mountNode = useNativeSidebarMount(enhancedActive, sidebarRendered)
       useEffect(() => {
         if (!enhancedActive || mountNode) {
           setSidebarMountProbe('idle')
@@ -12936,26 +14744,29 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         setSearchQuery('')
         try { searchToggleRef.current?.focus?.() } catch {}
       }
-      const search = config.sessionSearch === false ? null : {
+      const stableToggleSearch = useStableCallback(onToggleSearch)
+      const stableCloseSearch = useStableCallback(closeSearch)
+      const stableClearSearch = useStableCallback(() => {
+        setSearchQuery('')
+        // The clear button disappears with the query. Hand focus straight
+        // back to the still-mounted field without scrolling the result list,
+        // so the next typing session continues in place.
+        try { searchInputRef.current?.focus?.({ preventScroll: true }) } catch {}
+      })
+      const search = useStableShallowRecord(config.sessionSearch === false ? null : {
         open: searchOpen,
         query: searchQuery,
         inputRef: searchInputRef,
         toggleRef: searchToggleRef,
-        onToggle: onToggleSearch,
+        onToggle: stableToggleSearch,
         onChange: setSearchQuery,
-        onClear: () => {
-          setSearchQuery('')
-          // The clear button disappears with the query. Hand focus straight
-          // back to the still-mounted field without scrolling the result list,
-          // so the next typing session continues in place.
-          try { searchInputRef.current?.focus?.({ preventScroll: true }) } catch {}
-        },
-        onClose: closeSearch,
+        onClear: stableClearSearch,
+        onClose: stableCloseSearch,
         pending: Boolean(normalizedSearchQuery) && typeof services.sessions?.search === 'function'
           && (remoteSearch.query !== normalizedSearchQuery || remoteSearch.status === 'loading'),
         hasMore: Boolean(normalizedSearchQuery) && remoteSearch.query === normalizedSearchQuery && remoteSearch.status === 'ready' && remoteSearch.hasMore,
         error: Boolean(normalizedSearchQuery) && remoteSearch.query === normalizedSearchQuery && remoteSearch.status === 'error',
-      }
+      })
       // The tabs strip lives in the shell overlay and belongs to the runtime,
       // not to the enhanced sidebar. Top layout keeps it mounted when the
       // sidebar is collapsed (wide=false), native, replaced by the native
@@ -12971,15 +14782,13 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         && (!enhancedActive || sidebarMountProbe === 'unavailable')
       const horizontalTabsVisible = tabsHorizontal || leftTabsFallback
       const restoreAvailable = sanitizeClosedValidIds(tabsUi.closed, tabValidId).length > 0
-      const sidebarTabs = useMemo(() => (sessionTabsEnabled ? {
+      const sidebarTabsCandidate = useMemo(() => (sessionTabsEnabled ? {
         ids: sessionTabs,
         orderedIds: tabOrderForDisplay,
         rowsById: tabRowsById,
         summaries: tabSummaries,
         archivedIds: tabArchivedIds,
         runningIds: tabRunningIds,
-        currentId: tabCurrentId,
-        canAddCurrent: canAddCurrentTab,
         pinnedIds: pinnedSessionIdsForTabs,
         providerSelections,
         mruOrder: tabMruOrder || EMPTY_PINNED_IDS,
@@ -12988,63 +14797,85 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
         collapsed: tabsUi.collapsed,
       } : null), [
         sessionTabsEnabled, sessionTabs, tabOrderForDisplay, tabRowsById, tabSummaries, tabArchivedIds,
-        tabRunningIds, tabCurrentId, canAddCurrentTab, pinnedSessionIdsForTabs, providerSelections,
+        tabRunningIds, pinnedSessionIdsForTabs, providerSelections,
         tabMruOrder, tabsUi.closed, restoreAvailable, tabsUi.collapsed,
       ])
+      // All nested collections above are content-stable. If a host refresh
+      // still creates a new scalar record with identical values, keep feeding
+      // the memoized vertical area its previous object reference.
+      const sidebarTabs = useStableShallowRecord(sidebarTabsCandidate)
+      // The horizontal strip consumes a narrower set than the vertical area:
+      // fold state, provider selections and MRU are irrelevant there. Keep
+      // its record independent so those changes never wake the top overlay.
+      const overlayTabsCandidate = useMemo(() => (sessionTabsEnabled ? {
+        ids: sessionTabs,
+        rowsById: tabRowsById,
+        summaries: tabSummaries,
+        archivedIds: tabArchivedIds,
+        runningIds: tabRunningIds,
+        currentId: tabCurrentId,
+        canAddCurrent: canAddCurrentTab,
+        pinnedIds: pinnedSessionIdsForTabs,
+        restoreAvailable,
+      } : null), [
+        sessionTabsEnabled, sessionTabs, tabRowsById, tabSummaries, tabArchivedIds,
+        tabRunningIds, tabCurrentId, canAddCurrentTab, pinnedSessionIdsForTabs, restoreAvailable,
+      ])
+      const overlayTabs = useStableShallowRecord(overlayTabsCandidate)
       const sessionTabsOverlay = config.enabled && sessionTabsEnabled && horizontalTabsVisible && !crashed && stores.tabs
         ? h(EnhancedErrorBoundary, { key: `session-tabs-${retryKey}` },
           h(SessionTabsOverlayLayer, {
             density: displayDensityFor(config),
             config,
-            tabs: {
-              ids: sessionTabs,
-              rowsById: tabRowsById,
-              summaries: tabSummaries,
-              archivedIds: tabArchivedIds,
-              runningIds: tabRunningIds,
-              currentId: tabCurrentId,
-              canAddCurrent: canAddCurrentTab,
-              pinnedIds: pinnedSessionIdsForTabs,
-              restoreAvailable,
-            },
-            onOpen: openSession,
-            onClose: closeSessionTab,
-            onCloseTabs: closeSessionTab,
-            onAddCurrent: addCurrentSessionTab,
-            onTogglePinTab: toggleTabGlobalPin,
-            onLocateTab: locateSession,
-            onRenameTab: renameSession,
-            onRestoreTab: restoreMostRecentClosedTab,
+            tabs: overlayTabs,
+            onOpen: stableOpenSession,
+            onClose: stableCloseSessionTab,
+            onCloseTabs: stableCloseSessionTab,
+            onAddCurrent: stableAddCurrentSessionTab,
+            onTogglePinTab: stableToggleTabGlobalPin,
+            onLocateTab: stableLocateSession,
+            onRenameTab: stableRenameSession,
+            onRestoreTab: stableRestoreMostRecentClosedTab,
             pinAllowed: isPinAllowed,
             t,
             layoutStore: stores.tabsLayout || null,
           })) : null
-      const enhancedContent = enhancedActive && mountNode ? createPortal(h(EnhancedErrorBoundary, {
+      // Keep the React portal mounted while keepMounted is true even when the
+      // root is detached (collapsed/narrow). Suspension is a prop/context
+      // change, never an unmount. Native mode, search override, crash and
+      // plugin disable still clear keepMounted and release the whole tree.
+      const enhancedContent = keepMounted && sidebarMount.root ? createPortal(h(EnhancedErrorBoundary, {
         key: `enhanced-${retryKey}`,
         onError: recoverSidebar,
       },
         h(SidebarReady, { onReady: markSidebarReady },
-          h(DailySidebar, {
-          config, view, folders, selection, derived: colorFilteredDerived, groups, currentSessionId, t, actions,
-          useContextMenu, now, compact: config.compact, animations: config.animations, workspaces,
-          globalPinnedRows, pinnedCollapsed, visibleRows: listRows,
-          globalPinnedEntries, ordinaryGroups, workspaceIcons, colors, providerSelections,
-          expandedGroupRows, setExpandedGroupRows, locateRequest,
-          previewMode: activePreviewMode, previewCache: previewCacheRef.current,
-          scopeCounts: workspaceScopeCounts,
-          tabs: sidebarTabs,
-          onOpenTab: openSession,
-          onCloseTab: closeSessionTab,
-          onAddCurrentTab: addCurrentSessionTab,
-          search, hasAnyRows: archivedFilter === 'only' ? allRows.some(row => row.archived === true) : activeRows.length > 0,
-          pinAllowed: isPinAllowed,
-          sessionCreateAllowed: isSessionCreateAllowed,
-          canLocateCurrent,
-          locateHighlightId: locateHighlight?.id || null,
-          locateHighlight: locateHighlight || null,
-          scrollRef: sidebarScrollRef,
-          onScroll: handleSidebarScroll,
-        })),
+          h(VerticalTabsCurrentContext.Provider, { value: currentSessionStore },
+            h(DailySidebarMemo, {
+            config, view, folders, selection, derived: colorFilteredDerived, groups, t, actions: sidebarActions,
+            currentStore: currentSessionStore,
+            canLocateCurrentFor,
+            canAddCurrentFor,
+            useContextMenu, now, compact: config.compact, animations: config.animations, workspaces,
+            globalPinnedRows, pinnedCollapsed, visibleRows: listRows,
+            globalPinnedEntries, ordinaryGroups, workspaceIcons, colors, providerSelections,
+            expandedGroupRows, setExpandedGroupRows, locateRequest,
+            previewMode: activePreviewMode, previewCache: previewCacheRef.current,
+            scopeCounts: workspaceScopeCounts,
+            tabs: sidebarTabs,
+            onOpenTab: stableOpenSession,
+            onCloseTab: stableCloseSessionTab,
+            onAddCurrentTab: stableAddCurrentSessionTab,
+            search, hasAnyRows: archivedFilter === 'only' ? allRows.some(row => row.archived === true) : activeRows.length > 0,
+            pinAllowed: isPinAllowed,
+            sessionCreateAllowed: isSessionCreateAllowed,
+            locateHighlightId: locateHighlight?.id || null,
+            locateHighlight: locateHighlight || null,
+            scrollRef: sidebarScrollRef,
+            onScroll: stableSidebarScroll,
+            suspended,
+            sidebarMountEpoch: sidebarMount.epoch,
+            suspendSignal: sidebarSuspendSignalRef.current,
+          }))),
         dockMountNode ? createPortal(h(DockMemo, {
   config, rows: dockRows, collapsed: dockCollapsed, onToggle: stableToggleDock, onOpen: stableOpenSession, t, now, wide, useContextMenu, compact: config.compact, workspaceIcons,
         }), dockMountNode) : null,
@@ -13059,14 +14890,14 @@ const EMPTY_ARCHIVED_ROWS = Object.freeze([])
           onTogglePlugins: togglePlugins,
           t,
         }),
-        toast.message && toast.undo && !undoNoticeExpired(toast) ? h(PinUndoNotice, {
+        !suspended && toast.message && toast.undo && !undoNoticeExpired(toast) ? h(PinUndoNotice, {
           key: toast.seq,
           notice: toast,
           t,
           onUndo: () => { void undoPin() },
           onDismiss: dismissToast,
         }) : null,
-      ), mountNode) : null
+      ), sidebarMount.root) : null
       const nativeEntry = wide && !enhancedActive && !searchOverride && (mode === 'native' || crashed)
         ? h(NativeModeEntry, { t, crashed, onRestore: () => setSidebarMode('enhanced') })
         : null
@@ -13264,6 +15095,7 @@ button.dsh-sc-region-arrow:hover { color: var(--dsh-sc-text); }
 .dsh-sc-dock-root { display: flex; flex: none; flex-direction: column; width: 100%; min-width: 0; box-sizing: border-box; }
 .dsh-sc-dock-root > .dsh-sc-dock { flex: none; }
 .dsh-sc-portal-root { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; width: 100%; height: 100%; }
+.dsh-sc-portal-root[hidden] { display: none !important; }
 .dsh-sc-sidebar {
   display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; container-type: inline-size;
   width: 100%; height: 100%; min-height: 0; padding: 4px 8px 8px;
@@ -13302,7 +15134,6 @@ button.dsh-sc-region-arrow:hover { color: var(--dsh-sc-text); }
 .dsh-sc-topbar-actions .dsh-sc-icon-btn { width: 28px; height: 28px; border-radius: var(--dsw-radius-sm, 8px); }
 .dsh-sc-scope-hints { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: 2px; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dsh-sc-scope-hint { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-.dsh-sc-scope-hint .dsh-sc-dot { width: 6px; height: 6px; }
 .dsh-sc-scope-hint-count { font-weight: 500; }
 .dsh-sc-scope-hint--running .dsh-sc-scope-hint-count { color: var(--dsh-sc-running-ink); }
 .dsh-sc-scope-hint--pending .dsh-sc-scope-hint-count { color: var(--dsh-sc-warn-ink); }
@@ -13396,8 +15227,6 @@ button.dsh-sc-region-arrow:hover { color: var(--dsh-sc-text); }
 .dsh-sc-strip-tab.is-active .dsh-sc-tab-btn, .dsh-sc-tabs-option.is-active .dsh-sc-tab-btn { font-weight: 400; }
 .dsh-sc-tabsnav .dsh-sc-tab-btn:disabled { cursor: not-allowed; text-decoration: line-through; color: var(--dsh-sc-text-3); }
 .dsh-sc-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-sc-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsh-sc-success-ink); }
-.dsh-sc-tab-dot.is-pending { background: var(--dsh-sc-warn-ink); }
 .dsh-sc-tabsnav .dsh-sc-tab-close { position: absolute; right: 3px; width: 22px; height: 22px; border-radius: 5px; }
 .dsh-sc-tabsnav .dsh-sc-tab-close:hover { background: var(--dsh-sc-hover); color: var(--dsh-sc-text); }
 .dsh-sc-strip-tab .dsh-sc-tab-close { opacity: 0; pointer-events: none; }
@@ -13533,22 +15362,18 @@ button.dsh-sc-region-arrow:hover { color: var(--dsh-sc-text); }
 .dsh-sc-count { flex: none; margin-left: 4px; min-width: 2ch; text-align: right; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .dsh-sc-status-hints { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 5px; max-width: 48%; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; overflow: hidden; }
 .dsh-sc-status-hint { display: inline-flex; flex: none; align-items: center; gap: 2px; white-space: nowrap; }
-.dsh-sc-status-glyph { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--dsh-sc-secondary); }
-.dsh-sc-status-glyph svg { display: block; flex: none; }
+/* Host-sprite glyphs are the only artwork. Size comes from the icon prop via
+   inline width/height; tone ink lives here so every surface (light or dark)
+   gets the same readable colour. Only the real loading glyph rotates. */
+.dsh-sc-status-glyph { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; line-height: 0; color: var(--dsh-sc-secondary); }
+.dsh-sc-status-glyph > svg { display: block; flex: none; }
 .dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] {
-  box-sizing: border-box; border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-top-color: currentColor; border-right-color: currentColor;
+  color: var(--dsh-sc-running-ink);
+  transform-origin: 50% 50%;
   animation: dsh-sc-spin 900ms linear infinite;
 }
-.dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] > svg { display: none; }
-.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"]::before,
-.dsh-sc-status-glyph[data-dsh-sc-status-icon="unread"]::before { content: ''; display: block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"] > svg,
-.dsh-sc-status-glyph[data-dsh-sc-status-icon="unread"] > svg { display: none; }
-.dsh-sc-status-hint--running .dsh-sc-status-glyph { color: var(--dsh-sc-running-ink); }
-.dsh-sc-status-hint--pending .dsh-sc-status-glyph { color: var(--dsh-sc-warn-ink); }
-.dsh-sc-status-hint--unread .dsh-sc-status-glyph { color: var(--dsh-sc-success-ink); }
+.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"] { color: var(--dsh-sc-warn-ink); }
+.dsh-sc-status-glyph[data-dsh-sc-status-icon="unread"] { color: var(--dsh-sc-success-ink); }
 .dsh-sc-status-name { color: var(--dsh-sc-secondary); }
 .dsh-sc-status-count { color: inherit; font-weight: 500; }
 .dsh-sc-status-count--pending, .dsh-sc-status-hint--pending .dsh-sc-status-count { color: var(--dsh-sc-warn-ink); }
@@ -13724,10 +15549,6 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsh-sc-text); }
 .dsh-sc-branch-icon { flex: none; opacity: .75; }
 .dsh-sc-row-time { flex: none; color: var(--dsh-sc-secondary); font-variant-numeric: tabular-nums; }
 .dsh-sc-row-status { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 16px; color: var(--dsh-sc-secondary); }
-.dsh-sc-row-status--running { color: var(--dsh-sc-running-ink); }
-.dsh-sc-row-status--pending { color: var(--dsh-sc-warn-ink); }
-.dsh-sc-row-status--unread { color: var(--dsh-sc-success-ink); }
-.dsh-sc-row-status .dsh-sc-status-glyph { color: inherit; }
 .dsh-sc-meta-sep { flex: none; margin: 0 3px; color: var(--dsh-sc-tertiary); }
 .dsh-sc-row-state {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
@@ -13804,11 +15625,6 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsh-sc-text); }
   .dsh-sc-group-action { opacity: 1; pointer-events: auto; }
   .dsh-sc-topbar-hover-action { opacity: 1; pointer-events: auto; }
 }
-.dsh-sc-dot { display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; background: transparent; }
-.dsh-sc-dot--running { background: var(--dsh-sc-running-ink); }
-.dsh-sc-dot--pending { background: var(--dsh-sc-warn-ink); }
-.dsh-sc-dot--unread { background: var(--dsh-sc-success-ink); }
-.dsh-sc-dot--idle { background: transparent; }
 .dsh-sc-check { flex: none; align-self: center; width: 13px; height: 13px; margin: 0 4px 0 2px; accent-color: var(--dsh-sc-accent); }
 .dsh-sc-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; color: var(--dsh-sc-secondary); font-size: 12px; text-align: center; }
 .dsh-sc-empty-clear {
@@ -13858,9 +15674,6 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsh-sc-text); }
 .dsh-sc-dock-dot--pending { background: var(--dsh-sc-warn-ink); }
 .dsh-sc-dock-dot--unread { background: var(--dsh-sc-success-ink); }
 .dsh-sc-dock-dot--idle, .dsh-sc-dock-dot.is-idle { background: var(--dsh-sc-idle-ink); }
-.dsh-sc-dock-head [data-dsh-sc-status-icon="running"] { color: var(--dsh-sc-running-ink); }
-.dsh-sc-dock-head [data-dsh-sc-status-icon="pending"] { color: var(--dsh-sc-warn-ink); }
-.dsh-sc-dock-head [data-dsh-sc-status-icon="unread"] { color: var(--dsh-sc-success-ink); }
 .dsh-sc-dock-title { font-size: 12px; line-height: 18px; font-weight: 500; letter-spacing: 0; }
 .dsh-sc-dock-counts { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; justify-content: flex-end; gap: 6px; }
 .dsh-sc-dock-count { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 20px; padding: 0; border-radius: 0; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; background: transparent; }
@@ -13869,15 +15682,10 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsh-sc-text); }
 .dsh-sc-dock-count--running { color: var(--dsh-sc-running-ink); }
 .dsh-sc-dock-count--pending { color: var(--dsh-sc-warn-ink); }
 .dsh-sc-dock-count--unread { color: var(--dsh-sc-success-ink); }
-.dsh-sc-dock-count .dsh-sc-status-glyph { color: inherit; }
 .dsh-sc-dock-list { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .dsh-sc-dock-row { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: var(--dsh-sc-dock-row-pad-y, 4px) 4px; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dsh-sc-dock-row:hover { background: var(--dsh-sc-hover); }
-.dsh-sc-dock-row .dsh-sc-dot, .dsh-sc-dock-row-status { margin-top: 2px; }
-.dsh-sc-dock-row-status { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--dsh-sc-secondary); }
-.dsh-sc-dock-row-status[data-dsh-sc-status-icon="running"] { color: var(--dsh-sc-running-ink); }
-.dsh-sc-dock-row-status[data-dsh-sc-status-icon="pending"] { color: var(--dsh-sc-warn-ink); }
-.dsh-sc-dock-row-status[data-dsh-sc-status-icon="unread"] { color: var(--dsh-sc-success-ink); }
+.dsh-sc-dock-row-status { margin-top: 2px; }
 .dsh-sc-dock-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-sc-dock-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 400; }
 .dsh-sc-dock-row-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsh-sc-secondary); font-size: 11px; line-height: 16px; }
@@ -13911,9 +15719,6 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsh-sc-text); }
 .dsh-sc-activity-badge--running { color: var(--dsh-sc-running-ink); }
 .dsh-sc-activity-badge--pending { color: var(--dsh-sc-warn-ink); }
 .dsh-sc-activity-badge--unread { color: var(--dsh-sc-success-ink); }
-.dsh-sc-activity-badge .dsh-sc-dot { width: 6px; height: 6px; }
-.dsh-sc-activity-badge--pending .dsh-sc-dot { border-color: currentColor; }
-.dsh-sc-activity-badge--unread .dsh-sc-dot { background: currentColor; }
 .dsh-sc-activity-badge-count { font-weight: 600; }
 .dsh-sc-settings-fold { border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 58%, transparent); }
 .dsh-sc-settings-fold:first-child { border-top: 0; }
@@ -14059,8 +15864,7 @@ button.dsh-sc-time-head.has-toggle:hover { color: var(--dsh-sc-text); }
 .dsh-sc-settings-modal .dsh-sc-settings { max-width: none; gap: 10px; padding: 2px 2px 10px; }
 .dsh-sc-settings-modal .dsh-sc-settings-head { display: none; }
 .dsh-sc-no-anim *, .dsh-sc-no-anim *::before, .dsh-sc-no-anim *::after { animation: none !important; transition: none !important; }
-html[data-dsh-sc-animations="off"] .dsh-sc-status-glyph[data-dsh-sc-status-icon="running"],
-html[data-dsh-sc-animations="off"] .dsh-sc-vtab-leading.is-state.is-running .dsh-sc-vtab-state-dot { animation: none !important; }
+html[data-dsh-sc-animations="off"] .dsh-sc-status-glyph[data-dsh-sc-status-icon="running"] { animation: none !important; }
 html[data-dsh-sc-animations="off"] .dsh-sc-collapse,
 html[data-dsh-sc-animations="off"] .dsh-sc-chevron,
 html[data-dsh-sc-animations="off"] [data-dsh-sc-native-region],
@@ -14256,10 +16060,6 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
 .dsh-sc-vtab-leading.is-pin { color: var(--dsh-sc-secondary); cursor: pointer; }
 .dsh-sc-vtab-leading.is-pin:hover { background: var(--dsh-sc-hover); color: var(--dsh-sc-text); }
 .dsh-sc-vtab--pin .dsh-sc-vtab-title { color: var(--dsh-sc-text); font-weight: 400; }
-.dsh-sc-vtab-leading.is-state .dsh-sc-vtab-state-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dsh-sc-text-3); }
-.dsh-sc-vtab-leading.is-state.is-running .dsh-sc-vtab-state-dot { box-sizing: border-box; width: 12px; height: 12px; background: transparent; border: 1.5px solid color-mix(in srgb, var(--dsh-sc-running-ink) 22%, transparent); border-top-color: var(--dsh-sc-running-ink); border-right-color: var(--dsh-sc-running-ink); animation: dsh-sc-spin 900ms linear infinite; }
-.dsh-sc-vtab-leading.is-state.is-pending .dsh-sc-vtab-state-dot { background: var(--dsh-sc-warn-ink); }
-.dsh-sc-vtab-leading.is-state.is-unread .dsh-sc-vtab-state-dot { background: var(--dsh-sc-success-ink); }
 .dsh-sc-vtab-main { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dsh-sc-vtab-main:disabled { cursor: not-allowed; text-decoration: line-through; color: var(--dsh-sc-text-3); }
 .dsh-sc-vtab-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: 0; }
@@ -14376,7 +16176,10 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         selection: createStore(null, { active: false, ids: [] }),
         dock: createStore(STORAGE.dock, { collapsed: false }, { serialize: dockSerialize }),
         firstSeen: createStore(STORAGE.firstSeen, { seen: {} }),
-        visited: createStore(STORAGE.visited, { seen: {} }),
+        visited: createStore(STORAGE.visited, { seen: {} }, {
+          deferMs: VISITED_PERSIST_DELAY_MS,
+          persistDiagnostics: VISITED_PERSIST_DIAGNOSTICS,
+        }),
         unread: createStore(STORAGE.unread, { ids: [] }),
         workspaceIcons: createStore(STORAGE.workspaceIcons, { byWorkspace: {}, recent: [] }),
         colors: createStore(STORAGE.colors, EMPTY_COLOR_STATE),
@@ -14393,6 +16196,11 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         storageHealth,
       }
       stores.view.set(migratePinnedWorkspaceState(hydrateViewContexts(stores.view.getSnapshot(), initialConfig, true)))
+      // Flush the coalesced visited snapshot on plugin unload/HMR. Visiting
+      // remains immediate in memory; only the storage write is deferred.
+      ctx.effect(() => () => {
+        if (stores.visited && typeof stores.visited.dispose === 'function') stores.visited.dispose()
+      }, 'session-control: flush visited persistence')
       stores.collapsePrefs = collapsePrefs
       stores.syncCollapsePrefs = (config) => {
         const remember = config.rememberCollapsed !== false
@@ -14496,6 +16304,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         get uiWorkspace() { return safeGet(ctx, 'uiWorkspace') },
         get workspaces() { return safeGet(ctx, 'workspaces') },
         get sessions() { return safeGet(ctx, 'sessions') },
+        get uiSession() { return safeGet(ctx, 'uiSession') },
         get modelDirectories() { return safeGet(ctx, 'modelDirectories') },
         get remote() { return safeGet(ctx, 'remote') },
         get contextMenus() {
@@ -14517,23 +16326,23 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           const uiSession = safeGet(ctx, 'uiSession')
           const list = sessions?.list?.getSnapshot?.()
           const statuses = uiSession?.sessionStatus?.getSnapshot?.()
-          const summary = list?.byId?.[sessionId]
-          const status = statuses && typeof statuses.get === 'function' ? statuses.get(sessionId) : undefined
-          const mainRunning = status && status.running !== undefined
-            ? status.running === true
-            : summary?.running === true
-          return { mainRunning, childIds: runningChildIds(list, sessionId, statuses) }
+          const targets = collectStopTargets(list, statuses, sessionId)
+          const mainAllowed = !targets.mainRunning
+            || stopAccessAllowed(remoteAccessService, sessionId, 'session/cancel')
+          const subagentsAllowed = targets.subagentIds.every(id =>
+            stopAccessAllowed(remoteAccessService, id, 'subagents/interruptByUser'))
+          return { ...targets, allowed: mainAllowed && subagentsAllowed }
         },
         runningChildren(sessionId) {
-          return this.state(sessionId).childIds
+          return this.state(sessionId).descendantIds
         },
         isBusy(sessionId) {
           return stopGuard.isBusy(sessionId)
         },
         request(sessionId, title) {
           const state = this.state(sessionId)
-        const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
-          if (!stopSessionAvailable(state, config)) {
+          const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+          if (!config.enabled || !stopSessionAvailable(state, config)) {
             stores.toast.set({ message: boundT()('stop.none'), tone: 'info', seq: Date.now() + Math.random() })
             return
           }
@@ -14542,10 +16351,12 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           const request = {
             sessionId,
             title: title || sessionId,
-            childIds: state.childIds,
-            mainRunning: state.mainRunning,
-            childrenOnly: false,
             key,
+            mainRunning: state.mainRunning,
+            targetIsSubagent: state.targetIsSubagent,
+            targetRunning: state.targetRunning,
+            descendantIds: [...state.descendantIds],
+            subagentIds: [...state.subagentIds],
           }
           const previous = stores.confirm.getSnapshot().request
           if (previous && previous.key !== key) {
@@ -14554,57 +16365,15 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           }
           if (config.confirmStop) {
             stores.confirm.set({ request })
-          }
-          else {
-            void this.execute(request)
-          }
-        },
-        requestChildren(sessionId, title) {
-          const state = this.state(sessionId)
-          const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
-          if (!config.enabled || !stopChildrenAvailable(state, config)) {
-            stores.toast.set({ message: boundT()('stop.noChildren'), tone: 'info', seq: Date.now() + Math.random() })
             return
           }
-          const key = sessionId
-          if (!stopGuard.reserve(key)) return
-          const request = {
-            sessionId,
-            title: title || sessionId,
-            childIds: [...state.childIds],
-            mainRunning: false,
-            childrenOnly: true,
-            key,
-          }
-          const previous = stores.confirm.getSnapshot().request
-          if (previous && previous.key !== key) {
-            stopGuard.cancel(previous.key)
-            if (!config.confirmStop) stores.confirm.set({ request: null })
-          }
-          if (config.confirmStop) stores.confirm.set({ request })
-          else void this.execute(request)
+          return this.execute(request)
         },
         async execute(request) {
           if (!stopGuard.start(request.key)) return
           try {
             const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
             const state = this.state(request.sessionId)
-            if (request.childrenOnly) {
-              if (!config.enabled || !stopChildrenAvailable(state, config)) {
-                stores.toast.set({ message: boundT()('stop.noChildren'), tone: 'info', seq: Date.now() + Math.random() })
-                return
-              }
-              stores.toast.set({ message: boundT()('toast.stoppingChildren'), tone: 'info', seq: Date.now() + Math.random() })
-              const remote = safeGet(ctx, 'remote')
-              const result = await executeStopChildren(request.sessionId, state.childIds, remote)
-              const formatted = formatStopResult(result, boundT())
-              stores.toast.set({
-                message: formatted.message,
-                tone: formatted.ok ? 'success' : 'info',
-                seq: Date.now() + Math.random(),
-              })
-              return
-            }
             if (!config.enabled || !stopSessionAvailable(state, config)) {
               stores.toast.set({ message: boundT()('stop.none'), tone: 'info', seq: Date.now() + Math.random() })
               return
@@ -14616,13 +16385,21 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
             })
             const remote = safeGet(ctx, 'remote')
             const result = await executeStop(request.sessionId, state, remote)
-            const formatted = formatStopResult(result, boundT())
+            const formatted = formatStopResult(result, boundT(), {
+              ...state,
+              title: request.title,
+              sessionId: request.sessionId,
+            })
+            if (!formatted.ok) {
+              try { console.warn('[dsh-session-sidebar] stop running failed:', formatted.message) } catch {}
+            }
             stores.toast.set({
               message: formatted.message,
               tone: formatted.ok ? 'success' : 'info',
               seq: Date.now() + Math.random(),
             })
           } catch (error) {
+            try { console.error('[dsh-session-sidebar] stop running failed:', error) } catch {}
             stores.toast.set({
               message: boundT()('confirm.failedReasons', { reasons: errorMessage(error) }),
               tone: 'info',
@@ -14730,22 +16507,42 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
       ctx.effect(() => {
         let dispose
         const sync = () => {
-        const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+          const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
           const active = config.enabled && config.stopSession
           if (active && !dispose && contextMenus && typeof contextMenus.register === 'function') {
             dispose = contextMenus.register({
-              id: 'session-control.stop-session.v2',
+              id: 'session-control.stop-running.v1',
               target: 'session',
               order: 550,
+              observe: (target) => {
+                const sources = []
+                const add = (source) => {
+                  if (source && typeof source.subscribe === 'function' && !sources.includes(source)) sources.push(source)
+                }
+                add(services.sessions?.list)
+                add(services.uiSession?.sessionStatus)
+                add(locale)
+                const sessionId = target?.sessionId
+                if (sessionId && remoteAccessService && typeof remoteAccessService.source === 'function') {
+                  const state = stopController.state(sessionId)
+                  const ids = new Set([sessionId, ...state.descendantIds, ...state.subagentIds])
+                  for (const id of ids) {
+                    for (const action of ['session/cancel', 'subagents/interruptByUser']) {
+                      try { add(remoteAccessService.source('session', id, action)) } catch {}
+                    }
+                  }
+                }
+                return sources
+              },
               resolve: (target) => {
-        const current = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
-                if (!current.enabled) return []
+                const current = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
+                if (!current.enabled || !current.stopSession) return []
                 const state = stopController.state(target.sessionId)
                 const busy = typeof stopController.isBusy === 'function' && stopController.isBusy(target.sessionId)
                 const action = buildStopMenuAction(state, current, boundT(), busy)
                 if (!action) return []
                 return [{
-                  id: 'stop-session',
+                  id: 'stop-running',
                   label: action.label,
                   icon: { key: 'sessionControl.stop' },
                   danger: true,
@@ -14768,50 +16565,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
           off()
           if (dispose) dispose()
         }
-      }, 'session-control: context menu')
-
-      ctx.effect(() => {
-        let dispose
-        const sync = () => {
-          const current = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
-          const active = current.enabled && current.stopSession
-          if (active && !dispose && contextMenus && typeof contextMenus.register === 'function') {
-            dispose = contextMenus.register({
-              id: 'session-control.stop-children.v1',
-              target: 'session',
-              order: 560,
-              resolve: (target) => {
-                const config = normalizeConfig(form.getSnapshot().value, form.getSnapshot().user)
-                if (!config.enabled) return []
-                const state = stopController.state(target.sessionId)
-                const busy = stopController.isBusy(target.sessionId)
-                const action = buildStopChildrenMenuAction(state, config, boundT(), busy)
-                if (!action) return []
-                return [{
-                  id: 'stop-children',
-                  label: action.label,
-                  icon: { key: 'sessionControl.stop' },
-                  danger: true,
-                  disabled: !action.available,
-                  separatorBefore: false,
-                  failureLabel: boundT()('stop.failure'),
-                  run: () => stopController.requestChildren(target.sessionId, target.displayTitle),
-                }]
-              },
-            })
-          }
-          else if (!active && dispose) {
-            dispose()
-            dispose = undefined
-          }
-        }
-        const off = form.subscribe(sync)
-        sync()
-        return () => {
-          off()
-          if (dispose) dispose()
-        }
-      }, 'session-control: stop-children context menu')
+      }, 'session-control: stop-running context menu')
 
       ctx.effect(() => {
         let dispose
@@ -14968,6 +16722,8 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         backgroundSurfaceOf,
         sortTabIds,
         buildVerticalTabModel,
+        projectTabRow,
+        sameTabRowProjection,
         tabDisplayIds,
         moveTabId,
         reorderTabIds,
@@ -14989,6 +16745,8 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         createTabVisibilityResolver,
         TAB_DIAGNOSTICS,
         GROUP_DIAGNOSTICS,
+        VISITED_PERSIST_DIAGNOSTICS,
+        VISITED_PERSIST_DELAY_MS,
         adjacentVisitedId,
         buildSwitchCandidates,
         switchCandidateAt,
@@ -15094,6 +16852,7 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         workspaceTitle,
         distinguishingPathSuffixes,
         sortRows,
+        deriveDockRows,
         reconcilePinnedOrder,
         orderPinnedRows,
         reorderPinnedOrder,
@@ -15126,6 +16885,9 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         groupSortValue,
         compareGroupOrder,
         buildAllRows,
+        activeRowsFor,
+        activeRowById,
+        resolveTabRows,
         selectRows,
         deriveRows,
         groupRows,
@@ -15154,17 +16916,16 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         interruptChildrenDetailed,
         interruptChildren,
         cancelMain,
-        clearPendingQueue,
+        collectStopTargets,
         executeStop,
-        executeStopChildren,
         stopSessionAvailable,
-        stopChildrenAvailable,
         buildStopMenuAction,
-        buildStopChildrenMenuAction,
         ensureRemoteAccepted,
         createStopGuard,
         formatStopResult,
         createStore,
+        createCurrentSessionStore,
+        createHostCurrentSessionStore,
         storageHealth,
         STORAGE_NOTICE_KEYS,
         countRowStates,
@@ -15178,6 +16939,8 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         PluginsRegionGlyph,
         PinMenuItem,
         SessionRow,
+        SidebarNowContext,
+        SidebarRelativeTime,
         Dock: DockMemo,
         NarrowActivityBadge,
         DailySidebar,
@@ -15199,6 +16962,8 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         providerSelectionFromSnapshot,
         durableProviderSelection,
         providerSelectionsForList,
+        providerSelectionsForListCached,
+        createProviderSelectionsCache,
         ProviderBadge,
         ArchivedDialog,
         SidebarSettingsDialog,

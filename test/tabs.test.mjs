@@ -127,6 +127,7 @@ const primitives = {
   IconArchiveOutlineRegular: icon('archive'),
   IconCheckCircleOutlineRegular: icon('check-circle'),
   IconPlayOutlineRegular: icon('play'),
+  IconLoadingOutlineRegular: icon('loading-outline'),
   IconMailUnreadOutlineRegular: icon('mail-unread'),
   IconWorkspaceTreeOutlineRegular: icon('workspace-tree'),
   IconUnarchiveOutlineRegular: icon('unarchive'),
@@ -421,7 +422,7 @@ test('the pinned bar auto-collects without taking space until there is a second 
     assert.ok(tabOpen('a'))
     assert.equal(tabOpen('a').getAttribute('aria-current'), 'true', 'the current tab is highlighted')
     assert.equal(tabOpen('b').getAttribute('aria-current'), null, 'non-current tabs are not highlighted')
-    assert.ok(tabOpen('a').querySelector('.dsh-sc-tab-dot'), 'the running tab shows its status dot')
+    assert.ok(tabOpen('a').querySelector('.dsh-sc-status-glyph[data-dsh-sc-status-icon="running"]'), 'the running tab shows the host loading glyph')
     assert.equal(tabOpen('a').textContent.includes('Alpha'), true, 'titles derive from live rows')
     await act(async () => { click(tabClose('b')) })
     assert.equal(tabsLayer(), null)
@@ -892,17 +893,17 @@ test('only opted-in tabs discover a retained byId-only child; refresh uses the l
     assert.equal(addCurrent(), null)
     assert.deepEqual(stores.tabs.getSnapshot(), { ids: ['a'] })
     await renderTabs(root, element, retained(), { ...showChildren, sessionTabs: false })
-    assert.equal(scans, 0)
+    assert.equal(scans, 0, 'tabs do not scan byId for hidden child sessions unless opted in')
     assert.equal(tabBar(), null)
     await renderTabs(root, element, retained(), showChildren)
     assert.equal(tabOpen('child').getAttribute('aria-current'), 'true')
     assert.ok(tabOpen('child').textContent.includes('Worker'))
-    assert.ok(tabOpen('child').querySelector('.dsh-sc-tab-dot'))
+    assert.ok(tabOpen('child').querySelector('.dsh-sc-status-glyph'))
     assert.equal(stores.visited.getSnapshot().seen.child, undefined)
     assert.equal(document.querySelector('.dsh-sc-row[data-session-id="child"]'), null)
     await act(async () => click(allTabs()))
     await renderTabs(root, element, retained(), showChildren)
-    assert.equal(scans, 1)
+    assert.equal(scans, 1, 'opt-in discovery scans once; the last-match refresh reuses the retained child')
     assert.equal(option('child').getAttribute('aria-current'), 'true', 'a metadata refresh does not dismiss All tabs')
     await renderTabs(root, element, retained())
     assert.equal(popup(), null)
@@ -1160,7 +1161,7 @@ test('narrow measured track prioritizes the current tab and lists all titles and
     assert.equal(document.activeElement, option('a'))
     assert.deepEqual(Array.from(popup().querySelectorAll('[data-dsh-sc-option]'), el => el.dataset.dshScOption), saved)
     assert.equal(option('b').textContent, long)
-    assert.ok(option('b').querySelector('.dsh-sc-tab-dot.is-pending'))
+    assert.ok(option('b').querySelector('.dsh-sc-status-glyph[data-dsh-sc-status-icon="pending"]'))
     assert.ok(option('b').getAttribute('aria-label').includes(t('dock.pending')))
     assert.ok(option('a').getAttribute('aria-label').includes(t('state.running')))
     assert.equal(option('a').getAttribute('aria-current'), 'true')

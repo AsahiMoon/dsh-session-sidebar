@@ -177,27 +177,56 @@ test('workspace Emoji records are keyed by ID, validated, searchable, and mainta
   assert.equal(new Set(state.recent).size, state.recent.length)
 })
 
-test('subagent-only stop targets only the selected parent catalog and never cancels the main session', async () => {
+test('unified stop targets nested catalogs and never sends session.cancel for a subagent target', async () => {
   const interrupted = []
   const cancelled = []
   const remote = {
     session: { cancel: async request => { cancelled.push(request.sessionId); return { ok: true, value: { accepted: true } } } },
     subagents: { interruptByUser: async id => { interrupted.push(id); return { ok: true, value: { accepted: true } } } },
   }
-  const result = await core.executeStopChildren('parent-a', ['child-1', 'child-2', 'child-1'], remote)
-  assert.deepEqual(interrupted, ['child-1', 'child-2'], 'only the supplied parent catalog is interrupted, once per child')
+  const list = {
+    byId: {
+      'parent-a': { id: 'parent-a', origin: 'main', running: false },
+      'child-1': { id: 'child-1', origin: 'subagent', parentSessionId: 'parent-a', running: true },
+      'grandchild-1': { id: 'grandchild-1', origin: 'subagent', parentSessionId: 'child-1', running: true },
+    },
+    projectionsBySession: {
+      'parent-a': { values: { subagentCatalog: [{ id: 'child-1', mode: 'continuable' }, { id: 'child-2', mode: 'one-shot' }] } },
+      'child-1': { values: { subagentCatalog: [{ id: 'grandchild-1', mode: 'one-shot' }] } },
+    },
+  }
+  const statuses = new Map([
+    ['child-1', { running: true }],
+    ['grandchild-1', { running: true }],
+    ['child-2', { running: true }],
+    ['unused', { running: false }],
+  ])
+  const mainTargets = core.collectStopTargets(list, statuses, 'parent-a')
+  assert.equal(mainTargets.mainRunning, false)
+  assert.deepEqual(mainTargets.descendantIds, ['child-1', 'child-2', 'grandchild-1'])
+  const result = await core.executeStop('parent-a', mainTargets, remote)
+  assert.deepEqual(interrupted, ['child-1', 'child-2', 'grandchild-1'], 'every running descendant is interrupted once')
   assert.deepEqual(cancelled, [])
   assert.equal(result.main.attempted, false)
-  assert.equal(result.subagents.succeeded, 2)
+  assert.equal(result.subagents.succeeded, 3)
+  const childTargets = core.collectStopTargets(list, statuses, 'child-1')
+  assert.equal(childTargets.targetIsSubagent, true)
+  assert.equal(childTargets.mainRunning, false)
+  assert.deepEqual(childTargets.subagentIds, ['child-1', 'grandchild-1'])
+  interrupted.length = 0
+  const childResult = await core.executeStop('child-1', childTargets, remote)
+  assert.deepEqual(cancelled, [], 'a subagent target is never passed to session.cancel')
+  assert.deepEqual(interrupted, ['child-1', 'grandchild-1'])
+  assert.equal(childResult.main.attempted, false)
+  assert.equal(childResult.subagents.succeeded, 2)
   const t = key => core.translate(key, null)
-  assert.equal(core.stopChildrenAvailable({ childIds: ['x'] }, config), true)
-  assert.equal(core.stopChildrenAvailable({ childIds: [] }, config), false)
-  assert.equal(core.stopChildrenAvailable({ childIds: ['x'] }, { ...config, stopSession: false }), false)
-  assert.equal(core.buildStopChildrenMenuAction({ childIds: [] }, config, t), null)
-  const disabled = core.buildStopChildrenMenuAction({ childIds: [] }, { ...config, hideUnavailableStop: false }, t)
+  assert.equal(core.stopSessionAvailable(childTargets, config), true)
+  assert.equal(core.stopSessionAvailable({ mainRunning: true, subagentIds: ['x'] }, { ...config, stopSession: false }), false)
+  assert.equal(core.buildStopMenuAction({ mainRunning: false, subagentIds: [] }, config, t), null)
+  const disabled = core.buildStopMenuAction({ mainRunning: false, subagentIds: [] }, { ...config, hideUnavailableStop: false }, t)
   assert.equal(disabled.available, false)
-  assert.ok(disabled.label.includes('没有运行中的子智能体'))
-  assert.equal(core.buildStopChildrenMenuAction({ childIds: ['x'] }, config, t).label, '停止所有子智能体')
+  assert.ok(disabled.label.includes('没有运行中的任务'))
+  assert.equal(core.buildStopMenuAction(childTargets, config, t).label, '停止运行')
 })
 
 test('native pin/archive style result objects are checked so rejected writes never look successful', () => {

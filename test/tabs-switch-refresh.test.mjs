@@ -320,8 +320,9 @@ test('retention-only publication reuses row metadata and does not rebuild an unc
     resetGroupDiagnostics()
     await fx.publishCurrent('s00022')
     assert.equal(fx.isCurrent('s00022'), true)
-    assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFullRows, 2, 'only the two new retain/release summaries take the full row path')
-    assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFastPaths, 158, 'the other 158 rows reuse their structural metadata')
+    assert.equal(core.GROUP_DIAGNOSTICS.buildAllRowsRuns, 1, 'the host publication reruns the allRows memo')
+    assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFullRows, 0, 'equal-content retain/release summaries never take the full row path')
+    assert.equal(core.GROUP_DIAGNOSTICS.rowCacheFastPaths, 160, 'every row reuses its structural metadata through the field-level fast path')
     assert.equal(core.GROUP_DIAGNOSTICS.stableOrderRebuilds, 0, 'updated sorting stays stable without rebuilding ranks on navigation')
   } finally {
     await fx.dispose()
