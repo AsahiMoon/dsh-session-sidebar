@@ -464,7 +464,7 @@ test('top layout at 900px with 100 tabs: unrelated list/status/store/minute upda
     fx.resetMeasure()
     await fx.tickMinute()
     assert.deepEqual(fx.topCounts(), ZERO_TOP, 'the 60-second clock must not rebuild the strip')
-    if (hasDevAct) assert.equal(fx.commits, 1, 'the minute tick commits only the timer state')
+    if (hasDevAct) assert.equal(fx.commits, 0, 'the minute clock lives in SidebarRelativeTime leaves; the runtime (EnabledRuntime/DailySidebar) no longer commits on a minute tick, and the top bar and items are asserted at zero above')
 
     fx.resetMeasure()
     await act(async () => { fx.stores.toast.set({ message: '', tone: 'info', seq: 1 }) })

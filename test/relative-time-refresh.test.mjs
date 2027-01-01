@@ -444,16 +444,18 @@ test('a visible minute tick refreshes only relative-time leaves across 100 opene
     resetGroupDiagnostics()
     await fx.tick(60_000)
     let d = core.GROUP_DIAGNOSTICS
-    assert.equal(d.sidebarRenders, 1, 'the clock tick still re-renders DailySidebar')
+    assert.equal(d.enabledRuntimeRenders, 0, 'the minute tick does not re-render EnabledRuntime')
+    assert.equal(d.sidebarRenders, 0, 'the minute tick does not re-render DailySidebar')
     assert.equal(d.groupCacheMisses, 0, 'the clock tick must not invalidate cached group elements')
-    assert.equal(d.groupCacheHits, 100, 'all 100 opened groups keep their cached elements')
+    assert.equal(d.groupCacheHits, 0, 'the clock tick does not revisit cached group elements')
     assert.equal(d.groupMetaBuilds, 0, 'no group metadata is rebuilt for a clock-only change')
     assert.equal(d.folderTimeGroupBuilds, 0, 'same-day bounds keep the folder-time projection')
+    assert.equal(d.buildTimeGroupBuilds, 0, 'same-day bounds keep the flat-time projection')
     assert.equal(d.sessionRowRenders, 0, 'no SessionRow re-renders for a clock-only change')
     assert.equal(d.relativeTimeRenders, 500, 'only the visible 500 time leaves re-render')
-    assert.ok(d.signatureCalls >= 100, 'group signatures are recomputed on the tick')
-    assert.equal(d.sessionCreatePermissionChecks, 100, 'dynamic create permissions are re-read on the tick')
-    assert.equal(d.pinPermissionChecks, 500, 'visible row pin permissions are re-read on the tick')
+    assert.equal(d.signatureCalls, 0, 'group signatures are not recomputed on the tick')
+    assert.equal(d.sessionCreatePermissionChecks, 0, 'dynamic create permissions are not re-read on the tick')
+    assert.equal(d.pinPermissionChecks, 0, 'visible row pin permissions are not re-read on the tick')
 
     assert.equal(fx.time(stamp).textContent, '2 分钟前')
     assert.equal(fx.time(stamp).getAttribute('title'), exactTitle, 'the exact-time tooltip stays intact')
@@ -462,17 +464,37 @@ test('a visible minute tick refreshes only relative-time leaves across 100 opene
     assert.equal(fx.row(stamp), rowBefore, 'the row DOM survives the tick')
     assert.equal(fx.time(stamp), timeBefore, 'the time span DOM node itself is reused')
 
-    // A sub-minute clock tick still re-renders the clock but changes no label.
+    // A sub-minute clock callback changes neither the minute snapshot nor a label.
     resetGroupDiagnostics()
     await fx.tick(15_000)
     d = core.GROUP_DIAGNOSTICS
-    assert.equal(d.sidebarRenders, 1)
+    assert.equal(d.enabledRuntimeRenders, 0)
+    assert.equal(d.sidebarRenders, 0)
     assert.equal(d.groupCacheMisses, 0)
-    assert.equal(d.groupCacheHits, 100)
+    assert.equal(d.groupCacheHits, 0)
     assert.equal(d.groupMetaBuilds, 0)
     assert.equal(d.sessionRowRenders, 0)
-    assert.equal(d.relativeTimeRenders, 500)
+    assert.equal(d.relativeTimeRenders, 0, 'sub-minute clock callbacks repaint no time leaves')
+    assert.equal(d.signatureCalls, 0)
+    assert.equal(d.pinPermissionChecks, 0)
+    assert.equal(d.sessionCreatePermissionChecks, 0)
     assert.equal(fx.time(stamp).textContent, '2 分钟前', 'a sub-minute tick does not change the minute label')
+
+    // A full two-minute span advances the visible leaves on both minute
+    // publications, while each publication still leaves the parent untouched.
+    resetGroupDiagnostics()
+    await fx.tick(60_000)
+    await fx.tick(60_000)
+    d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.enabledRuntimeRenders, 0)
+    assert.equal(d.sidebarRenders, 0)
+    assert.equal(d.relativeTimeRenders, 1000, 'two minute publications repaint only the 500 leaves each time')
+    assert.equal(d.sessionRowRenders, 0)
+    assert.equal(d.signatureCalls, 0)
+    assert.equal(d.pinPermissionChecks, 0)
+    assert.equal(d.sessionCreatePermissionChecks, 0)
+    assert.equal(fx.time(stamp).textContent, '4 分钟前')
+    assert.equal(fx.time(stamp).getAttribute('title'), exactTitle)
   } finally {
     await fx.dispose()
   }
@@ -490,14 +512,17 @@ test('hidden ticks stay frozen and resume after two minutes with fresh times and
     const timeBefore = fx.time(stamp)
     const groupBefore = fx.group('w000')
     assert.equal(timeBefore.textContent, '1 分钟前')
+    assert.equal(clockIntervals.size, 1, 'all visible clock consumers share one timer')
 
     await fx.setWide(false)
     assert.equal(fx.sidebar(), null, 'the collapsed sidebar is detached')
     assert.equal(fx.portalRoot(), null)
+    assert.equal(clockIntervals.size, 0, 'hiding the last visible clock consumer stops the timer')
     resetGroupDiagnostics()
     await fx.tick(60_000)
     await fx.tick(60_000)
     let d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.enabledRuntimeRenders, 0, 'hidden clock ticks do not render EnabledRuntime')
     assert.equal(d.sidebarRenders, 0, 'hidden clock ticks do not render the suspended sidebar')
     assert.equal(d.sessionRowRenders, 0)
     assert.equal(d.relativeTimeRenders, 0, 'no time leaf renders while hidden')
@@ -510,6 +535,7 @@ test('hidden ticks stay frozen and resume after two minutes with fresh times and
     resetGroupDiagnostics()
     await fx.setWide(true)
     d = core.GROUP_DIAGNOSTICS
+    assert.ok(d.enabledRuntimeRenders >= 1, 'resume re-renders EnabledRuntime with the latest clock')
     assert.equal(d.sidebarRenders, 1, 'resume renders the sidebar once with the latest clock')
     assert.equal(d.groupCacheHits, 100, 'every group still comes from the render cache')
     assert.equal(d.groupCacheMisses, 0, 'the resumed clock does not clear any group')
@@ -523,6 +549,7 @@ test('hidden ticks stay frozen and resume after two minutes with fresh times and
     assert.equal(fx.row(stamp), rowBefore)
     assert.equal(fx.time(stamp), timeBefore)
     assert.equal(timeBefore.textContent, '3 分钟前', 'the first paint after resume shows the latest relative time')
+    assert.equal(clockIntervals.size, 1, 'resuming restores the single shared timer')
   } finally {
     await fx.dispose()
   }
@@ -549,6 +576,8 @@ test('crossing midnight, week and month boundaries still moves folder-time bucke
     resetGroupDiagnostics()
     await fx.tick(60_000)
     const d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.enabledRuntimeRenders, 1, 'the local-day boundary wakes EnabledRuntime once')
+    assert.equal(d.sidebarRenders, 1, 'only the local-day boundary re-renders the heavy sidebar')
     assert.equal(d.folderTimeGroupBuilds, 1, 'the new day bounds rebuild the folder-time buckets once')
     assert.equal(d.buildTimeGroupBuilds, 0, 'folder-time grouping does not rebuild the flat projection')
     assert.equal(bucketOf('w000'), 'yesterday')
@@ -570,6 +599,136 @@ test('crossing midnight, week and month boundaries still moves folder-time bucke
     assert.equal(core.timeGroupForTimestamp(earlierMonth, clockNow, boundsAfter), 'earlier',
       'now still drives the week/month buckets')
     assert.equal(core.effectiveTimeGroupForTimestamp(earlierMonth, clockNow, boundsAfter, { timeGroupYesterday: false, timeGroupMonth: true }), 'earlier')
+  } finally {
+    await fx.dispose()
+  }
+})
+
+test('flat time buckets move on local day, week, and month rollovers with one grouped-row rebuild', async () => {
+  const flat = {
+    total: 12, workspaces: 3, preview: 5, collapsed: {},
+    view: { viewMode: 'flat', workspaceId: null },
+    config: {
+      dockDisplayMode: 'hidden', timeGroupsMode: 'all', timeGroupYesterday: true, timeGroupMonth: true,
+      sessionTimeDisplay: 'always',
+    },
+  }
+  const buckets = () => Object.fromEntries(
+    Array.from(document.querySelectorAll('.dsh-sc-time-group')).map(group => [
+      group.getAttribute('data-dsh-sc-time-group'),
+      Array.from(group.querySelectorAll('.dsh-sc-row[data-session-id]'), row => row.getAttribute('data-session-id')),
+    ]),
+  )
+
+  // Sunday 2030-03-24 23:59:30 -> Monday 2030-03-25 00:00:30.
+  // The week rolls to Mar 25 while the month stays March.
+  clockNow = new Date(2030, 2, 24, 23, 59, 30).getTime()
+  let fx = makeHarness(flat)
+  try {
+    fx.byId.s00000.updatedAt = new Date(2030, 2, 24, 23, 58, 30).getTime()
+    fx.byId.s00001.updatedAt = new Date(2030, 2, 20, 12, 0, 0).getTime()
+    fx.byId.s00002.updatedAt = new Date(2030, 2, 10, 12, 0, 0).getTime()
+    for (const id of fx.ids.slice(3)) fx.byId[id].updatedAt = new Date(2030, 1, 20, 12, 0, 0).getTime()
+    await fx.mount()
+    assert.deepEqual(buckets(), {
+      today: ['s00000'],
+      week: ['s00001'],
+      month: ['s00002'],
+      earlier: fx.ids.slice(3),
+    })
+
+    resetGroupDiagnostics()
+    await fx.tick(60_000)
+    const d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.enabledRuntimeRenders, 1, 'only the local-day boundary renders the runtime')
+    assert.equal(d.sidebarRenders, 1, 'only the local-day boundary renders the sidebar')
+    assert.equal(d.buildTimeGroupBuilds, 1, 'the flat time projection rebuilds once at rollover')
+    assert.equal(d.folderTimeGroupBuilds, 0)
+    assert.equal(d.relativeTimeRenders, 12, 'all visible flat time leaves refresh at the boundary')
+    assert.deepEqual(buckets(), {
+      yesterday: ['s00000'],
+      month: ['s00001', 's00002'],
+      earlier: fx.ids.slice(3),
+    }, 'day, week, and month settings still classify every row after the rollover')
+    assert.equal(fx.time('s00000').textContent, '2 分钟前')
+  } finally {
+    await fx.dispose()
+  }
+
+  // Sunday 2030-03-31 23:59:30 -> Monday 2030-04-01 00:00:30.
+  // Both the week and month roll to April 1, so prior-week/month rows become earlier.
+  clockNow = new Date(2030, 2, 31, 23, 59, 30).getTime()
+  fx = makeHarness(flat)
+  try {
+    fx.byId.s00000.updatedAt = new Date(2030, 2, 31, 12, 0, 0).getTime()
+    fx.byId.s00001.updatedAt = new Date(2030, 2, 26, 12, 0, 0).getTime()
+    fx.byId.s00002.updatedAt = new Date(2030, 2, 10, 12, 0, 0).getTime()
+    for (const id of fx.ids.slice(3)) fx.byId[id].updatedAt = new Date(2030, 1, 20, 12, 0, 0).getTime()
+    await fx.mount()
+    assert.deepEqual(buckets(), {
+      today: ['s00000'],
+      week: ['s00001'],
+      month: ['s00002'],
+      earlier: fx.ids.slice(3),
+    })
+
+    resetGroupDiagnostics()
+    await fx.tick(60_000)
+    const d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.enabledRuntimeRenders, 1)
+    assert.equal(d.sidebarRenders, 1)
+    assert.equal(d.buildTimeGroupBuilds, 1)
+    assert.equal(d.folderTimeGroupBuilds, 0)
+    assert.deepEqual(buckets(), {
+      yesterday: ['s00000'],
+      earlier: ['s00001', 's00002', ...fx.ids.slice(3)],
+    }, 'week and month rollovers move rows out of both old buckets')
+  } finally {
+    await fx.dispose()
+  }
+})
+
+test('hidden rollover resumes with migrated buckets and fresh times on the first painted render', async () => {
+  // Sunday 2030-03-31 23:59:30 local; hidden time crosses both week/month into April.
+  clockNow = new Date(2030, 2, 31, 23, 59, 30).getTime()
+  const fx = makeHarness({
+    total: 12, workspaces: 3, preview: 5, collapsed: {},
+    config: { dockDisplayMode: 'hidden', timeGroupsMode: 'all', timeGroupYesterday: true, timeGroupMonth: true },
+  })
+  const bucketOf = id => fx.group(id)?.closest('[data-dsh-sc-folder-time-group]')?.getAttribute('data-dsh-sc-time-group')
+  try {
+    await fx.mount()
+    assert.equal(bucketOf('w000'), 'today')
+    const timeBefore = fx.time('s00000')
+    assert.equal(timeBefore.textContent, '1 分钟前')
+
+    await fx.setWide(false)
+    assert.equal(clockIntervals.size, 0)
+    resetGroupDiagnostics()
+    await fx.tick(60_000)
+    await fx.tick(120_000)
+    let d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.enabledRuntimeRenders, 0, 'no hidden tick wakes the runtime')
+    assert.equal(d.sidebarRenders, 0)
+    assert.equal(d.relativeTimeRenders, 0)
+    assert.equal(d.folderTimeGroupBuilds, 0)
+    assert.equal(timeBefore.textContent, '1 分钟前', 'hidden DOM stays frozen')
+
+    resetGroupDiagnostics()
+    await fx.setWide(true)
+    d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.sidebarRenders, 1, 'the first resumed paint is already grouped by the new day')
+    assert.equal(d.folderTimeGroupBuilds, 1, 'the resumed render builds the rolled-over folder buckets once')
+    assert.equal(d.buildTimeGroupBuilds, 0)
+    assert.equal(d.groupCacheMisses, 0)
+    assert.equal(d.groupCacheHits, 3)
+    assert.equal(d.relativeTimeRenders, 12, 'resume refreshes each visible time leaf once')
+    for (const workspace of ['w000', 'w001', 'w002']) {
+      assert.equal(bucketOf(workspace), 'yesterday', `${workspace} moves to yesterday without hidden ticks`)
+    }
+    assert.equal(document.querySelector('[data-dsh-sc-folder-time-group][data-dsh-sc-time-group="today"]'), null)
+    assert.equal(fx.time('s00000').textContent, '4 分钟前', 'resume reads the current wall clock')
+    assert.equal(clockIntervals.size, 1, 'resume restarts one shared timer')
   } finally {
     await fx.dispose()
   }
@@ -647,9 +806,14 @@ test('locale switches translate relative and exact times and later ticks stay le
     resetGroupDiagnostics()
     await fx.tick(60_000)
     d = core.GROUP_DIAGNOSTICS
+    assert.equal(d.enabledRuntimeRenders, 0)
+    assert.equal(d.sidebarRenders, 0)
     assert.equal(d.groupCacheMisses, 0, 'after the locale change a clock tick clears no group')
-    assert.equal(d.groupCacheHits, 2)
+    assert.equal(d.groupCacheHits, 0, 'after the locale change a clock tick revisits no group')
     assert.equal(d.sessionRowRenders, 0)
+    assert.equal(d.signatureCalls, 0)
+    assert.equal(d.pinPermissionChecks, 0)
+    assert.equal(d.sessionCreatePermissionChecks, 0)
     assert.equal(d.relativeTimeRenders, fx.rowIds().length)
     assert.ok(rendersAfterLocale >= fx.rowIds().length)
     assert.equal(fx.time('s00000').textContent, '2m ago')

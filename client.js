@@ -3208,6 +3208,12 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
       providerProjectionMapAllocations: 0,
       providerSelectionObjects: 0,
       providerProjectionChangedEntries: 0,
+      // Session seed reconciliation: full scans run only on first load,
+      // membership/list changes, resets, or missing snapshots. Ready-only
+      // matched publications take the single-pass fast path instead.
+      initReconcileFullScans: 0,
+      initReconcileFastPaths: 0,
+      archivedRowsComputes: 0,
     }
 
     function isSubagentTab(id, byId, services) {
@@ -3519,6 +3525,14 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         week: new Date(year, month, day - ((weekday + 6) % 7)).getTime(),
         month: new Date(year, month, 1).getTime(),
       }
+    }
+
+    // Every local time category is anchored to a local midnight. A primitive
+    // day-start snapshot is therefore enough to wake heavy grouping and row
+    // filtering work once per local day instead of once per minute.
+    function localDayStart(now = Date.now()) {
+      const date = new Date(Number(now) || Date.now())
+      return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
     }
 
     function timeGroupForTimestamp(timestamp, now, bounds) {
@@ -6368,6 +6382,117 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
       }
     }
 
+    // Membership tokens describe the exact own key set of a `seen` snapshot
+    // after a complete ready reconciliation, and the store that owns it. A
+    // WeakMap keeps replaced snapshots collectible. recordSessionVisit carries
+    // the token onto its replacement snapshot only when an existing key's
+    // timestamp changes; new keys or external resets have no token and force
+    // the full seed/prune path again.
+    const SEEN_MEMBERSHIP_TOKENS = new WeakMap()
+
+    function isSeenMap(value) {
+      return value !== null && typeof value === 'object' && !Array.isArray(value)
+    }
+
+    function seenMembershipToken(seen, store) {
+      if (!isSeenMap(seen)) return null
+      const token = SEEN_MEMBERSHIP_TOKENS.get(seen)
+      return token && token.store === store ? token : null
+    }
+
+    function createSeedReconcileState() {
+      return { store: null, ids: null, token: null }
+    }
+
+    // Reconcile one persistent seed map (firstSeen / visited) with the current
+    // session list. The ready steady state is verified in one direct pass over
+    // ids plus only the keys known to exist outside ids, without Object.keys
+    // or temporary arrays. Any uncertainty falls back to the original
+    // seed-then-prune logic so repairs and pruning remain identical.
+    function reconcileSeedStore(store, rawList, state, diagnostics = GROUP_DIAGNOSTICS) {
+      if (!store || typeof store.getSnapshot !== 'function' || typeof store.set !== 'function'
+        || !rawList || !Array.isArray(rawList.ids)) return false
+      const ids = rawList.ids
+      const byId = rawList.byId
+      const ready = rawList.phase === 'ready'
+      const snapshot = store.getSnapshot()
+      const seen = (snapshot && snapshot.seen) || {}
+
+      if (ready && isSeenMap(seen)) {
+        const token = seenMembershipToken(seen, store)
+        const lastIds = state && state.ids
+        if (token && state && state.store === store && state.token === token
+          && Array.isArray(lastIds) && lastIds.length === ids.length) {
+          let valid = true
+          for (let index = 0; index < ids.length; index++) {
+            const id = ids[index]
+            if (lastIds[index] !== id || seen[id] === undefined || !byId || !byId[id]) {
+              valid = false
+              break
+            }
+          }
+          if (valid) {
+            const outsideIds = token.outsideIds
+            for (let index = 0; index < outsideIds.length; index++) {
+              const id = outsideIds[index]
+              if (!Object.prototype.hasOwnProperty.call(seen, id) || !byId || !byId[id]) {
+                valid = false
+                break
+              }
+            }
+          }
+          if (valid) {
+            if (diagnostics) diagnostics.initReconcileFastPaths += 1
+            return false
+          }
+        }
+      }
+      if (diagnostics) diagnostics.initReconcileFullScans += 1
+
+      let next = null
+      for (let index = 0; index < ids.length; index++) {
+        const id = ids[index]
+        if (seen[id] !== undefined) continue
+        const summary = byId?.[id]
+        if (!next) next = { ...seen }
+        next[id] = Number(summary?.updatedAt) || Date.now()
+      }
+      if (ready) {
+        for (const id of Object.keys(next || seen)) {
+          if (!byId?.[id]) {
+            if (!next) next = { ...seen }
+            delete next[id]
+          }
+        }
+      }
+      const finalSeen = next || seen
+      if (next) store.set({ seen: next })
+
+      if (state) {
+        const committed = ready && isSeenMap(finalSeen) ? store.getSnapshot() : null
+        if (committed && committed.seen === finalSeen) {
+          // Always rebuild the token for the current ids list, even when the
+          // snapshot was already tokenized for an older list (remounts and
+          // reorders change which keys live outside ids).
+          const idSet = new Set(ids)
+          const outsideIds = []
+          for (const id of Object.keys(finalSeen)) {
+            if (!idSet.has(id)) outsideIds.push(id)
+          }
+          const token = { store, outsideIds }
+          SEEN_MEMBERSHIP_TOKENS.set(finalSeen, token)
+          state.store = store
+          state.ids = ids.slice()
+          state.token = token
+        } else {
+          state.store = null
+          state.ids = null
+          state.token = null
+        }
+      }
+      return Boolean(next)
+    }
+
     // Shared write path for a confirmed session access. Callers pass the same
     // visitedAt to retry: identical values and an already-leading MRU entry
     // cause zero store writes, so the click-time pre-record and the
@@ -6381,7 +6506,12 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         const previous = stores.visited.getSnapshot()
         const seen = previous && typeof previous.seen === 'object' && previous.seen ? previous.seen : {}
         if (!Object.is(seen[id], visitedAt)) {
-          stores.visited.set({ ...(previous || {}), seen: { ...seen, [id]: visitedAt } })
+          const nextSeen = { ...seen, [id]: visitedAt }
+          if (Object.prototype.hasOwnProperty.call(seen, id) && seen[id] !== undefined) {
+            const token = seenMembershipToken(seen, stores.visited)
+            if (token) SEEN_MEMBERSHIP_TOKENS.set(nextSeen, token)
+          }
+          stores.visited.set({ ...(previous || {}), seen: nextSeen })
           result.visited = true
         }
       }
@@ -7562,15 +7692,123 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
     // transient UI read this context so suspension also closes their menus,
     // rename editors and hover previews without rebuilding the whole subtree.
     const SidebarSuspendContext = React.createContext(false)
-    // Relative time is the only clock-dependent presentation inside a cached
-    // group subtree. A dedicated clock context lets a minute tick repaint just
-    // the time leaves: group elements and memoized SessionRow props stay put.
-    // The fallback keeps standalone row mounts (outside DailySidebar) working.
+    // Relative time is the only presentation inside a cached group subtree that
+    // can change on an ordinary minute tick. The shared clock publishes a small
+    // external-store primitive, so only the mounted time leaves re-render:
+    // group elements, row props, signatures and permissions stay untouched.
+    // SidebarNowContext remains an explicit-now channel for standalone/static
+    // renders and for callers that already own a deterministic snapshot.
     const SidebarNowContext = React.createContext(null)
+    const SidebarClockContext = React.createContext(null)
+    const SIDEBAR_CLOCK_INTERVAL_MS = 60_000
+
+    // One timer per runtime, started only while a visible consumer is
+    // subscribed. Suspended/unmounted leaves unsubscribe and stop the timer.
+    // While active, snapshots are period primitives and display timestamps stay
+    // frozen between ticks. While inactive, snapshot reads follow wall time and
+    // display getters refresh for the resuming render, so no hidden ticks are
+    // replayed and the first resumed paint already shows the latest time.
+    function createSidebarClock() {
+      const minuteListeners = new Set()
+      const dayListeners = new Set()
+      let timer = null
+      let minuteNow = Date.now()
+      let dayNow = minuteNow
+      let publishedMinute = Math.floor(minuteNow / SIDEBAR_CLOCK_INTERVAL_MS)
+      let publishedDay = localDayStart(minuteNow)
+      const hasSubscribers = () => minuteListeners.size > 0 || dayListeners.size > 0
+      const notify = (listeners) => {
+        for (const listener of [...listeners]) {
+          try { listener() } catch {}
+        }
+      }
+      const stop = () => {
+        if (timer === null) return
+        clearInterval(timer)
+        timer = null
+      }
+      const tick = () => {
+        const now = Date.now()
+        const minute = Math.floor(now / SIDEBAR_CLOCK_INTERVAL_MS)
+        const day = localDayStart(now)
+        const minuteChanged = minute !== publishedMinute
+        const dayChanged = day !== publishedDay
+        if (minuteChanged) {
+          publishedMinute = minute
+          minuteNow = now
+        }
+        if (dayChanged) {
+          publishedDay = day
+          dayNow = now
+        }
+        if (minuteChanged) notify(minuteListeners)
+        if (dayChanged) notify(dayListeners)
+      }
+      const start = () => {
+        if (timer !== null || !hasSubscribers()) return
+        const now = Date.now()
+        publishedMinute = Math.floor(now / SIDEBAR_CLOCK_INTERVAL_MS)
+        minuteNow = now
+        // The runtime's boundary timestamp was already refreshed by
+        // getBoundaryNow() during the resuming render. Keep it stable across
+        // unrelated renders unless the local day itself changed.
+        if (localDayStart(now) !== localDayStart(dayNow)) dayNow = now
+        publishedDay = localDayStart(dayNow)
+        timer = setInterval(tick, SIDEBAR_CLOCK_INTERVAL_MS)
+      }
+      const subscribe = (listeners, listener) => {
+        if (typeof listener !== 'function') return () => {}
+        const wasEmpty = !hasSubscribers()
+        const subscription = () => listener()
+        listeners.add(subscription)
+        if (wasEmpty) start()
+        return () => {
+          if (!listeners.delete(subscription)) return
+          if (!hasSubscribers()) stop()
+        }
+      }
+      return {
+        subscribeMinute: listener => subscribe(minuteListeners, listener),
+        subscribeDay: listener => subscribe(dayListeners, listener),
+        getMinuteSnapshot: () => (
+          hasSubscribers() ? publishedMinute : Math.floor(Date.now() / SIDEBAR_CLOCK_INTERVAL_MS)
+        ),
+        getDaySnapshot: () => (hasSubscribers() ? publishedDay : localDayStart(Date.now())),
+        getMinuteNow() {
+          if (!hasSubscribers()) minuteNow = Date.now()
+          return minuteNow
+        },
+        getBoundaryNow() {
+          if (!hasSubscribers()) dayNow = Date.now()
+          return dayNow
+        },
+        dispose() {
+          stop()
+          minuteListeners.clear()
+          dayListeners.clear()
+        },
+      }
+    }
+
     function SidebarRelativeTime({ timestamp, t, className, title }) {
       GROUP_DIAGNOSTICS.relativeTimeRenders += 1
-      const contextNow = React.useContext(SidebarNowContext)
-      const now = contextNow == null ? Date.now() : contextNow
+      const explicitNow = React.useContext(SidebarNowContext)
+      const sidebarClock = React.useContext(SidebarClockContext)
+      const suspended = React.useContext(SidebarSuspendContext)
+      const subscribe = useCallback(listener => (
+        explicitNow == null && !suspended && sidebarClock
+          ? sidebarClock.subscribeMinute(listener)
+          : () => {}
+      ), [explicitNow, suspended, sidebarClock])
+      const getSnapshot = useCallback(() => (
+        explicitNow != null
+          ? explicitNow
+          : (sidebarClock ? sidebarClock.getMinuteSnapshot() : 0)
+      ), [explicitNow, sidebarClock])
+      useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+      const now = explicitNow != null
+        ? explicitNow
+        : (sidebarClock ? sidebarClock.getMinuteNow() : Date.now())
       return h('span', { className, title }, formatRelativeTime(timestamp, now, t))
     }
     function createSidebarSuspendSignal() {
@@ -8415,6 +8653,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
     function Dock(props) {
       GROUP_DIAGNOSTICS.dockRenders += 1
       const { config, rows, collapsed, onToggle, onOpen, t, now, wide, useContextMenu, compact, workspaceIcons } = props
+      const sidebarClock = React.useContext(SidebarClockContext)
       if (!config.dockEnabled || !wide) return null
       const density = displayDensityFor(config)
       const densityClass = ' dsh-sc-density-' + density + (density === 'compact' ? ' dsh-sc-compact' : '')
@@ -8484,7 +8723,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
           counts.unread > 0 ? dockCount('unread', 'unread', counts.unread) : null,
         ) : null,
       })
-      return h('div', { className: 'dsh-sc-dock' + densityClass, 'data-dsh-sc-dock': '', 'data-dsh-sc-density': density },
+      const content = h('div', { className: 'dsh-sc-dock' + densityClass, 'data-dsh-sc-dock': '', 'data-dsh-sc-density': density },
         head,
         h(CollapseWrap, { collapsed: isCollapsed }, () =>
           h('div', { className: 'dsh-sc-dock-list' },
@@ -8504,6 +8743,10 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
             const dockTooltip = dockTooltipParts.join('\n')
             const dockWorkspaceEmoji = config.workspaceIcons === false || config.showWorkspaceName === false
               ? '' : workspaceEmojiFor(workspaceIcons, row.workspaceId)
+            const dockWorkspaceText = config.showWorkspaceName && row.workspaceName
+              ? `${dockWorkspaceEmoji ? `${dockWorkspaceEmoji} ` : ''}${row.workspaceName}`
+              : null
+            const dockShowTime = Boolean(row.updatedAt) && dockTimeDisplay === 'show'
             return h('button', {
               key: row.id,
               type: 'button',
@@ -8520,9 +8763,15 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
               h('span', { className: 'dsh-sc-dock-row-title' }, row.title),
               h('span', { className: 'dsh-sc-dock-row-meta' },
                 [
-                  config.showWorkspaceName && row.workspaceName ? `${dockWorkspaceEmoji ? `${dockWorkspaceEmoji} ` : ''}${row.workspaceName}` : null,
-                  row.updatedAt && dockTimeDisplay === 'show' ? formatRelativeTime(row.updatedAt, now, t) : null,
-                ].filter(Boolean).join(' · '),
+                  dockWorkspaceText ? h(Fragment, { key: 'workspace' }, dockWorkspaceText) : null,
+                  dockWorkspaceText && dockShowTime ? ' · ' : null,
+                  dockShowTime ? h(SidebarRelativeTime, {
+                    key: 'time',
+                    className: 'dsh-sc-dock-row-time',
+                    timestamp: row.updatedAt,
+                    t,
+                  }) : null,
+                ].filter(Boolean),
               ),
             ),
             )
@@ -8530,6 +8779,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
           ),
         ),
       )
+      return h(SidebarNowContext.Provider, { value: sidebarClock ? null : now }, content)
     }
 
     // Folding a workspace, opening a menu, or updating an unrelated store must
@@ -10567,12 +10817,14 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
 
     function DailySidebar(props) {
       GROUP_DIAGNOSTICS.sidebarRenders += 1
+      const sidebarClock = React.useContext(SidebarClockContext)
       const {
         config, view, folders, selection, derived, groups, t,
         currentStore, canLocateCurrentFor, canAddCurrentFor,
         actions: currentActions, useContextMenu, now, compact, animations, workspaces,
         globalPinnedRows, globalPinnedEntries, ordinaryGroups, workspaceIcons, colors, providerSelections, pinnedCollapsed: pinnedCollapsedProp, visibleRows,
         search, hasAnyRows, pinAllowed, sessionCreateAllowed, scrollRef, onScroll,
+        permissionRevision,
         locateHighlightId, locateHighlight, scopeCounts,
         tabs, onOpenTab, onCloseTab, onAddCurrentTab,
         expandedGroupRows: expandedGroupRowsProp, setExpandedGroupRows: setExpandedGroupRowsProp,
@@ -11900,7 +12152,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
           })) : null,
         ]
       }
-      return h(SidebarSuspendContext.Provider, { value: suspended }, h(SidebarNowContext.Provider, { value: now }, h('div', {
+      return h(SidebarSuspendContext.Provider, { value: suspended }, h(SidebarNowContext.Provider, { value: sidebarClock ? null : now }, h('div', {
         ref: scrollRef,
         onScroll,
         className: 'dsh-sc-sidebar dsh-sc-density-' + density + (density === 'compact' ? ' dsh-sc-compact' : '') + (animations ? '' : ' dsh-sc-no-anim')
@@ -11970,6 +12222,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
           onToggleCollapsed: actions.toggleTabsCollapsed,
           onRestore: actions.restoreClosedTab,
           pinAllowed: pinAllowed || null,
+          permissionRevision,
         }) : null,
         h('div', { className: 'dsh-sc-topbar dsh-sc-region-header' + (topCollapsed ? ' is-collapsed' : '') },
           h('div', { className: 'dsh-sc-workspace-menu' },
@@ -12311,6 +12564,80 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
       return true
     })
 
+    // Dynamic host permissions are external stores. EnabledRuntime records the
+    // sources that permission reads in its rendered tree actually consulted,
+    // then keeps one subscription per source identity (kind/id/action sources
+    // from remoteAccess are identity-stable). A notification only bumps a
+    // revision, which lets the existing per-render permission caches and group
+    // signatures decide what to rebuild. Suspended subtrees stay memo-frozen
+    // and read fresh snapshots when they resume; no timer is involved.
+    function createPermissionWatch(onChange) {
+      const wantedByKey = new Map()
+      const subscriptions = new Map()
+      let active = false
+      let scheduled = false
+      const notify = () => {
+        if (!active) return
+        try { onChange() } catch {}
+      }
+      const release = entry => {
+        if (typeof entry !== 'function') return
+        try { entry() } catch {}
+      }
+      const sync = () => {
+        if (!active) return
+        const desired = new Set(wantedByKey.values())
+        for (const [source, unsubscribe] of [...subscriptions]) {
+          if (desired.has(source)) continue
+          release(unsubscribe)
+          subscriptions.delete(source)
+        }
+        for (const source of desired) {
+          if (subscriptions.has(source)) continue
+          let unsubscribe = null
+          if (source && typeof source.subscribe === 'function') {
+            try {
+              const result = source.subscribe(notify)
+              if (typeof result === 'function') unsubscribe = result
+              else if (result && typeof result.dispose === 'function') unsubscribe = () => result.dispose()
+            } catch {}
+          }
+          subscriptions.set(source, unsubscribe)
+        }
+      }
+      const schedule = () => {
+        if (scheduled) return
+        scheduled = true
+        const run = () => {
+          scheduled = false
+          sync()
+        }
+        if (typeof queueMicrotask === 'function') queueMicrotask(run)
+        else Promise.resolve().then(run)
+      }
+      return {
+        track(key, source) {
+          // Sources that cannot subscribe are read directly on every render;
+          // tracking them would only schedule useless synchronization work.
+          const next = source && typeof source.subscribe === 'function' ? source : null
+          if (wantedByKey.get(key) === next) return
+          if (next === null) wantedByKey.delete(key)
+          else wantedByKey.set(key, next)
+          schedule()
+        },
+        activate() {
+          if (active) return
+          active = true
+          sync()
+        },
+        deactivate() {
+          active = false
+          for (const unsubscribe of subscriptions.values()) release(unsubscribe)
+          subscriptions.clear()
+        },
+      }
+    }
+
     function EnabledRuntime(props) {
       GROUP_DIAGNOSTICS.enabledRuntimeRenders += 1
       const {
@@ -12346,7 +12673,6 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
       const runtimeFallback = stores.runtime ? useStore(stores.runtime).fallbackNative : false
       const [localDockCollapsed, setLocalDockCollapsed] = useState(false)
       const [localPinnedCollapsed, setLocalPinnedCollapsed] = useState(false)
-      const [now, setNow] = useState(() => Date.now())
       const [sidebarRendered, setSidebarRendered] = useState(false)
       const [sidebarMountProbe, setSidebarMountProbe] = useState('idle')
       const [crashed, setCrashed] = useState(false)
@@ -12360,6 +12686,9 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
       rememberScrollRef.current = config.rememberScroll !== false
       const sidebarSuspendSignalRef = useRef(null)
       if (!sidebarSuspendSignalRef.current) sidebarSuspendSignalRef.current = createSidebarSuspendSignal()
+      const sidebarClockRef = useRef(null)
+      if (!sidebarClockRef.current) sidebarClockRef.current = createSidebarClock()
+      const sidebarClock = sidebarClockRef.current
       // Lifecycle model: online is the plugin owning the enhanced sidebar at
       // all (independent of width). keepMounted adds native-search exclusion;
       // active adds the expanded/wide layout; visible additionally waits for
@@ -12392,6 +12721,14 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
       const mountNode = active && sidebarMount.attached ? sidebarMount.root : null
       const enhancedActive = Boolean(active && mountNode)
       const visible = Boolean(sidebarRendered && enhancedActive)
+      // The minute clock lives in SidebarRelativeTime leaves. The runtime only
+      // listens for a local-day change, because grouping and time-dimension row
+      // filtering keep the same result until tomorrow's midnight.
+      const subscribeBoundaryClock = useCallback(listener => (
+        suspended ? () => {} : sidebarClock.subscribeDay(listener)
+      ), [sidebarClock, suspended])
+      const getBoundaryClock = useCallback(() => sidebarClock.getDaySnapshot(), [sidebarClock])
+      const boundaryNow = useSyncExternalStore(subscribeBoundaryClock, getBoundaryClock, getBoundaryClock)
 
       // Keep the imperative suspend signal in lockstep with the same prop that
       // drives DailySidebar's context. This also resets it on an attach epoch
@@ -12571,15 +12908,11 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         setLocateHighlight(current => current ? null : current)
       }, [suspended])
       useEffect(() => {
-        // Refresh the relative-time clock while the frozen subtree is hidden,
-        // not after resume, so resuming does not schedule a second full render.
-        if (suspended) setNow(Date.now())
-      }, [suspended])
-      useEffect(() => {
         return () => {
           previewCacheRef.current?.clear()
         }
       }, [])
+      useEffect(() => () => sidebarClock.dispose(), [sidebarClock])
       useEffect(() => {
         if (!rawList || !Array.isArray(rawList.ids)) return
         const cache = previewCacheRef.current
@@ -12616,51 +12949,18 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         }
       }, [config.animations, enhancedActive])
 
-      useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 60_000)
-        return () => clearInterval(timer)
-      }, [])
-
+      const firstSeenReconcileRef = useRef(null)
+      const visitedReconcileRef = useRef(null)
       useEffect(() => {
         if (!rawList || !Array.isArray(rawList.ids)) return
-        const seen = stores.firstSeen.getSnapshot().seen || {}
-        let next = null
-        for (const id of rawList.ids) {
-          if (seen[id] !== undefined) continue
-          const summary = rawList.byId?.[id]
-          if (!next) next = { ...seen }
-          next[id] = Number(summary?.updatedAt) || Date.now()
-        }
-        if (rawList.phase === 'ready') {
-          for (const id of Object.keys(next || seen)) {
-            if (!rawList.byId?.[id]) {
-              if (!next) next = { ...seen }
-              delete next[id]
-            }
-          }
-        }
-        if (next) stores.firstSeen.set({ seen: next })
+        if (!firstSeenReconcileRef.current) firstSeenReconcileRef.current = createSeedReconcileState()
+        reconcileSeedStore(stores.firstSeen, rawList, firstSeenReconcileRef.current)
       }, [rawList, stores.firstSeen])
 
       useEffect(() => {
         if (!stores.visited || !rawList || !Array.isArray(rawList.ids)) return
-        const seen = stores.visited.getSnapshot().seen || {}
-        let next = null
-        for (const id of rawList.ids) {
-          if (seen[id] !== undefined) continue
-          const summary = rawList.byId?.[id]
-          if (!next) next = { ...seen }
-          next[id] = Number(summary?.updatedAt) || Date.now()
-        }
-        if (rawList.phase === 'ready') {
-          for (const id of Object.keys(next || seen)) {
-            if (!rawList.byId?.[id]) {
-              if (!next) next = { ...seen }
-              delete next[id]
-            }
-          }
-        }
-        if (next) stores.visited.set({ seen: next })
+        if (!visitedReconcileRef.current) visitedReconcileRef.current = createSeedReconcileState()
+        reconcileSeedStore(stores.visited, rawList, visitedReconcileRef.current)
       }, [rawList, stores.visited])
 
       useEffect(() => {
@@ -12858,8 +13158,8 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         }),
         [searchedRows, selectionView, config, view.pinnedOrder],
       )
-      const timeBounds = useMemo(() => localTimeGroupBounds(now), [now])
-      const timeBoundsKey = `${timeBounds.today}:${timeBounds.yesterday}:${timeBounds.week}:${timeBounds.month}`
+      const now = sidebarClock.getBoundaryNow()
+      const timeBounds = useMemo(() => localTimeGroupBounds(boundaryNow), [boundaryNow])
       const pinnedTimeProtected = row => row.pinnedSession === true && (selectionView.viewMode !== 'flat'
         || pinStateForScope(view.pinScopes?.[row.id], defaultPinScopeFor(config, selectionView)).global)
       const naturalDerived = useMemo(() => {
@@ -12867,7 +13167,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         const rows = selectedRows.rows.filter(row => pinnedTimeProtected(row)
           || rowTimeDimensionEnabled(row, selectionView.sortBy, now, config, timeBounds))
         return { ...selectedRows, rows, rest: rows.filter(row => row.pinnedSession !== true) }
-      }, [selectedRows, selectionView, config, timeBoundsKey, view.pinScopes])
+      }, [selectedRows, selectionView, config, boundaryNow, view.pinScopes])
       const currentVisitedAt = currentSessionId ? (visited?.seen?.[currentSessionId] || '') : ''
       // Navigation and visit timestamps only affect the displayed order under
       // visited sort. Do not invalidate the stable-order memo on unrelated
@@ -12989,6 +13289,8 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         return countUniqueRowStates(rows)
       }, [activeRows, singleWorkspaceId])
       const archivedRows = useMemo(() => {
+        if (!dialog.archived) return EMPTY_ARCHIVED_ROWS
+        GROUP_DIAGNOSTICS.archivedRowsComputes += 1
         const archivedIds = workspaces?.archivedSessionIds
         if (!Array.isArray(archivedIds) || archivedIds.length === 0) return EMPTY_ARCHIVED_ROWS
         const archived = new Set(archivedIds)
@@ -13009,7 +13311,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         }
         rows.sort((left, right) => right.updatedAt - left.updatedAt)
         return rows
-      }, [rawList, workspaces, t])
+      }, [dialog.archived, rawList, workspaces, t])
       const locateTargetRow = useMemo(
         () => activeRowById(allRows, rowBuildCacheRef.current.rows, currentSessionId),
         [allRows, currentSessionId],
@@ -13306,12 +13608,44 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
         closedCurrentTab.current = null
         collectTab(tabCurrentId, true)
       }, [tabCurrentId, stores.tabs])
-      const isPinAllowed = useCallback((id, pinned) => (
-        typeof services.pinAllowed === 'function' ? Boolean(services.pinAllowed(id, Boolean(pinned))) : true
-      ), [services])
-      const isSessionCreateAllowed = useCallback(workspaceId => (
-        typeof services.sessionCreateAllowed === 'function' ? Boolean(services.sessionCreateAllowed(workspaceId)) : true
-      ), [services])
+      // Host permissions are external stores; the rendered tree only reads
+      // snapshots. Track exactly the sources those reads consult and bump this
+      // revision when one of them publishes, so permission caches and memoized
+      // group signatures recompute without any global minute polling.
+      const [permissionRevision, setPermissionRevision] = useState(0)
+      const permissionWatchRef = useRef(null)
+      if (!permissionWatchRef.current) {
+        permissionWatchRef.current = createPermissionWatch(() => {
+          setPermissionRevision(revision => revision + 1)
+        })
+      }
+      const permissionWatch = permissionWatchRef.current
+      useEffect(() => {
+        permissionWatch.activate()
+        return () => permissionWatch.deactivate()
+      }, [permissionWatch])
+      const isPinAllowed = useCallback((id, pinned) => {
+        if (typeof services.pinAllowed !== 'function') return true
+        const pinnedFlag = Boolean(pinned)
+        const allowed = Boolean(services.pinAllowed(id, pinnedFlag))
+        let source = null
+        if (typeof id === 'string' && id && typeof services.pinSource === 'function') {
+          try { source = services.pinSource(id, pinnedFlag) } catch {}
+        }
+        const action = pinnedFlag ? 'workspace/unpinSession' : 'workspace/pinSession'
+        permissionWatch.track(`session\u0000${action}\u0000${id}`, source)
+        return allowed
+      }, [permissionWatch, services])
+      const isSessionCreateAllowed = useCallback(workspaceId => {
+        if (typeof services.sessionCreateAllowed !== 'function') return true
+        const allowed = Boolean(services.sessionCreateAllowed(workspaceId))
+        let source = null
+        if (typeof workspaceId === 'string' && workspaceId && typeof services.workspaceSource === 'function') {
+          try { source = services.workspaceSource(workspaceId, 'session/create') } catch {}
+        }
+        permissionWatch.track(`workspace\u0000session/create\u0000${workspaceId}`, source)
+        return allowed
+      }, [permissionWatch, services])
       const readNativePinnedIds = () => {
         const snapshot = typeof services.workspaces?.list?.getSnapshot === 'function'
           ? services.workspaces.list.getSnapshot()
@@ -14837,6 +15171,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
             onRenameTab: stableRenameSession,
             onRestoreTab: stableRestoreMostRecentClosedTab,
             pinAllowed: isPinAllowed,
+            permissionRevision,
             t,
             layoutStore: stores.tabsLayout || null,
           })) : null
@@ -14844,7 +15179,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
       // root is detached (collapsed/narrow). Suspension is a prop/context
       // change, never an unmount. Native mode, search override, crash and
       // plugin disable still clear keepMounted and release the whole tree.
-      const enhancedContent = keepMounted && sidebarMount.root ? createPortal(h(EnhancedErrorBoundary, {
+      const enhancedContent = keepMounted && sidebarMount.root ? createPortal(h(SidebarClockContext.Provider, { value: sidebarClock }, h(EnhancedErrorBoundary, {
         key: `enhanced-${retryKey}`,
         onError: recoverSidebar,
       },
@@ -14868,6 +15203,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
             search, hasAnyRows: archivedFilter === 'only' ? allRows.some(row => row.archived === true) : activeRows.length > 0,
             pinAllowed: isPinAllowed,
             sessionCreateAllowed: isSessionCreateAllowed,
+            permissionRevision,
             locateHighlightId: locateHighlight?.id || null,
             locateHighlight: locateHighlight || null,
             scrollRef: sidebarScrollRef,
@@ -14876,9 +15212,9 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
             sidebarMountEpoch: sidebarMount.epoch,
             suspendSignal: sidebarSuspendSignalRef.current,
           }))),
-        dockMountNode ? createPortal(h(DockMemo, {
+        dockMountNode ? createPortal(h(SidebarSuspendContext.Provider, { value: suspended }, h(DockMemo, {
   config, rows: dockRows, collapsed: dockCollapsed, onToggle: stableToggleDock, onOpen: stableOpenSession, t, now, wide, useContextMenu, compact: config.compact, workspaceIcons,
-        }), dockMountNode) : null,
+        })), dockMountNode) : null,
         h(NativeRegionHeaders, {
           active: enhancedActive,
           density: displayDensityFor(config),
@@ -14897,7 +15233,7 @@ const EMPTY_DOCK_ROWS = Object.freeze([])
           onUndo: () => { void undoPin() },
           onDismiss: dismissToast,
         }) : null,
-      ), sidebarMount.root) : null
+      )), sidebarMount.root) : null
       const nativeEntry = wide && !enhancedActive && !searchOverride && (mode === 'native' || crashed)
         ? h(NativeModeEntry, { t, crashed, onRestore: () => setSidebarMode('enhanced') })
         : null
@@ -16741,6 +17077,8 @@ html[data-dsh-sc-animations="off"] .dsh-sc-native-region-toggle { transition: no
         mruBucket,
         recordMruVisit,
         recordSessionVisit,
+        createSeedReconcileState,
+        reconcileSeedStore,
         rememberStableOrder,
         createTabVisibilityResolver,
         TAB_DIAGNOSTICS,
