@@ -1,6 +1,6 @@
-# 实现说明（0.40.1）
+# 实现说明（0.40.2）
 
-本文说明当前 0.40.1 的实现与验证。2.1–2.11 保留 0.30.0–0.36.1 的增量设计、已有能力与参考项目差异，其中“当前/本轮”等表述按对应的历史版本理解；2.12–2.13 记录 0.37.0–0.40.1 的会话标注、存储健康保护与早期会话标签栏（含仍保留的顶部横条行为），其中 8 标签上限、63 字段、四组设置等为当时状态；**2.14 是 `dd38d27` 后的现行设计**（竖排标签、导航、五组设置与 74 字段）。第 3–5 节区分历史基准与当前验证，不再把整合前的数字标作当前。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
+本文说明当前 0.40.2 的实现与验证。2.1–2.11 保留 0.30.0–0.36.1 的增量设计、已有能力与参考项目差异，其中“当前/本轮”等表述按对应的历史版本理解；2.12–2.13 记录 0.37.0–0.40.1 的会话标注、存储健康保护与早期会话标签栏（含仍保留的顶部横条行为），其中 8 标签上限、63 字段、四组设置等为当时状态；**2.14 是 `dd38d27` 后的现行设计**（竖排标签、导航、五组设置与 74 字段）。第 3–5 节区分历史基准与当前验证，不再把整合前的数字标作当前。0.40.2 在 0.40.1 的界面与配置之上仅加入性能优化、缓存/订阅调整与停止运行/状态图标等修复，不新增配置字段或存储键；详见 [CHANGELOG](../CHANGELOG.md)。插件详情页仍保持 DSH 要求的单图文档：中文见 [DETAIL.zh.md](DETAIL.zh.md)，英文见 [DETAIL.md](DETAIL.md)。
 
 ## 1. 基线、范围与参考项目
 
@@ -138,7 +138,7 @@
 - **预留与观察器**：只在固定栏实际可见且测得高度时向当前会话 `env.scroll` 写入 inline `padding-top:<实测高度>`，保存原值与最后写入值，仅当当前 inline 仍等于最后写入值时才恢复原值，避免覆盖宿主期间自己的写入；取消固定、隐藏、换滚动容器、卸载均释放。环境扫描由 `MutationObserver`（childList/subtree，属性过滤 `sidebar-drawer`/`sidebar-collapsed`/`global-panel`）、window `resize`、header/scroll 的 `ResizeObserver` 与捕获阶段 `transitionend` 触发；每次 transition 只触发有界 4 帧 rAF 跟随，整条路径无轮询。拖拽预览不进入重装观察器的 effect 依赖，所以拖动过程不重装观察器或全文档重扫。
 - **顶部横条与侧栏解耦、崩溃恢复（0.40.1 评审修复，仍适用于顶部横条与临时回退）**：顶部横条由 `EnabledRuntime` 顶层作为增强侧栏内容的兄弟节点独立渲染，使用独立 `EnhancedErrorBoundary`（key `session-tabs-${retryKey}`）且只挂载一份；只要 `config.enabled`、`sessionTabs` 为真且 `stores.tabs` 存在即可显示。增强侧栏收起（`wide=false`）、窄屏图标/自动折叠、切回原生侧栏、被原生搜索覆盖或挂载节点缺失都不卸载标签栏；`DailySidebar` 不再渲染旧的侧栏内横条；`dd38d27` 的竖排标签由 `VerticalTabsSectionMemo` 单独渲染，崩溃时随侧栏卸载。标签栏自身环境扫描仍会在全局面板、打开的抽屉或非会话页将其隐藏。增强侧栏渲染异常时 `recoverSidebar` 置 `crashed=true`，作为插件级失败：`!crashed` 使标签栏立即卸载并清理 MutationObserver/ResizeObserver、resize/transition 监听、待执行 rAF 与 padding 预留，同时显示原生回退入口；点击重试（`setSidebarMode('enhanced')`）重置 `crashed`、递增 `retryKey` 后只重新挂载一份标签栏。关闭 `sessionTabs` 或 `enabled:false` 同样立即卸载并清理。
 
-### 2.14 现行整合：竖排标签、导航与设置（0.40.1 · `dd38d27`）
+### 2.14 现行整合：竖排标签、导航与设置（0.40.1 引入 · `dd38d27`，0.40.2 沿用）
 
 - **现行配置与设置分组**：`dd38d27` 后 Host schema 与客户端 `DEFAULTS` 均为 **74** 个字段，`test/core.test.mjs` 与 `test/config-parity.test.mjs` 约束数量与默认值一致。设置页为五组：`general`（常规与布局）、`session`（会话与工作区）、`activity`（活动会话）、`tabs`（标签页与导航）、`advanced`（高级设置）。`sessionTabs` 与 `showSubagentTabs` 仍在 `activity`；`tabsLayout`、`tabsPresentation`、`tabsSort`、`tabsMaxVisible`、`tabsShowRunning`、`tabsShowWorkspace`、`tabsShowModel`、`restoreClosedTabs`、`tabShortcuts` 以及 `backgroundEnhancement`/`backgroundOpacity` 在 `tabs`。现行默认值：`tabsLayout:'left'`、`tabsPresentation:'merged'`、`tabsSort:'open'`、`tabsMaxVisible:'5'`、`restoreClosedTabs:true`、`tabShortcuts:true`、`tabsShowRunning:true`、`tabsShowWorkspace:true`、`tabsShowModel:false`、`backgroundEnhancement:'follow'`、`backgroundOpacity:'72'`；`sessionTabs:true` 与 `showSubagentTabs:false` 保持不变。
 - **布局与呈现**：`normalizeConfig` 对新配置（未提供旧配置或 `options.fresh`）解析为 `left`；已有配置快照没有 `tabsLayout` 时保留 `top` 顶部横条与浮动坐标（若 `sessionTabs` 显式为 `false` 则为 `off`）。`tabsLayout:'off'` 使归一结果 `sessionTabs:false` 并关闭标签功能。增强侧栏的 `DailySidebar` 仅当 `tabLayoutOf(config)==='left'` 且 `sessionTabs !== false` 时，在工作区标题之前渲染 `VerticalTabsSectionMemo`（位于侧栏滚动内容内，`dsh-sc-vtabs`）。竖排 `merged` 时 `verticalMerged=true`、`showIndependentPinned=false`：`buildVerticalTabModel` 把全局置顶 ID 作为 `pins` 组放在普通标签之前，普通标签排除置顶项，同一会话只显示一次；`separate` 时 `pins` 与包含打开项（含置顶副本）的 `ordinary` 分别显示，并保留独立全局置顶区。`off` 或 `top` 不渲染竖排区，独立全局置顶区继续按旧规则显示。竖排区折叠状态存 `tabs-ui:v1` 的 `collapsed`，不修改独立置顶区的跨视图折叠。
@@ -196,17 +196,17 @@
 
 ## 4. 修改文件
 
-当前 0.40.1 在 `dd38d27` 整合后的主要文件职责如下；0.30.0–0.36.1 的增量修改原因见 2.1–2.11、历史修改记录与 [CHANGELOG](../CHANGELOG.md)，`dd38d27` 的现行设计见 2.14。本次文档同步只更新以下文档/说明文件：`README.md`、`README.en.md`、`docs/IMPLEMENTATION.md`、`CHANGELOG.md`、`package.json`（仅 `description`）、`index.js`（仅配置说明字符串）与两份 locale 的 `meta.description`，不改行为、依赖、版本或测试。
+当前 0.40.2 在 `dd38d27` 整合后的主要文件职责如下；相对 0.40.1 的运行时改动集中在 `client.js`（性能优化、订阅与修复，见 `b6c32b2`、`f39bfee`）及对应回归测试；0.30.0–0.36.1 的增量修改原因见 2.1–2.11、历史修改记录与 [CHANGELOG](../CHANGELOG.md)，`dd38d27` 的现行设计见 2.14。本次 0.40.2 发布准备只更新 `package.json`/`package-lock.json` 的版本、`README.md`/`README.en.md` 的版本标识与本说明/CHANGELOG，不改依赖、scripts、engines、运行时逻辑或测试。
 
 | 文件 | 作用 / 当前内容 |
 | --- | --- |
-| `client.js` | 客户端主体：侧栏、活动组件、定位/搜索、菜单、颜色与供应商徽标、本地会话标注与存储健康层，以及 0.38.0–0.40.1 的会话标签（自动收集、子代理 `parked`、顶部横条固定/浮动、`dd38d27` 的竖排标签、MRU/更新排序、拖动、批量关闭、关闭栈/恢复、快捷键与临时顶部回退）。 |
+| `client.js` | 客户端主体：侧栏、活动组件、定位/搜索、菜单、颜色与供应商徽标、本地会话标注与存储健康层，以及 0.38.0–0.40.1 的会话标签（自动收集、子代理 `parked`、顶部横条固定/浮动、`dd38d27` 的竖排标签、MRU/更新排序、拖动、批量关闭、关闭栈/恢复、快捷键与临时顶部回退）；0.40.2 加入标签/行/分组的缓存与增量复用、当前会话细粒度订阅、访问历史延迟合并与 HMR 安全冲刷、逐行回答预览、隐藏时保留 DOM 与暂停恢复、时间文本叶与分钟时钟、权限源订阅、统一停止运行、真实状态图标与 IME/焦点修复。 |
 | `index.js` | Host 入口与 **74 个 volatile 配置字段**（含 0.38.0 的 `sessionTabs: true`、0.40.1 早期 `showSubagentTabs: false`、`dd38d27` 的 `tabsLayout: 'left'` 等标签/背景字段及历史兼容字段）；`test/config-parity.test.mjs` 校验其默认值与客户端 `DEFAULTS` 一致。 |
 | `locale/zh.json`、`locale/en.json` | 插件页标题、简介（已同步竖排标签、导航与当前数量）与单图详情映射。 |
-| `package.json`、`package-lock.json` | 包元数据与 scripts，当前版本 **0.40.1**（本次仅同步 `description`，未改 `version`/依赖/scripts）；`test`、`check`、`benchmark` 见 `package.json`。 |
+| `package.json`、`package-lock.json` | 包元数据与 scripts，当前版本 **0.40.2**（本次仅把根版本与锁文件根版本由 0.40.1 升至 0.40.2，未改 `description`/依赖/scripts/engines）；`test`、`check`、`benchmark` 见 `package.json`。 |
 | `README.md`、`README.en.md`、`docs/IMPLEMENTATION.md`、`CHANGELOG.md` | 双语使用说明、实现与基准记录、按版本保留的变更历史和验收记录；[DETAIL.zh.md](DETAIL.zh.md) / [DETAIL.md](DETAIL.md) 为 DSH 单图规范。 |
 | `scripts/benchmark.mjs` | 100 / 1000 / 1800 / 3600 / 5000 / 5400 规模的合成基准：冷路径、缓存增量、缓存流水线与 Dock 对照。 |
-| `test/*.test.mjs` | 自动化回归：核心函数、渲染、交互、宿主注入、增强项、性能、配置一致性，以及 `tabs`/`tabs-interaction`/`tabs-performance`/`tabs-switch-refresh`/`mru`/`locate-workspace`/`preview-refresh`/`workspace-expansion-performance` 等回归；`dd38d27` 上 `npm run check` 为 354 项（数量随后续套件变化，不是固定能力指标）。 |
+| `test/*.test.mjs` | 自动化回归：核心函数、渲染、交互、宿主注入、增强项、性能、配置一致性，以及 `tabs`/`tabs-interaction`/`tabs-performance`/`tabs-switch-refresh`/`mru`/`locate-workspace`/`preview-refresh`/`workspace-expansion-performance` 与 0.40.2 的 `state-update-performance`/`current-session-isolation`/`sidebar-suspend`/`relative-time-refresh`/`stop-unified`/`activity-status-icons`/`permission-subscription`/`visited-persistence` 等回归；`dd38d27` 上 `npm run check` 为 354 项（历史）；`f39bfee` 上为 466 项、465 pass / 1 skip / 0 fail（数量随后续套件变化，不是固定能力指标）。 |
 
 ### 0.36.1 历史修改记录
 
@@ -223,7 +223,15 @@
 
 ## 5. 验证与已知兼容性
 
-### 0.40.1 当前验证（`dd38d27` + 本次文档同步，2026-12-30）
+### 0.40.2 当前验证（`f39bfee` + 本次版本/文档提交，2027-01-01）
+
+- 环境：Windows，Node `v24.19.0`，npm `11.17.0`，分支 `main`；运行时 HEAD `f39bfee`（已推送 `origin/main`），本次版本/文档提交不改代码。
+- `npm run check` 通过：`node --check index.js`、`node --check client.js` 退出 0；测试 **466 项：465 pass / 1 skip / 0 fail / 0 todo**。相对 0.40.1 的 354 项新增了性能、订阅、隐藏暂停恢复、时间刷新、统一停止与状态图标等回归；466 是本次运行的观测值，不是固定代码能力。
+- `git diff --check` 干净。`npm pack --dry-run --ignore-scripts` 输出包版本 `0.40.2`，文件清单仅来自 `package.json` 的 `files` 白名单（`index.js`、`client.js`、`cordis.patch.yml`、`locale/*.json`、`docs`、`CHANGELOG.md`、`icon.svg`、`README.md`、`README.en.md`、`THIRD-PARTY-NOTICES.md`），不含 `artifacts/`、本地备份、`test/` 或 `scripts/`。
+- npm 官方已有 0.40.1（由旧提交 `02d6cee` 发布，不可覆盖）；0.40.2 尚未发布。本次未执行 `npm publish`：npm 认证不可用（whoami 返回 E401），发布需在认证恢复后单独进行，不改配置或版本以绕过。
+- 相对 0.40.1 的改动未重新提供固定基准数字：性能收益来自消除周期性渲染、减少扫描与复用缓存，不在此承诺具体毫秒值；第 3 节性能表仍为历史记录而不是当前基准或回归阈值。
+
+### 0.40.1 历史验证（`dd38d27` + 文档同步，2026-12-30）
 
 - 环境：Windows，Node `v24.19.0`，npm `11.17.0`，分支 `feature/session-annotations-v036`，整合/验证代码 HEAD `dd38d27`；本次文档提交不改代码。与 `origin/feature/session-annotations-v036` 的远端同步结果以本次提交后的 push 报告为准。
 - `npm run check` 通过：`node --check index.js` 与 `node --check client.js` 均退出 0；测试 **354 项全部通过（354 pass / 0 fail / 0 skipped / 0 todo）**。测试数量由 `41a7994` 的 285 项增至 354 项，新增/扩展覆盖标签交互（`test/tabs-interaction.test.mjs`：批量关闭、显示顺序、置顶与 `parked` 保护、拖动与自动排序、可见条数、菜单键盘、左右布局回退等）、标签性能、切换刷新、MRU、工作区定位、预览刷新与工作区展开性能等；354 是本次运行的观测值，不是固定代码能力，测试数会随回归套件变化。

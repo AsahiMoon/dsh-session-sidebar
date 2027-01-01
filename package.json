@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-sidebar",
-  "version": "0.40.1",
+  "version": "0.40.2",
   "description": "A compact daily sidebar for DeepSeek Harness sessions. Organizes workspaces, time groups, status filters, pins, colors, local annotations, search, folders, provider badges, and activity in one place. Global session pins merge into a pinned group by default (or stay separate); workspace pins prioritize ordinary folder rows, and workspace-scoped pins sort inside their own folder. Optional session tabs default to a collapsible vertical list inside the enhanced sidebar, above the workspace list: ordinary tabs cap at 100 with 5 visible without scrolling by default (2–100), support opening-order, recent-visit, or recent-update sorting, drag reordering and pinned drag, closing and restoring the last 30 closed tabs, and plugin-owned shortcuts. A top horizontal strip and a temporary top-strip fallback remain available without changing layout preferences. Also includes live provider/model brand marks, translucent color tags with a color filter, answer previews, workspace Emoji, activity display modes, three density modes, and native settings.",
   "repository": {
     "type": "git",
